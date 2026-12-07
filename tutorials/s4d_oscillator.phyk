@@ -1,0 +1,297 @@
+# ============================================================
+# Mini S4: Structured State Space sequence model in Physika
+# ============================================================
+#
+# S4 (Gu, Goel & Ré, 2022) models a sequence u → y with a linear
+# state space model (SSM), i.e. a linear ODE driven by the input:
+#
+#     x'(t) = A x(t) + B u(t)
+#     y(t)  = Re(C x(t)) + D u(t)
+#
+# This is the diagonal variant S4D (Gu et al., 2022): A is a diagonal
+# complex matrix, so every state is an independent damped oscillator
+# with pole A_n. Each complex mode also stands for its conjugate
+# partner, which is why the output uses 2·Re(...).
+#
+# The SSM has two equivalent views:
+#
+#   recurrent view   x_k = Ā x_{k-1} + B̄ u_k,   y_k = 2 Re(C x_k) + D u_k
+#   convolution view y   = K * u + D u,   K_l = 2 Re( Σ_n C_n B̄_n Ā_n^l )
+#
+# where (Ā, B̄) come from a zero-order-hold (ZOH) discretisation with
+# step Δt:  Ā = exp(Δt A),  B̄ = (Ā - 1) / A.
+#
+# S4 trains in the convolution view and can run inference in the
+# recurrent view (O(1) work per step). The convolution is computed with
+# the convolution theorem, y = ifft(fft(u) · fft(K)), in O(L log L).
+# Both the FFT and the inverse FFT are written below in Physika itself
+# (radix-2 Cooley–Tukey); no library FFT is used.
+#
+# Physics task: we learn a driven, damped harmonic oscillator
+#
+#     ẍ + 2γ ẋ + ω₀² x = ω₀² f(t)
+#
+# from (force, displacement) recordings. This system *is* a 2-state
+# SSM with poles λ = -γ ± i·sqrt(ω₀² - γ²), so after training we can
+# read the oscillator's physical parameters directly off the learned A.
+# ============================================================
+
+π: ℝ = 3.141592653589793
+physika.seed(0)
+
+
+# ------------------------------------------------------------
+# 0. Fast Fourier Transform, written in Physika
+# ------------------------------------------------------------
+# The DFT   X_k = Σ_j x_j · exp(-2πi·jk/n)   costs O(n²).
+# Cooley–Tukey splits x into its even and odd samples, so the DFT of
+# size s is built from two DFTs of size s/2 with the butterfly
+#
+#     X_k         = E_k + ω^k · O_k
+#     X_{k + s/2} = E_k - ω^k · O_k,       ω = exp(-2πi / s)
+#
+# Repeating the split log2(n) times costs O(n log n).
+#
+# Instead of recursing (one function call per sub-transform), every
+# stage below does all of its butterflies at once. The data is laid out
+# as a matrix X[rows, cols]: column c holds the transform (length
+# `rows`) of the subsequence x[c], x[c + cols], x[c + 2·cols], ...
+# Columns c and c + cols/2 are the even/odd halves of a subsequence
+# twice as long, so one stage is:
+#
+#     E = left half of the columns,  O = right half
+#     X = [E + ω·O ; E - ω·O]        (rows double, columns halve)
+#
+# It starts at X = x as one row (rows = 1, a length-1 DFT is the sample
+# itself) and ends with one column: the full DFT. `k` carries the
+# row indices 0..rows-1 used for the twiddle factors ω^k.
+#
+# sign = -1 gives the forward transform, sign = +1 the inverse
+# (up to the 1/n factor). Length n must be a power of 2.
+
+def fft_core(x: ℂ[n], sign: ℝ): ℂ[n]:
+    n_pts: ℕ = len(x)
+    n_stages: ℕ = log(n_pts) / log(2) + 0.5
+    X: ℂ[a, b] = for o: ℕ(1) → x
+    k: ℂ[a, c] = for o: ℕ(1) → for p: ℕ(1) → 0.0 * o + 0j
+    for stage: ℕ(n_stages):
+        rows: ℕ = len(X)
+        cols: ℕ = len(X[0])
+        h: ℕ = cols / 2
+        E: ℂ[a, d] = X[:, 0:h]
+        O: ℂ[a, d] = X[:, h:cols]
+        ones_row: ℂ[c, d] = 0.0 * X[0:1, 0:h] + 1.0
+        ω: ℂ[a, d] = exp(sign * 1j * π * (k @ ones_row) / rows)
+        X = concat(E + ω * O, E - ω * O)
+        k = concat(k, k + rows)
+    return X[:, 0]
+
+def ct_fft(x: ℂ[n]): ℂ[n]:
+    return fft_core(x, -1.0)
+
+def ct_ifft(X: ℂ[n]): ℂ[n]:
+    return fft_core(X, 1.0) / len(X)
+
+# Reference O(n²) DFT, straight from the definition
+def dft(x: ℂ[m]): ℂ[m]:
+    s: ℝ = len(x)
+    return for k: ℕ(s) → sum(for j: ℕ(s) → x[j] * exp(-2j * π * k * j / s))
+
+# Zero-pad a length-L real signal to length 2L. The FFT computes a
+# circular convolution; with the padding, the wrap-around lands in the
+# second half, so the first L samples are the causal (linear) one.
+def pad(u: ℝ[L]): ℂ[P]:
+    u_c: ℂ[L] = u + 0j
+    return concat(u_c, 0.0 * u_c)
+
+# Causal convolution via the convolution theorem, in the frequency domain:
+# y = first L samples of ifft( fft(pad(u)) · fft(pad(K)) )
+def fft_conv(u_hat: ℂ[P], K_hat: ℂ[P], L: ℕ): ℝ[L]:
+    y_full: ℝ[P] = real(ct_ifft(u_hat * K_hat))
+    return y_full[0:L]
+
+def causal_conv(u: ℝ[L], K: ℝ[L]): ℝ[L]:
+    L: ℕ = len(u)
+    return fft_conv(ct_fft(pad(u)), ct_fft(pad(K)), L)
+
+# Check: FFT == DFT, and ifft undoes fft
+x_chk: ℂ[8] = [1, 2, 0, -1, 3, 0.5, 2, 1] + 0j
+max(abs(ct_fft(x_chk) - dft(x_chk)))
+max(abs(ct_ifft(ct_fft(x_chk)) - x_chk))
+
+
+# ------------------------------------------------------------
+# 1. The S4D layer
+# ------------------------------------------------------------
+# Learnable parameters (all real; the complex numbers are built from
+# them inside the layer):
+#   log_A_re   : log decay rates, Re(A) = -exp(log_A_re) < 0 keeps it stable
+#   A_im       : oscillation frequencies
+#   C_re, C_im : output projection
+#   D          : skip connection
+# The step size dt is kept fixed: only the product dt·A matters, so
+# learning both would be redundant.
+#
+# Methods:
+#   kernel(L)    K_l = 2 Re Σ_n C_n B̄_n Ā_n^l, computed as a Vandermonde
+#                matrix V[l, n] = exp(l·dt·A_n) times the vector C·B̄
+#   λ(u)         convolution view: y = K * u + D u, via the FFT above
+#   recurrent(u) recurrent view: the same SSM run as an RNN
+#   train        full-batch gradient descent; the FFTs of the inputs
+#                are computed once, only K's FFT changes each epoch
+
+class S4D(log_A_re: ℝ[s], A_im: ℝ[s], C_re: ℝ[s], C_im: ℝ[s], D: ℝ, dt: ℝ):
+    def poles() → ℂ[s]:
+        return -exp(this.log_A_re) + 1j * this.A_im
+    def residues() → ℂ[s]:
+        return this.C_re + 1j * this.C_im
+    def kernel(L: ℕ) → ℝ[L]:
+        A: ℂ[s] = this.poles()
+        C: ℂ[s] = this.residues()
+        dA: ℂ[s] = exp(this.dt * A)
+        dB: ℂ[s] = (dA - 1.0) / A
+        steps: ℂ[L, 1] = for l: ℕ(L) → for o: ℕ(1) → l + 0j * o
+        dtA: ℂ[1, s] = for o: ℕ(1) → this.dt * A
+        V: ℂ[L, s] = exp(steps @ dtA)
+        n_modes: ℕ = len(A)
+        w: ℂ[s, 1] = for n: ℕ(n_modes) → for o: ℕ(1) → C[n] * dB[n]
+        Kc: ℂ[L, 1] = V @ w
+        K: ℝ[L] = 2.0 * real(Kc[:, 0])
+        return K
+    def λ(u: ℝ[L]) → ℝ[L]:
+        L: ℕ = len(u)
+        K: ℝ[L] = this.kernel(L)
+        return causal_conv(u, K) + this.D * u
+    def recurrent(u: ℝ[L]) → ℝ[L]:
+        L: ℕ = len(u)
+        A: ℂ[s] = this.poles()
+        C: ℂ[s] = this.residues()
+        dA: ℂ[s] = exp(this.dt * A)
+        dB: ℂ[s] = (dA - 1.0) / A
+        x: ℂ[s] = 0.0 * dA
+        y: ℝ[L] = 0.0 * u
+        for k: ℕ(L):
+            x = dA * x + dB * u[k]
+            y[k] = 2.0 * real(sum(C * x)) + this.D * u[k]
+        return y
+    def loss(pred: ℝ[L], target: ℝ[L]) → ℝ:
+        return mean((pred - target) ** 2)
+    def train(U: ℝ[m, L], Y: ℝ[m, L], epochs: ℕ, lr: ℝ) → ℝ:
+        n_seq: ℕ = len(U)
+        L: ℕ = len(U[0])
+        U_hat: ℂ[m, P] = for j: ℕ(n_seq) → ct_fft(pad(U[j]))
+        last_loss: ℝ = 0.0
+        for e: ℕ(epochs):
+            K_hat: ℂ[P] = ct_fft(pad(this.kernel(L)))
+            total: ℝ = 0.0
+            for j: ℕ(n_seq):
+                pred: ℝ[L] = fft_conv(U_hat[j], K_hat, L) + this.D * U[j]
+                total = total + this.loss(pred, Y[j])
+            total = total / n_seq
+            grads = grad(total, this.learnable_params)
+            this.update_params(lr, grads)
+            last_loss = total
+        return last_loss
+    def update_params(lr: ℝ, g: list):
+        this.log_A_re = this.log_A_re - lr * g[0]
+        this.A_im = this.A_im - lr * g[1]
+        this.C_re = this.C_re - lr * g[2]
+        this.C_im = this.C_im - lr * g[3]
+        this.D = this.D - lr * g[4]
+
+
+# ------------------------------------------------------------
+# 2. Ground-truth physics: driven damped harmonic oscillator
+# ------------------------------------------------------------
+# ẍ + 2γ ẋ + ω₀² x = ω₀² f(t), integrated with RK4 (4 sub-steps per
+# sample). f is held constant over each sample interval, which matches
+# S4's zero-order-hold assumption.
+
+ω0: ℝ = 2.0
+γ: ℝ = 0.3
+Δt: ℝ = 0.1
+
+def oscillator(f: ℝ[L]): ℝ[L]:
+    L: ℕ = len(f)
+    h: ℝ = Δt / 4
+    x: ℝ = 0.0
+    v: ℝ = 0.0
+    out: ℝ[L] = 0.0 * f
+    for k: ℕ(L):
+        F: ℝ = ω0 ** 2 * f[k]
+        for r: ℕ(4):
+            k1x: ℝ = v
+            k1v: ℝ = F - 2 * γ * v - ω0 ** 2 * x
+            k2x: ℝ = v + 0.5 * h * k1v
+            k2v: ℝ = F - 2 * γ * k2x - ω0 ** 2 * (x + 0.5 * h * k1x)
+            k3x: ℝ = v + 0.5 * h * k2v
+            k3v: ℝ = F - 2 * γ * k3x - ω0 ** 2 * (x + 0.5 * h * k2x)
+            k4x: ℝ = v + h * k3v
+            k4v: ℝ = F - 2 * γ * k4x - ω0 ** 2 * (x + h * k3x)
+            x = x + h / 6 * (k1x + 2 * k2x + 2 * k3x + k4x)
+            v = v + h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
+        out[k] = x
+    return out
+
+# Dataset: 8 random force signals, 128 samples each (12.8 s ≈ 4 periods)
+n_seq: ℕ = 8
+seq_len: ℕ = 128
+U: ℝ[n_seq, seq_len] ~ for i: ℕ(n_seq) → for j: ℕ(seq_len) → ε: ℝ ~ Normal(0, 1)
+Y: ℝ[n_seq, seq_len] = for i: ℕ(n_seq) → oscillator(U[i])
+
+
+# ------------------------------------------------------------
+# 3. Build an S4D layer with S4D-Lin initialisation:  A_n = -1/2 + iπn
+# ------------------------------------------------------------
+s_dim: ℕ = 4
+log_A_re: ℝ[s_dim] = for n: ℕ(s_dim) → 0.0 * n + log(0.5)
+A_im: ℝ[s_dim] = for n: ℕ(s_dim) → π * n
+C_re: ℝ[s_dim] = for n: ℕ(s_dim) → 0.0 * n + 0.1
+C_im: ℝ[s_dim] = for n: ℕ(s_dim) → 0.0 * n
+ssm: S4D = S4D(log_A_re, A_im, C_re, C_im, 0.0, Δt)
+
+# Sanity check: the convolution and recurrent views give the same output
+y_conv: ℝ[seq_len] = ssm(U[0])
+y_rec: ℝ[seq_len] = ssm.recurrent(U[0])
+max(abs(y_conv - y_rec))
+
+# Error before training
+loss_before: ℝ = ssm.loss(y_conv, Y[0])
+loss_before
+
+
+# ------------------------------------------------------------
+# 4. Train
+# ------------------------------------------------------------
+epochs: ℕ = 400
+lr: ℝ = 0.5
+final_loss: ℝ = ssm.train(U, Y, epochs, lr)
+final_loss
+
+
+# ------------------------------------------------------------
+# 5. Read the physics back out of the learned SSM
+# ------------------------------------------------------------
+# Partial fractions of the oscillator's transfer function
+#     H(s) = ω0² / (s² + 2γs + ω0²) = r/(s - λ) + r̄/(s - λ̄)
+# give the pole λ = -γ + i·ω_d (ω_d = sqrt(ω0² - γ²)) and the residue
+# |r| = ω0² / (2 ω_d). One learned mode should lock onto λ and carry
+# weight |C| ≈ |r|; the other modes should fade out (|C| → 0).
+
+ω_d: ℝ = sqrt(ω0 ** 2 - γ ** 2)
+true_pole = -γ + 1j * ω_d
+true_pole
+true_residue: ℝ = ω0 ** 2 / (2 * ω_d)
+true_residue
+
+learned_poles: ℂ[s_dim] = ssm.poles()
+learned_poles
+learned_residues: ℝ[s_dim] = abs(ssm.residues())
+learned_residues
+
+# Generalisation: a force signal the model has never seen
+# (a chirp sweeping through the resonance)
+f_test: ℝ[seq_len] = for k: ℕ(seq_len) → sin(0.15 * (k * Δt) ** 2)
+x_true: ℝ[seq_len] = oscillator(f_test)
+x_pred: ℝ[seq_len] = ssm(f_test)
+max(abs(x_pred - x_true))

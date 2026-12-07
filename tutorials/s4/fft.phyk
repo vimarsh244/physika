@@ -1,0 +1,100 @@
+# ============================================================
+# fft.phyk: Fast Fourier Transform in Physika, real arithmetic only
+# ============================================================
+#
+# A complex array is stored as a real array with a leading axis of
+# size 2: z[0] is the real part and z[1] the imaginary part. Nothing
+# here relies on Physika's complex number support.
+#
+# Layout: every function works on a batch of signals stored as the
+# COLUMNS of a matrix x ∈ ℝ[p, s]: p samples (rows) of s signals.
+# The transform runs along the rows, independently for each column.
+# p must be a power of 2.
+#
+# Algorithm: radix-2 Cooley–Tukey. The DFT of size m is built from the
+# DFTs of the even and odd samples (size m/2) with the butterfly
+#
+#     X_k         = E_k + ω^k · O_k
+#     X_{k + m/2} = E_k - ω^k · O_k,      ω = exp(sign · 2πi / m)
+#
+# Rather than recursing, each of the log2(p) stages does all of its
+# butterflies at once on a matrix X[rows, cols·s]: column (c, sig)
+# (index c·s + sig) holds the length-`rows` DFT of the subsequence
+# x[c], x[c + cols], x[c + 2·cols], ... of signal `sig`. Columns c and
+# c + cols/2 are the even/odd halves of a subsequence twice as long, so
+#
+#     E = left half of the columns,  O = right half
+#     X = [E + ω·O ; E - ω·O]          (rows double, columns halve)
+#
+# Starting from X = x laid out as a single row (a length-1 DFT is the
+# sample itself) and ending with rows = p: the DFT of every signal.
+# `k` carries the row indices 0..rows-1 for the twiddle factors.
+#
+# Exports
+#   fft_cols(z, sign)   z ∈ ℝ[2, p, s] complex → complex transform of each
+#                       column (sign = -1 forward, +1 inverse without 1/p)
+#   rfft_cols(x)        forward transform of real columns x ∈ ℝ[p, s]
+#   irfft_cols(spec)    inverse transform, real part, with the 1/p factor
+#   next_pow2(n)        smallest power of 2 ≥ n
+# ============================================================
+
+π: ℝ = 3.141592653589793
+
+def fft_cols(z: ℝ[2, p, s], sign: ℝ): ℝ[2, p, s]:
+    n_pts: ℕ = len(z[0])
+    n_sig: ℕ = len(z[0, 0])
+    n_stages: ℕ = log(n_pts) / log(2) + 0.5
+    Xr: ℝ[a, b] = reshape(z[0], 1, n_pts * n_sig)
+    Xi: ℝ[a, b] = reshape(z[1], 1, n_pts * n_sig)
+    k: ℝ[a, c] = 0.0 * Xr[0:1, 0:1]
+    for stage: ℕ(n_stages):
+        rows: ℕ = len(Xr)
+        half: ℕ = len(Xr[0]) / 2
+        Er: ℝ[a, d] = Xr[:, 0:half]
+        Or: ℝ[a, d] = Xr[:, half:2 * half]
+        Ei: ℝ[a, d] = Xi[:, 0:half]
+        Oi: ℝ[a, d] = Xi[:, half:2 * half]
+        ones_row: ℝ[c, d] = 0.0 * Xr[0:1, 0:half] + 1.0
+        θ: ℝ[a, d] = π * (k @ ones_row) / rows
+        cs: ℝ[a, d] = cos(θ)
+        sn: ℝ[a, d] = sign * sin(θ)
+        tr: ℝ[a, d] = cs * Or - sn * Oi
+        ti: ℝ[a, d] = sn * Or + cs * Oi
+        Xr = concat(Er + tr, Er - tr)
+        Xi = concat(Ei + ti, Ei - ti)
+        k = concat(k, k + rows)
+    return [Xr, Xi]
+
+def rfft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
+    return fft_cols([x, 0.0 * x], -1.0)
+
+def irfft_cols(spec: ℝ[2, p, s]): ℝ[p, s]:
+    y: ℝ[2, p, s] = fft_cols(spec, 1.0)
+    return y[0] / len(spec[0])
+
+def next_pow2(n: ℝ): ℝ:
+    m: ℝ = 1.0
+    for e: ℕ(40):
+        if m < n:
+            m = 2.0 * m
+    return m
+
+
+# ------------------------------------------------------------
+# Self-test (runs only when this file is executed directly)
+# ------------------------------------------------------------
+# Compare against the O(p²) DFT written from the definition:
+#   X_k = Σ_t x_t (cos(2πkt/p) - i sin(2πkt/p))
+# The two printed numbers are total absolute errors (should be ~1e-6).
+
+def dft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
+    n_pts: ℕ = len(x)
+    ang: ℝ[p, p] = for kk: ℕ(n_pts) → for tt: ℕ(n_pts) → 2.0 * π * kk * tt / n_pts
+    return [cos(ang) @ x, (0.0 - sin(ang)) @ x]
+
+x_test: ℝ[8, 2] = [[1.0, 0.0], [2.0, 1.0], [0.0, 0.0], [-1.0, 0.0], [3.0, 0.0], [0.5, 0.0], [2.0, 0.0], [1.0, 0.0]]
+F: ℝ[2, 8, 2] = rfft_cols(x_test)
+F_ref: ℝ[2, 8, 2] = dft_cols(x_test)
+sum(abs(F - F_ref))
+sum(abs(irfft_cols(F) - x_test))
+next_pow2(1568.0)

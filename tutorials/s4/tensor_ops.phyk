@@ -1,0 +1,102 @@
+# ============================================================
+# tensor_ops.phyk: small array helpers shared by the S4 modules
+# ============================================================
+#
+# Physika's `concat` joins along the first axis and `ᵀ` transposes 2-D
+# arrays, and element-wise operators need equal shapes (no implicit
+# broadcasting). The helpers below build everything else from those
+# pieces plus `reshape` and matrix products:
+#
+#   ones_mat(r, c)        ℝ[r, c] of ones
+#   eye(n)                identity ℝ[n, n]
+#   concat_cols(a, b)     [a | b], join along the second axis
+#   tile_rows(M, reps)    M stacked `reps` times along the first axis
+#   tile_cols(M, reps)    [M | M | ... | M]  (`reps` copies)
+#   repeat_cols(M, reps)  each column of M repeated `reps` times in place
+#   bcast_col(v, c)       column v ∈ ℝ[r, 1] broadcast to ℝ[r, c]
+#   bcast_row(v, r)       row v ∈ ℝ[1, c] broadcast to ℝ[r, c]
+#   row_sums(X)           Σ over columns → ℝ[r, 1]
+#   col_sums(X)           Σ over rows → ℝ[1, c]
+#   scale_batch(M, w)     M[k] · w[k] for a batch of columns M ∈ ℝ[k, a, 1]
+# ============================================================
+
+def ones_mat(r: ℕ, c: ℕ): ℝ[r, c]:
+    return zeros(r, c) + 1.0
+
+def concat_cols(a: ℝ[r, p], b: ℝ[r, q]): ℝ[r, m]:
+    a_t: ℝ[p, r] = aᵀ
+    b_t: ℝ[q, r] = bᵀ
+    joined: ℝ[m, r] = concat(a_t, b_t)
+    return joinedᵀ
+
+# Identity by doubling: E_{2m} = [[E_m, 0], [0, E_m]], then cut to n×n
+def eye(n: ℕ): ℝ[n, n]:
+    E: ℝ[m, m] = ones_mat(1, 1)
+    size: ℕ = 1
+    for e: ℕ(40):
+        if size < n:
+            zero: ℝ[m, m] = 0.0 * E
+            top: ℝ[m, k] = concat_cols(E, zero)
+            bottom: ℝ[m, k] = concat_cols(zero, E)
+            E = concat(top, bottom)
+            size = 2 * size
+    return E[0:n, 0:n]
+
+# M stacked reps times along the first axis (by doubling, then cut)
+def tile_rows(M: ℝ[r, c], reps: ℕ): ℝ[q, c]:
+    n_rows: ℕ = len(M)
+    S: ℝ[m, c] = M
+    size: ℕ = n_rows
+    for e: ℕ(40):
+        if size < reps * n_rows:
+            S = concat(S, S)
+            size = 2 * size
+    return S[0:reps * n_rows]
+
+def tile_cols(M: ℝ[r, c], reps: ℕ): ℝ[r, q]:
+    M_t: ℝ[c, r] = Mᵀ
+    S: ℝ[q, r] = tile_rows(M_t, reps)
+    return Sᵀ
+
+# each column repeated reps times in place: [a b] → [a a a b b b]
+def repeat_cols(M: ℝ[r, c], reps: ℕ): ℝ[r, q]:
+    n_rows: ℕ = len(M)
+    n_cols: ℕ = len(M[0])
+    flat: ℝ[m, 1] = reshape(M, n_rows * n_cols, 1)
+    ones_r: ℝ[1, q] = ones_mat(1, reps)
+    return reshape(flat @ ones_r, n_rows, n_cols * reps)
+
+def bcast_col(v: ℝ[r, 1], c: ℕ): ℝ[r, c]:
+    ones_r: ℝ[1, c] = ones_mat(1, c)
+    return v @ ones_r
+
+def bcast_row(v: ℝ[1, c], r: ℕ): ℝ[r, c]:
+    ones_c: ℝ[r, 1] = ones_mat(r, 1)
+    return ones_c @ v
+
+def row_sums(X: ℝ[r, c]): ℝ[r, 1]:
+    ones_c: ℝ[c, 1] = ones_mat(len(X[0]), 1)
+    return X @ ones_c
+
+def col_sums(X: ℝ[r, c]): ℝ[1, c]:
+    ones_r: ℝ[1, r] = ones_mat(1, len(X))
+    return ones_r @ X
+
+# batched scalar multiply: (M[k] · w[k]) as a batched matmul with 1×1 blocks
+def scale_batch(M: ℝ[k, a, 1], w: ℝ[k]): ℝ[k, a, 1]:
+    n_b: ℕ = len(w)
+    w3: ℝ[k, 1, 1] = reshape(w, n_b, 1, 1)
+    return M @ w3
+
+
+# ------------------------------------------------------------
+# Self-test
+# ------------------------------------------------------------
+eye(3)
+M_test: ℝ[2, 2] = [[1.0, 2.0], [3.0, 4.0]]
+concat_cols(M_test, M_test)
+tile_rows(M_test, 3)
+tile_cols(M_test, 2)
+repeat_cols(M_test, 2)
+row_sums(M_test)
+col_sums(M_test)

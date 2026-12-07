@@ -1,0 +1,110 @@
+# ============================================================
+# discretizations.phyk: continuous SSM → discrete SSM
+# ============================================================
+#
+# The continuous model  x' = A x + B u  is turned into the recurrence
+#   x_k = Ā x_{k-1} + B̄ u_k
+# for a step size Δ. Each of the H channels of an S4 layer has its own
+# Δ (and its own B), while A is shared:
+#
+#   A ∈ ℝ[n, n]        shared state matrix (e.g. HiPPO-LegS)
+#   B ∈ ℝ[h, n, 1]     one input vector per channel
+#   Δ ∈ ℝ[h]           one step size per channel
+#   Ā ∈ ℝ[h, n, n], B̄ ∈ ℝ[h, n, 1]
+#
+# Bilinear (Tustin), used by S4 / the Annotated S4:
+#   Ā = (I - Δ/2·A)⁻¹ (I + Δ/2·A),    B̄ = (I - Δ/2·A)⁻¹ Δ B
+# Writing Res = (I - Δ/2·A)⁻¹ (the "resolvent"), the first identity is
+# simply Ā = 2·Res - I, so only Res needs a linear solve.
+#
+# Res is found by forward substitution, which needs A to be lower
+# triangular (true for HiPPO-LegS). All H channels are solved at once:
+# the unknowns are laid out as X ∈ ℝ[n, n·H] with column (c, ch) at
+# index c·H + ch holding column c of Res for channel ch, so one row of
+# the substitution is a single matrix product for every channel:
+#
+#   X[r] = ( I[r] + d ⊙ Σ_{j<r} A[r, j] X[j] ) / (1 - d ⊙ A[r, r])
+#
+# with d = Δ/2 repeated along the row.
+#
+# Forward Euler (simplest scheme, for comparison):
+#   Ā = I + Δ·A,   B̄ = Δ·B
+#
+# Exports
+#   bilinear_resolvent(A, Δ)  Res ∈ ℝ[h, n, n]
+#   bilinear_A(Res)           Ā
+#   bilinear_B(Res, B, Δ)     B̄
+#   euler_A(A, Δ), euler_B(B, Δ)
+#   stack_copies(M, h)        M repeated into a batch ℝ[h, n, n]
+# ============================================================
+
+from tensor_ops import eye, tile_rows, tile_cols, repeat_cols, scale_batch
+
+def stack_copies(M: ℝ[n, n], h: ℕ): ℝ[h, n, n]:
+    n_st: ℕ = len(M)
+    return reshape(tile_rows(M, h), h, n_st, n_st)
+
+def bilinear_resolvent(A: ℝ[n, n], Δ: ℝ[h]): ℝ[h, n, n]:
+    n_st: ℕ = len(A)
+    n_ch: ℕ = len(Δ)
+    d_row: ℝ[1, h] = reshape(Δ, 1, n_ch) / 2.0
+    d: ℝ[1, q] = tile_cols(d_row, n_st)
+    I_t: ℝ[n, q] = repeat_cols(eye(n_st), n_ch)
+    X: ℝ[m, q] = I_t[0:1, :] / (1.0 - d * A[0, 0])
+    for r: ℕ(1, n_st):
+        acc: ℝ[1, q] = A[r:r + 1, 0:r] @ X
+        row: ℝ[1, q] = (I_t[r:r + 1, :] + d * acc) / (1.0 - d * A[r, r])
+        X = concat(X, row)
+    flat: ℝ[m, h] = reshape(X, n_st * n_st, n_ch)
+    flat_t: ℝ[h, m] = flatᵀ
+    return reshape(flat_t, n_ch, n_st, n_st)
+
+def bilinear_A(Res: ℝ[h, n, n]): ℝ[h, n, n]:
+    n_ch: ℕ = len(Res)
+    n_st: ℕ = len(Res[0])
+    return 2.0 * Res - stack_copies(eye(n_st), n_ch)
+
+def bilinear_B(Res: ℝ[h, n, n], B: ℝ[h, n, 1], Δ: ℝ[h]): ℝ[h, n, 1]:
+    return Res @ scale_batch(B, Δ)
+
+def euler_A(A: ℝ[n, n], Δ: ℝ[h]): ℝ[h, n, n]:
+    n_st: ℕ = len(A)
+    n_ch: ℕ = len(Δ)
+    A_cols: ℝ[h, m, 1] = reshape(stack_copies(A, n_ch), n_ch, n_st * n_st, 1)
+    ΔA: ℝ[h, n, n] = reshape(scale_batch(A_cols, Δ), n_ch, n_st, n_st)
+    return stack_copies(eye(n_st), n_ch) + ΔA
+
+def euler_B(B: ℝ[h, n, 1], Δ: ℝ[h]): ℝ[h, n, 1]:
+    return scale_batch(B, Δ)
+
+
+# ------------------------------------------------------------
+# Self-test: (I - Δ/2·A) Res = I for every channel, and Ā, B̄ against
+# hand-computed values for a 2×2 lower-triangular A.
+#
+#   A = [[-1, 0], [-1, -2]], Δ = 0.5  →  d = 0.25
+#   I - dA = [[1.25, 0], [0.25, 1.5]],  Res = [[0.8, 0], [-0.1333, 0.6667]]
+#   Ā = 2R - I = [[0.6, 0], [-0.2667, 0.3333]]
+#   B̄ = R·Δ·[1, 1] = [0.4, 0.2667]
+# ------------------------------------------------------------
+from hippo import hippo_legs_A
+
+A_t: ℝ[2, 2] = [[-1.0, 0.0], [-1.0, -2.0]]
+Δ_t: ℝ[2] = [0.5, 0.1]
+B_t: ℝ[2, 2, 1] = [[[1.0], [1.0]], [[1.0], [1.0]]]
+R_t: ℝ[2, 2, 2] = bilinear_resolvent(A_t, Δ_t)
+Ab_t: ℝ[2, 2, 2] = bilinear_A(R_t)
+Bb_t: ℝ[2, 2, 1] = bilinear_B(R_t, B_t, Δ_t)
+Ab_t[0]
+Bb_t[0]
+
+# residual of (I - Δ/2·A) Res - I on a 16-state HiPPO matrix, 3 channels
+A16: ℝ[16, 16] = hippo_legs_A(16)
+Δ16: ℝ[3] = [0.01, 0.1, 1.0]
+R16: ℝ[3, 16, 16] = bilinear_resolvent(A16, Δ16)
+lhs: ℝ[16, 16] = (eye(16) - 0.5 * Δ16[2] * A16) @ R16[2]
+sum(abs(lhs - eye(16)))
+
+# Euler, channel 0: I + 0.5·A = [[0.5, 0], [-0.5, 0]]
+Ae_t: ℝ[2, 2, 2] = euler_A(A_t, Δ_t)
+Ae_t[0]

@@ -1,0 +1,66 @@
+# ============================================================
+# recurrence.phyk: the recurrent (RNN) view of a discrete SSM
+# ============================================================
+#
+#   x_k = Ā x_{k-1} + B̄ u_k,     y_k = C x_k,     x_{-1} = 0
+#
+# One step costs O(n²) per channel and needs only the current state, so
+# this is how a trained S4 model generates sequences one sample at a
+# time. It computes exactly the same y as the convolution view
+# (conv.phyk); the self-test in ssm.phyk checks that.
+#
+# Layouts (same as conv.phyk):
+#   Ab ∈ ℝ[h, n, n], Bb ∈ ℝ[h, n, 1], C ∈ ℝ[h, 1, n]
+#   u, y ∈ ℝ[L, s], s = b·h, column b·h + ch = batch b, channel ch
+#   state x ∈ ℝ[h, n, b]: column b of channel ch's state matrix
+#
+# Exports
+#   ssm_step(Ab, Bb, x, u_row)   next state, for one input row ℝ[1, s]
+#   ssm_readout(C, x)            output row ℝ[1, s] for a state
+#   scan_ssm(Ab, Bb, C, u)       run the recurrence over a whole sequence
+# ============================================================
+
+# one input row (b·h + ch layout) → ℝ[h, 1, b], one 1×b block per channel
+def row_to_channels(u_row: ℝ[1, s], n_ch: ℕ): ℝ[h, 1, b]:
+    n_sig: ℕ = len(u_row[0])
+    n_b: ℕ = n_sig / n_ch
+    u_bh: ℝ[b, h] = reshape(u_row, n_b, n_ch)
+    u_hb: ℝ[h, b] = u_bhᵀ
+    return reshape(u_hb, n_ch, 1, n_b)
+
+def channels_to_row(y3: ℝ[h, 1, b]): ℝ[1, s]:
+    n_ch: ℕ = len(y3)
+    n_b: ℕ = len(y3[0, 0])
+    y_hb: ℝ[h, b] = reshape(y3, n_ch, n_b)
+    y_bh: ℝ[b, h] = y_hbᵀ
+    return reshape(y_bh, 1, n_ch * n_b)
+
+def ssm_step(Ab: ℝ[h, n, n], Bb: ℝ[h, n, 1], x: ℝ[h, n, b], u_row: ℝ[1, s]): ℝ[h, n, b]:
+    n_ch: ℕ = len(Ab)
+    return Ab @ x + Bb @ row_to_channels(u_row, n_ch)
+
+def ssm_readout(C: ℝ[h, 1, n], x: ℝ[h, n, b]): ℝ[1, s]:
+    return channels_to_row(C @ x)
+
+def scan_ssm(Ab: ℝ[h, n, n], Bb: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s]): ℝ[L, s]:
+    L_len: ℕ = len(u)
+    n_sig: ℕ = len(u[0])
+    n_ch: ℕ = len(Ab)
+    n_st: ℕ = len(Ab[0])
+    x: ℝ[h, n, b] = zeros(n_ch, n_st, n_sig / n_ch)
+    y: ℝ[m, s] = zeros(1, n_sig)
+    for t: ℕ(L_len):
+        x = ssm_step(Ab, Bb, x, u[t:t + 1, :])
+        y = concat(y, ssm_readout(C, x))
+    return y[1:L_len + 1]
+
+
+# ------------------------------------------------------------
+# Self-test: impulse response of a 1-channel, 2-state SSM equals the
+# kernel C Ā^l B̄ = [0.5, 0.4, 0.32, 0.256, 0.2048] (see conv.phyk)
+# ------------------------------------------------------------
+Ab_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
+Bb_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
+C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
+impulse: ℝ[5, 1] = [[1.0], [0.0], [0.0], [0.0], [0.0]]
+scan_ssm(Ab_t, Bb_t, C_t, impulse)

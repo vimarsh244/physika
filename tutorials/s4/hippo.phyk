@@ -1,0 +1,48 @@
+# ============================================================
+# hippo.phyk: HiPPO-LegS state matrix
+# ============================================================
+#
+# HiPPO (Gu et al., 2020) picks A, B so that the SSM state x(t) holds
+# the coefficients of the best polynomial approximation of the input's
+# history u(s), s ≤ t, in scaled Legendre polynomials (LegS). This is
+# what gives S4 its long memory. Following the Annotated S4
+# (`make_HiPPO`), with n = row and k = column:
+#
+#            ⎧ √(2n+1)·√(2k+1)   if n > k
+#   A[n,k] = -⎨ n + 1             if n = k
+#            ⎩ 0                 if n < k
+#
+#   B[n] = √(2n+1)
+#
+# A is lower triangular with diagonal -(n+1), so it is stable (all
+# eigenvalues negative), and I - (Δ/2)·A is lower triangular too, which
+# `discretizations.phyk` relies on.
+#
+# Exports
+#   hippo_legs_A(n)   ℝ[n, n]
+#   hippo_legs_B(n)   ℝ[n, 1]
+# ============================================================
+
+def legs_entry(row: ℝ, col: ℝ): ℝ:
+    if row > col:
+        return 0.0 - sqrt(2.0 * row + 1.0) * sqrt(2.0 * col + 1.0)
+    if row == col:
+        return 0.0 - (row + 1.0)
+    return 0.0 * row
+
+def hippo_legs_A(n: ℕ): ℝ[n, n]:
+    return for row: ℕ(n) → for col: ℕ(n) → legs_entry(row, col)
+
+def hippo_legs_B(n: ℕ): ℝ[n, 1]:
+    return for row: ℕ(n) → for one: ℕ(1) → sqrt(2.0 * row + 1.0) + 0.0 * one
+
+
+# ------------------------------------------------------------
+# Self-test: the 4×4 LegS matrix
+#   [[-1,     0,     0,     0  ],
+#    [-1.73, -2,     0,     0  ],
+#    [-2.24, -3.87, -3,     0  ],
+#    [-2.65, -4.58, -5.92, -4  ]]
+# ------------------------------------------------------------
+hippo_legs_A(4)
+hippo_legs_B(4)

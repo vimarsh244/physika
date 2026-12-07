@@ -1,0 +1,87 @@
+# ============================================================
+# ssm.phyk: the SSM layer (Annotated S4 "SSMLayer"), real-valued
+# ============================================================
+#
+# One layer runs h independent single-input single-output SSMs, one per
+# channel ("feature") of the input sequence:
+#
+#   x' = A x + B_ch u_ch,     y_ch = C_ch x + D_ch u_ch
+#
+#   A      ∈ ℝ[n, n]      HiPPO-LegS (hippo.phyk), shared, kept fixed
+#   B      ∈ ℝ[h, n, 1]   learned, one per channel
+#   C      ∈ ℝ[h, 1, n]   learned, one per channel
+#   D      ∈ ℝ[1, h]      learned skip connection
+#   log_dt ∈ ℝ[h]         learned log step size, Δ = exp(log_dt)
+#
+# Forward pass (convolution view, used for training):
+#   1. discretize with the bilinear method  → Ā, B̄  (discretizations.phyk)
+#   2. kernel K_l = C Ā^l B̄                  (conv.phyk)
+#   3. y = K * u (FFT) + D ⊙ u               (conv.phyk, fft.phyk)
+# The recurrent view runs the same model step by step (recurrence.phyk).
+#
+# A is wrapped in detach(...) so it stays the HiPPO matrix during
+# training (gradients flow to B, C, D and log_dt only). It must stay
+# lower triangular for the bilinear solver.
+#
+# Layout: u, y ∈ ℝ[L, s] with s = b·h; column b·h + ch is batch element
+# b of channel ch (time runs down the rows).
+#
+# Exports
+#   SSMLayer                    the layer
+#   ssm_layer_init(n, h, dt_min, dt_max)
+#                               HiPPO A, random B and C (std 1/√n), D = 1,
+#                               log Δ uniform in [log dt_min, log dt_max]
+# ============================================================
+
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import ssm_kernel, causal_conv
+from recurrence import scan_ssm
+from tensor_ops import tile_cols, bcast_row
+
+class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_dt: ℝ[h]):
+    def discrete_A() → ℝ[h, n, n]:
+        Res: ℝ[h, n, n] = bilinear_resolvent(detach(this.A), exp(this.log_dt))
+        return bilinear_A(Res)
+    def discrete_B() → ℝ[h, n, 1]:
+        Δ: ℝ[h] = exp(this.log_dt)
+        Res: ℝ[h, n, n] = bilinear_resolvent(detach(this.A), Δ)
+        return bilinear_B(Res, this.B, Δ)
+    def kernel(L: ℕ) → ℝ[L, h]:
+        Δ: ℝ[h] = exp(this.log_dt)
+        Res: ℝ[h, n, n] = bilinear_resolvent(detach(this.A), Δ)
+        Ab: ℝ[h, n, n] = bilinear_A(Res)
+        Bb: ℝ[h, n, 1] = bilinear_B(Res, this.B, Δ)
+        return ssm_kernel(Ab, Bb, this.C, L)
+    def skip(u: ℝ[L, s]) → ℝ[L, s]:
+        L_len: ℕ = len(u)
+        reps: ℕ = len(u[0]) / len(this.log_dt)
+        return bcast_row(tile_cols(this.D, reps), L_len) * u
+    def λ(u: ℝ[L, s]) → ℝ[L, s]:
+        L_len: ℕ = len(u)
+        K: ℝ[L, h] = this.kernel(L_len)
+        return causal_conv(u, K) + this.skip(u)
+    def recurrent(u: ℝ[L, s]) → ℝ[L, s]:
+        Ab: ℝ[h, n, n] = this.discrete_A()
+        Bb: ℝ[h, n, 1] = this.discrete_B()
+        return scan_ssm(Ab, Bb, this.C, u) + this.skip(u)
+
+def ssm_layer_init(n: ℕ, h: ℕ, dt_min: ℝ, dt_max: ℝ): SSMLayer:
+    A: ℝ[n, n] = hippo_legs_A(n)
+    B: ℝ[h, n, 1] ~ Normal(0.0, 1.0 / sqrt(n), h, n, 1)
+    C: ℝ[h, 1, n] ~ Normal(0.0, 1.0 / sqrt(n), h, 1, n)
+    D: ℝ[1, h] = zeros(1, h) + 1.0
+    log_dt: ℝ[h] ~ Uniform(log(dt_min), log(dt_max), h)
+    return SSMLayer(A, B, C, D, log_dt)
+
+
+# ------------------------------------------------------------
+# Self-test: convolution view == recurrent view
+# 8 states, 3 channels, batch of 2, sequence length 50
+# ------------------------------------------------------------
+physika.seed(0)
+layer: SSMLayer = ssm_layer_init(8, 3, 0.01, 0.1)
+u_t: ℝ[50, 6] ~ Normal(0.0, 1.0, 50, 6)
+y_conv: ℝ[50, 6] = layer(u_t)
+y_rec: ℝ[50, 6] = layer.recurrent(u_t)
+sum(abs(y_conv - y_rec)) / sum(abs(y_rec))

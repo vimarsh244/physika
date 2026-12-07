@@ -1,0 +1,40 @@
+# ============================================================
+# s4_mnist.phyk: sequential MNIST with the Physika S4 model
+# ============================================================
+#
+# Each 28×28 image is read pixel by pixel as a sequence of length 784
+# and classified into one of 10 digits from that sequence alone. Pixels
+# that belong together in 2-D (one row apart) are 28 steps apart, so
+# the model needs long-range memory, which is what the HiPPO-initialised
+# SSM layers provide.
+#
+# Model (s4.phyk): Dense(1 → h) → n_layers × S4Block → mean over time
+# → Dense(h → 10). Trained with cross-entropy and Adam, all in Physika.
+# runtime.py only supplies the data (mnist_images / mnist_labels).
+#
+# Size used here (fits a 6 GB laptop GPU, ~0.3 s per batch of 16):
+#   h = 64 channels, n = 64 states, 4 layers  (~67k parameters)
+# ============================================================
+
+from s4 import s4_classifier_init, S4Classifier
+
+physika.seed(0)
+
+n_train: ℕ = 60000
+n_test: ℕ = 10000
+X_train: ℝ[n_train, 784] = mnist_images("train", n_train)
+Y_train: ℝ[n_train, 10] = mnist_labels("train", n_train)
+X_test: ℝ[n_test, 784] = mnist_images("test", n_test)
+Y_test: ℝ[n_test, 10] = mnist_labels("test", n_test)
+
+channels: ℕ = 64
+states: ℕ = 64
+n_layers: ℕ = 4
+model: S4Classifier = s4_classifier_init(channels, states, n_layers, 10)
+
+# prints [epoch, step, mean training loss] every 250 steps and
+# [epoch, test accuracy] at the end of every epoch
+epochs: ℕ = 3
+batch: ℕ = 16
+lr: ℝ = 0.002
+model.fit(X_train, Y_train, X_test, Y_test, epochs, batch, lr, 250)

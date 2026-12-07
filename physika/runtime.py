@@ -1,8 +1,12 @@
 import re
 import copy
+import gzip
 import inspect
+import urllib.request
+from pathlib import Path
 from typing import Any, Sequence, Union, Callable, cast
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -11,6 +15,9 @@ from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
 
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+# Tensors created without an explicit device (random samples, complex
+# literals, ...) must live on the same device as everything else.
+torch.set_default_device(DEVICE)
 
 
 def print(value: Any, unit_str: str = "") -> None:
@@ -1061,3 +1068,44 @@ def detach_grad(x):
     True
     """
     return x.detach().requires_grad_(True)
+
+
+MNIST_URL = "https://ossci-datasets.s3.amazonaws.com/mnist/"
+MNIST_DIR = Path.home() / ".cache" / "physika" / "mnist"
+
+
+def _mnist_file(split: str, kind: str) -> np.ndarray:
+    """Read one MNIST IDX file (downloading it once) as a uint8 array."""
+    prefix = "train" if split == "train" else "t10k"
+    name = f"{prefix}-{kind}-idx{3 if kind == 'images' else 1}-ubyte.gz"
+    path = MNIST_DIR / name
+    if not path.exists():
+        MNIST_DIR.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(MNIST_URL + name, path)
+    with gzip.open(path, "rb") as f:
+        data = f.read()
+    offset = 16 if kind == "images" else 8
+    return np.frombuffer(data, dtype=np.uint8, offset=offset)
+
+
+def mnist_images(split: str, n: Union[int, float]) -> torch.Tensor:
+    """
+    The first ``n`` MNIST images of ``split`` ("train" or "test") as
+    pixel sequences ``ℝ[n, 784]`` with values in [0, 1] (row-major
+    scan of each 28×28 image).
+
+    The file is downloaded to ``~/.cache/physika/mnist`` on first use.
+    """
+    pixels = _mnist_file(split, "images").reshape(-1, 784)[:int(n)]
+    return torch.tensor(pixels, dtype=torch.float32, device=DEVICE) / 255.0
+
+
+def mnist_labels(split: str, n: Union[int, float]) -> torch.Tensor:
+    """
+    The first ``n`` MNIST labels of ``split`` ("train" or "test"),
+    one-hot encoded as ``ℝ[n, 10]``.
+    """
+    labels = _mnist_file(split, "labels")[:int(n)]
+    onehot = np.zeros((len(labels), 10), dtype=np.float32)
+    onehot[np.arange(len(labels)), labels] = 1.0
+    return torch.tensor(onehot, device=DEVICE)

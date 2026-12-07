@@ -1,0 +1,190 @@
+# ============================================================
+# s4.phyk: S4 sequence model (Annotated S4, real-valued)
+# ============================================================
+#
+# The pieces:
+#   fft.phyk              FFT / inverse FFT, real arithmetic
+#   hippo.phyk            HiPPO-LegS state matrix A
+#   discretizations.phyk  bilinear (and Euler) discretization
+#   conv.phyk             SSM kernel K = (CB̄, CĀB̄, ...) and causal convolution
+#   recurrence.phyk       the same SSM run step by step (RNN view)
+#   ssm.phyk              SSMLayer: one SSM per channel
+#
+# This file stacks SSM layers into a deep sequence model, as in the
+# Annotated S4 ("SequenceBlock" / "StackedModel"):
+#
+#   pixels u ∈ ℝ[b, L]
+#     → encoder   Dense(1 → h) applied at every time step
+#     → n_layers × S4Block:
+#           z = LayerNorm(x)           (pre-norm)
+#           z = SSMLayer(z)            (mixes along time, per channel)
+#           z = Dense(gelu(z))         (mixes channels, per time step)
+#           x = x + z                  (residual)
+#     → mean over time
+#     → decoder   Dense(h → classes)    logits ∈ ℝ[b, classes]
+#
+# Activation layout inside the stack: X ∈ ℝ[L, b·h], time down the
+# rows, column b·h + ch = batch element b, channel ch. The same memory
+# read as ℝ[L·b, h] has one row per (time, batch element), which is what
+# the per-step Dense and LayerNorm need, so switching views is a reshape.
+#
+# Training: cross-entropy loss and Adam, written below in Physika.
+#
+# Exports
+#   Dense, LayerNorm, S4Block, S4Classifier
+#   dense_init, layer_norm_init, s4_block_init, s4_classifier_init
+#   log_softmax, cross_entropy
+# ============================================================
+
+from ssm import SSMLayer, ssm_layer_init
+from tensor_ops import bcast_row, bcast_col, row_sums, col_sums
+
+# ------------------------------------------------------------
+# Building blocks
+# ------------------------------------------------------------
+
+# y = x W + bias, one row of x per position
+class Dense(W: ℝ[a, c], bias: ℝ[1, c]):
+    def λ(x: ℝ[r, a]) → ℝ[r, c]:
+        return x @ this.W + bcast_row(this.bias, len(x))
+
+# normalise each row to zero mean and unit variance, then scale and shift
+class LayerNorm(gain: ℝ[1, h], shift: ℝ[1, h]):
+    def λ(x: ℝ[r, h]) → ℝ[r, h]:
+        n_r: ℕ = len(x)
+        n_f: ℕ = len(x[0])
+        μ: ℝ[r, 1] = row_sums(x) / n_f
+        xc: ℝ[r, h] = x - bcast_col(μ, n_f)
+        var: ℝ[r, 1] = row_sums(xc * xc) / n_f
+        xn: ℝ[r, h] = xc / bcast_col(sqrt(var + 0.00001), n_f)
+        return xn * bcast_row(this.gain, n_r) + bcast_row(this.shift, n_r)
+
+class S4Block(norm: LayerNorm, ssm: SSMLayer, mix: Dense):
+    def λ(x: ℝ[L, s]) → ℝ[L, s]:
+        L_len: ℕ = len(x)
+        n_sig: ℕ = len(x[0])
+        n_ch: ℕ = len(this.ssm.log_dt)
+        n_b: ℕ = n_sig / n_ch
+        z: ℝ[m, h] = norm(reshape(x, L_len * n_b, n_ch))
+        z2: ℝ[L, s] = ssm(reshape(z, L_len, n_sig))
+        z3: ℝ[m, h] = mix(reshape(gelu(z2), L_len * n_b, n_ch))
+        return x + reshape(z3, L_len, n_sig)
+
+# log-probabilities of each row (shifted by the row mean for stability)
+def log_softmax(z: ℝ[b, c]): ℝ[b, c]:
+    n_c: ℕ = len(z[0])
+    zs: ℝ[b, c] = z - bcast_col(row_sums(z) / n_c, n_c)
+    return zs - bcast_col(log(row_sums(exp(zs))), n_c)
+
+def cross_entropy(logits: ℝ[b, c], onehot: ℝ[b, c]): ℝ:
+    return 0.0 - sum(onehot * log_softmax(logits)) / len(logits)
+
+# number of rows whose largest logit is at the labelled class
+def count_correct(logits: ℝ[b, c], onehot: ℝ[b, c]): ℝ:
+    n_b: ℕ = len(logits)
+    true_score: ℝ[b, 1] = row_sums(logits * onehot)
+    correct: ℝ = 0.0
+    best: ℝ = 0.0
+    for row: ℕ(n_b):
+        best = max(logits[row])
+        if true_score[row, 0] >= best:
+            correct = correct + 1.0
+    return correct
+
+
+# ------------------------------------------------------------
+# The classifier
+# ------------------------------------------------------------
+# Methods:
+#   λ(u)          logits for a batch of sequences u ∈ ℝ[b, L]
+#   loss(u, y)    cross-entropy against one-hot labels
+#   adam(g, m, v, t, lr)
+#                 one Adam step on every learnable parameter; m and v are
+#                 the first/second moment lists, t the step count (from 1)
+#   fit(X, Y, X_test, Y_test, epochs, batch, lr, report)
+#                 minibatch training; prints [epoch, step, mean loss]
+#                 every `report` steps and [epoch, test accuracy] after
+#                 each epoch
+#   accuracy(X, Y, batch)  fraction classified correctly
+class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
+    def λ(u: ℝ[b, L]) → ℝ[b, c]:
+        n_b: ℕ = len(u)
+        L_len: ℕ = len(u[0])
+        n_ch: ℕ = len(this.enc.W[0])
+        u_t: ℝ[L, b] = uᵀ
+        x: ℝ[L, s] = reshape(enc(reshape(u_t, L_len * n_b, 1)), L_len, n_b * n_ch)
+        for k: ℕ(n_layers):
+            blk = this.blocks[k]
+            x = blk(x)
+        pooled: ℝ[1, s] = col_sums(x) / L_len
+        return dec(reshape(pooled, n_b, n_ch))
+    def loss(u: ℝ[b, L], onehot: ℝ[b, c]) → ℝ:
+        return cross_entropy(this(u), onehot)
+    def adam(g: list, m: list, v: list, t: ℝ, lr: ℝ):
+        for idx:
+            m[idx] = 0.9 * m[idx] + 0.1 * g[idx]
+            v[idx] = 0.999 * v[idx] + 0.001 * g[idx] * g[idx]
+            m_hat = m[idx] / (1.0 - 0.9 ** t)
+            v_hat = v[idx] / (1.0 - 0.999 ** t)
+            this.learnable_params[idx] = this.learnable_params[idx] - lr * m_hat / (sqrt(v_hat) + 0.00000001)
+    def fit(X: ℝ[q, L], Y: ℝ[q, c], X_test: ℝ[p, L], Y_test: ℝ[p, c], epochs: ℕ, batch: ℕ, lr: ℝ, report: ℕ) → ℝ:
+        n_steps: ℕ = len(X) / batch
+        cur: ℝ = this.loss(X[0:batch], Y[0:batch])
+        m: list = grad(0.0 * cur, this.learnable_params)
+        v: list = grad(0.0 * cur, this.learnable_params)
+        cur = detach(cur)
+        t: ℝ = 0.0
+        running: ℝ = 0.0
+        for ep: ℕ(epochs):
+            for st: ℕ(n_steps):
+                lo: ℕ = st * batch
+                cur = this.loss(X[lo:lo + batch], Y[lo:lo + batch])
+                g: list = grad(cur, this.learnable_params)
+                t = t + 1.0
+                this.adam(g, m, v, t, lr)
+                cur = detach(cur)
+                running = running + cur
+                if (st + 1) % report == 0:
+                    print([ep + 1, st + 1, running / report])
+                    running = 0.0
+            print([ep + 1, this.accuracy(X_test, Y_test, batch)])
+        return cur
+    def accuracy(X: ℝ[q, L], Y: ℝ[q, c], batch: ℕ) → ℝ:
+        n_steps: ℕ = len(X) / batch
+        correct: ℝ = 0.0
+        for st: ℕ(n_steps):
+            lo: ℕ = st * batch
+            logits: ℝ[b, c] = detach(this(X[lo:lo + batch]))
+            correct = correct + count_correct(logits, Y[lo:lo + batch])
+        return correct / (n_steps * batch)
+
+
+# ------------------------------------------------------------
+# Initialisation
+# ------------------------------------------------------------
+def dense_init(n_in: ℕ, n_out: ℕ): Dense:
+    W: ℝ[n_in, n_out] ~ Normal(0.0, 1.0 / sqrt(n_in), n_in, n_out)
+    bias: ℝ[1, n_out] = zeros(1, n_out)
+    return Dense(W, bias)
+
+def layer_norm_init(h: ℕ): LayerNorm:
+    return LayerNorm(zeros(1, h) + 1.0, zeros(1, h))
+
+def s4_block_init(h: ℕ, n: ℕ): S4Block:
+    return S4Block(layer_norm_init(h), ssm_layer_init(n, h, 0.001, 0.1), dense_init(h, h))
+
+def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_classes: ℕ): S4Classifier:
+    blocks: list = for k: ℕ(n_layers) → s4_block_init(h, n)
+    return S4Classifier(dense_init(1, h), blocks, n_layers, dense_init(h, n_classes))
+
+
+# ------------------------------------------------------------
+# Self-test: logits for 5 sequences, and the loss of an untrained
+# 3-class model (same order as log 3 ≈ 1.1)
+# ------------------------------------------------------------
+physika.seed(0)
+toy: S4Classifier = s4_classifier_init(8, 4, 2, 3)
+u_toy: ℝ[5, 20] ~ Normal(0.0, 1.0, 5, 20)
+y_toy: ℝ[5, 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+toy(u_toy)
+toy.loss(u_toy, y_toy)
