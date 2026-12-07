@@ -33,7 +33,7 @@
 # Exports
 #   Dense, LayerNorm, S4Block, S4Classifier
 #   dense_init, layer_norm_init, s4_block_init, s4_classifier_init
-#   log_softmax, cross_entropy
+#   log_softmax, cross_entropy, argmax_rows
 # ============================================================
 
 from ssm import SSMLayer, ssm_layer_init
@@ -79,6 +79,19 @@ def log_softmax(z: ℝ[b, c]): ℝ[b, c]:
 def cross_entropy(logits: ℝ[b, c], onehot: ℝ[b, c]): ℝ:
     return 0.0 - sum(onehot * log_softmax(logits)) / len(logits)
 
+# index of the largest entry of each row (the predicted class)
+def argmax_rows(z: ℝ[b, c]): ℝ[b]:
+    n_b: ℕ = len(z)
+    n_c: ℕ = len(z[0])
+    out: ℝ[b] = zeros(n_b)
+    best: ℝ = 0.0
+    for row: ℕ(n_b):
+        best = max(z[row])
+        for col: ℕ(n_c):
+            if z[row, col] == best:
+                out[row] = col
+    return out
+
 # number of rows whose largest logit is at the labelled class
 def count_correct(logits: ℝ[b, c], onehot: ℝ[b, c]): ℝ:
     n_b: ℕ = len(logits)
@@ -106,6 +119,7 @@ def count_correct(logits: ℝ[b, c], onehot: ℝ[b, c]): ℝ:
 #                 every `report` steps and [epoch, test accuracy] after
 #                 each epoch
 #   accuracy(X, Y, batch)  fraction classified correctly
+#   predict(X, batch)      predicted class of every row of X
 class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
     def λ(u: ℝ[b, L]) → ℝ[b, c]:
         n_b: ℕ = len(u)
@@ -157,6 +171,14 @@ class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
             logits: ℝ[b, c] = detach(this(X[lo:lo + batch]))
             correct = correct + count_correct(logits, Y[lo:lo + batch])
         return correct / (n_steps * batch)
+    def predict(X: ℝ[q, L], batch: ℕ) → ℝ[q]:
+        n_steps: ℕ = len(X) / batch
+        preds: ℝ[m] = zeros(0)
+        for st: ℕ(n_steps):
+            lo: ℕ = st * batch
+            logits: ℝ[b, c] = detach(this(X[lo:lo + batch]))
+            preds = concat(preds, argmax_rows(logits))
+        return preds
 
 
 # ------------------------------------------------------------
@@ -188,3 +210,5 @@ u_toy: ℝ[5, 20] ~ Normal(0.0, 1.0, 5, 20)
 y_toy: ℝ[5, 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
 toy(u_toy)
 toy.loss(u_toy, y_toy)
+argmax_rows(y_toy)
+toy.predict(u_toy, 5)

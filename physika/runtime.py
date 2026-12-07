@@ -1109,3 +1109,12 @@ def mnist_labels(split: str, n: Union[int, float]) -> torch.Tensor:
     onehot = np.zeros((len(labels), 10), dtype=np.float32)
     onehot[np.arange(len(labels)), labels] = 1.0
     return torch.tensor(onehot, device=DEVICE)
+
+
+def save_params(params: list, path: str) -> None:
+    """
+    Save a list of tensors (e.g. ``model.learnable_params``) to ``path``
+    with ``torch.save``; parent directories are created as needed.
+    """
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    torch.save([torch.as_tensor(p).detach().cpu() for p in params], path)

@@ -32,9 +32,14 @@ states: ℕ = 64
 n_layers: ℕ = 4
 model: S4Classifier = s4_classifier_init(channels, states, n_layers, 10)
 
-# prints [epoch, step, mean training loss] every 250 steps and
+# prints [epoch, step, mean training loss] every 50 steps and
 # [epoch, test accuracy] at the end of every epoch
 epochs: ℕ = 3
 batch: ℕ = 16
 lr: ℝ = 0.002
-model.fit(X_train, Y_train, X_test, Y_test, epochs, batch, lr, 250)
+model.fit(X_train, Y_train, X_test, Y_test, epochs, batch, lr, 50)
+
+# predicted digit for every test image, and the trained weights
+preds: ℝ[n_test] = model.predict(X_test, batch)
+preds
+save_params(model.learnable_params, "runs/s4_mnist_params.pt")
