@@ -768,11 +768,6 @@ def ast_to_torch_expr(node: ASTNode,
                     f"{', '.join(f'int({a})' for a in arg_strs)}, "
                     f"device=DEVICE)")
 
-        elif func_name == "reshape" and len(arg_strs) > 2:
-            # reshape(x, d0, d1, ...) -> torch.reshape(x, (d0, d1, ...))
-            dims = ", ".join(f"int({a})" for a in arg_strs[1:])
-            return f"torch.reshape({arg_strs[0]}, ({dims},))"
-
         elif func_name == "reshape":
             # tensor node
             x = arg_strs[0]
@@ -901,14 +896,6 @@ def ast_to_torch_expr(node: ASTNode,
         n_code = ast_to_torch_expr(size_expr, indent, outer_active or None)
         body_code = ast_to_torch_expr(body_expr, indent, active_vars)
         tmp = f"_fi_{loop_var}"
-        if type_info == "list":
-            # xs: list = for k: ℕ(n) → f(k)  builds a Python list, so the
-            # elements may be anything (e.g. class instances / layers)
-            return (
-                f"[{body_code} "
-                f"for {tmp} in range(int({n_code})) "
-                f"for {loop_var} in [torch.tensor(float({tmp}), device=DEVICE)]]"  # noqa
-            )
         return (
             f"torch.stack(["
             f"{body_code} "

@@ -259,11 +259,6 @@ def expr_array(node: Any,
                              ctx.add_error)
         elem_types.append(et)
 
-    # An array of class instances (e.g. a list of layers) is a list, not a
-    # numeric tensor.
-    if all(isinstance(et, TInstance) for et in elem_types):
-        return TList(tuple(elem_types)), cur
-
     # Unify element types pairwise to find a common type for the whole array.
     base = elem_types[0]
     for i, et in enumerate(elem_types[1:], 1):
@@ -408,11 +403,6 @@ def expr_chain_index(node: Any,
 
     # Inner inference failed entirely
     if obj_t is None:
-        return None, cur
-
-    # Indexing a list (e.g. a list of layers): element type is not tracked
-    if isinstance(obj_t, TList) or (isinstance(obj_t, TScalar)
-                                    and obj_t.name == "list"):
         return None, cur
 
     shape = get_tensor_shape(obj_t)
@@ -1052,20 +1042,6 @@ def expr_call(node: Any,
 
     if func_name in ("sum"):
         return T_REAL, s
-    if (func_name == "zeros" and args) or (func_name == "reshape"
-                                           and len(args) >= 2):
-        # zeros(d0, d1, ...) and reshape(x, d0, d1, ...) are tensors with
-        # one dimension per size argument; literal sizes are kept,
-        # computed sizes become fresh dims
-        size_args = args if func_name == "zeros" else args[1:]
-        dims: list = []
-        for a in size_args:
-            if (isinstance(a, tuple) and a[0] == "num"
-                    and float(a[1]).is_integer()):
-                dims.append((int(a[1]), "invariant"))
-            else:
-                dims.append((new_dim(), "invariant"))
-        return TTensor(tuple(dims)), s
     if func_name == "grad":
         # TODO: We should add support to get the tangent space type (e.g. Tₓ)
         return (arg_types[1] if len(arg_types) >= 2 else None), s
