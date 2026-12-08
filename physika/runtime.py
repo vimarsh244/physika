@@ -1,12 +1,8 @@
 import re
 import copy
-import gzip
 import inspect
-import urllib.request
-from pathlib import Path
 from typing import Any, Sequence, Union, Callable, cast
 
-import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -1067,160 +1063,89 @@ def detach_grad(x):
     return x.detach().requires_grad_(True)
 
 
-# ----------------------------------------------------------------------
-# Tensor helpers used by tutorials/s4. Each one wraps a single torch call
-# and always returns a float tensor on DEVICE. Sizes are passed as
-# separate arguments (Physika numbers may arrive as floats or 0-d
-# tensors, so they are converted with int()).
-# ----------------------------------------------------------------------
-
-
-def _dims(dims: Sequence[Any]) -> tuple:
-    return tuple(int(d) for d in dims)
-
-
-def zeros_nd(*dims: Any) -> torch.Tensor:
+def mnist(split: str, n: Union[int, float]) -> torch.Tensor:
     """
-    Zeros of shape ``dims``.
-
-    >>> zeros_nd(2, 3.0).shape
-    torch.Size([2, 3])
+    The first ``n`` MNIST digits of ``split`` ("train" or "test") as
+    ``ℝ[n, 785]``: column 0 is the label (0-9), columns 1-784 are the
+    pixels in [0, 1], row by row. The files are downloaded once to
+    ``~/.cache/physika/mnist``.
     """
-    return torch.zeros(_dims(dims), device=DEVICE)
-
-
-def ones_nd(*dims: Any) -> torch.Tensor:
-    """
-    Ones of shape ``dims``.
-
-    >>> ones_nd(2, 1).tolist()
-    [[1.0], [1.0]]
-    """
-    return torch.ones(_dims(dims), device=DEVICE)
-
-
-def reshape_nd(x: Any, *dims: Any) -> torch.Tensor:
-    """
-    ``x`` reshaped (row-major) to ``dims``, any number of dimensions.
-
-    >>> reshape_nd(torch.arange(6.0), 1, 2, 3).shape
-    torch.Size([1, 2, 3])
-    """
-    return torch.reshape(torch.as_tensor(x, device=DEVICE), _dims(dims))
-
-
-def normal(mean: Any, std: Any, *dims: Any) -> torch.Tensor:
-    """
-    Samples from Normal(mean, std) of shape ``dims`` (seeded by
-    ``physika.seed``).
-
-    >>> _ = torch.manual_seed(0)
-    >>> normal(0.0, 1.0, 3, 2).shape
-    torch.Size([3, 2])
-    """
-    return float(mean) + float(std) * torch.randn(_dims(dims), device=DEVICE)
-
-
-def uniform(low: Any, high: Any, *dims: Any) -> torch.Tensor:
-    """
-    Samples from Uniform(low, high) of shape ``dims``.
-
-    >>> _ = torch.manual_seed(0)
-    >>> x = uniform(-1.0, 1.0, 100)
-    >>> bool(x.min() >= -1.0 and x.max() <= 1.0)
-    True
-    """
-    low, high = float(low), float(high)
-    return low + (high - low) * torch.rand(_dims(dims), device=DEVICE)
-
-
-def empty_list() -> list:
-    """
-    A new empty list (e.g. to collect layers with ``append_item``; names that
-    start with ``list`` would lex as the ``list`` type).
-
-    >>> empty_list()
-    []
-    """
-    return []
-
-
-def append_item(xs: list, item: Any) -> list:
-    """
-    ``xs`` with ``item`` added at the end.
-
-    >>> append_item(append_item(empty_list(), "a"), "b")
-    ['a', 'b']
-    """
-    return list(xs) + [item]
-
-
-def item_at(xs: Any, k: Any) -> Any:
-    """
-    Element ``k`` of a list (e.g. one layer of a list of layers).
-
-    >>> item_at(["a", "b"], torch.tensor(1.0))
-    'b'
-    """
-    return xs[int(k)]
-
-
-def print_row(*values: Any) -> None:
-    """
-    Print a few numbers (Python numbers or tensors, on any device) as one
-    row, e.g. ``[epoch, step, loss]`` progress lines during training.
-
-    >>> print_row(1, 50, torch.tensor(0.25))
-    [1.0, 50.0, 0.25] ∈ ℝ[3]
-    """
-    print(torch.tensor([float(v) for v in values]))
-
-
-MNIST_URL = "https://ossci-datasets.s3.amazonaws.com/mnist/"
-MNIST_DIR = Path.home() / ".cache" / "physika" / "mnist"
-
-
-def _mnist_file(split: str, kind: str) -> np.ndarray:
-    """Read one MNIST IDX file (downloading it once) as a uint8 array."""
+    import gzip
+    import urllib.request
+    from pathlib import Path
+    import numpy as np
+    folder = Path.home() / ".cache" / "physika" / "mnist"
+    folder.mkdir(parents=True, exist_ok=True)
     prefix = "train" if split == "train" else "t10k"
-    name = f"{prefix}-{kind}-idx{3 if kind == 'images' else 1}-ubyte.gz"
-    path = MNIST_DIR / name
-    if not path.exists():
-        MNIST_DIR.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(MNIST_URL + name, path)
-    with gzip.open(path, "rb") as f:
-        data = f.read()
-    offset = 16 if kind == "images" else 8
-    return np.frombuffer(data, dtype=np.uint8, offset=offset)
+    arrays = []
+    for kind, offset in (("labels-idx1", 8), ("images-idx3", 16)):
+        path = folder / f"{prefix}-{kind}-ubyte.gz"
+        if not path.exists():
+            urllib.request.urlretrieve(
+                "https://ossci-datasets.s3.amazonaws.com/mnist/" + path.name,
+                path)
+        with gzip.open(path) as f:
+            arrays.append(np.frombuffer(f.read(), np.uint8, offset=offset))
+    labels, pixels = arrays[0][:int(n)], arrays[1].reshape(-1, 784)[:int(n)]
+    rows = np.concatenate([labels[:, None], pixels / 255.0], axis=1)
+    return torch.tensor(rows, dtype=torch.float32, device=DEVICE)
 
 
-def mnist_images(split: str, n: Union[int, float]) -> torch.Tensor:
+def plot_training(history: torch.Tensor, path: str) -> None:
     """
-    The first ``n`` MNIST images of ``split`` ("train" or "test") as
-    pixel sequences ``ℝ[n, 784]`` with values in [0, 1] (row-major
-    scan of each 28×28 image).
-
-    The file is downloaded to ``~/.cache/physika/mnist`` on first use.
+    Plot the history returned by ``S4Classifier.fit``: row e holds the
+    mean training loss of each reporting interval of epoch e, then the
+    test accuracy after epoch e. Saved to ``path``.
     """
-    pixels = _mnist_file(split, "images").reshape(-1, 784)[:int(n)]
-    return torch.tensor(pixels, dtype=torch.float32, device=DEVICE) / 255.0
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    H = torch.as_tensor(history).detach().cpu()
+    loss, acc = H[:, :-1].reshape(-1), H[:, -1]
+    per_epoch = H.shape[1] - 1
+    fig, ax = plt.subplots(figsize=(7.5, 3.6), dpi=150)
+    ax.plot(range(1, len(loss) + 1), loss, lw=1.2, label="training loss")
+    for e, a in enumerate(acc.tolist(), start=1):
+        ax.axvline(e * per_epoch, color="#999", lw=0.8, ls=":")
+        ax.text(e * per_epoch,
+                ax.get_ylim()[1],
+                f"test {100 * a:.2f}% ",
+                ha="right",
+                va="top",
+                fontsize=8)
+    ax.set_xlabel("reporting interval")
+    ax.set_ylabel("cross-entropy")
+    ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
 
 
-def mnist_labels(split: str, n: Union[int, float]) -> torch.Tensor:
+def plot_digits(data: torch.Tensor, preds: torch.Tensor, path: str) -> None:
     """
-    The first ``n`` MNIST labels of ``split`` ("train" or "test"),
-    one-hot encoded as ``ℝ[n, 10]``.
+    Plot the first 16 digits of ``data`` (rows as returned by ``mnist``)
+    and the first 16 that ``preds`` gets wrong, each titled with its
+    prediction (green if right, red with the true label if wrong).
     """
-    labels = _mnist_file(split, "labels")[:int(n)]
-    onehot = np.zeros((len(labels), 10), dtype=np.float32)
-    onehot[np.arange(len(labels)), labels] = 1.0
-    return torch.tensor(onehot, device=DEVICE)
-
-
-def save_params(params: list, path: str) -> None:
-    """
-    Save a list of tensors (e.g. ``model.learnable_params``) to ``path``
-    with ``torch.save``; parent directories are created as needed.
-    """
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    torch.save([torch.as_tensor(p).detach().cpu() for p in params], path)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    D = torch.as_tensor(data).detach().cpu()
+    p = torch.as_tensor(preds).detach().cpu().long()
+    y = D[:len(p), 0].long()
+    wrong = torch.nonzero(p != y).flatten()[:16].tolist()
+    picks = list(range(16)) + wrong
+    fig, axes = plt.subplots(4, 8, figsize=(8.4, 5.2), dpi=150)
+    for k, ax in enumerate(axes.ravel()):
+        ax.axis("off")
+        if k < len(picks):
+            j = picks[k]
+            ok = bool(p[j] == y[j])
+            ax.imshow(D[j, 1:].reshape(28, 28), cmap="gray_r")
+            ax.set_title(f"{int(p[j])}" +
+                         ("" if ok else f" (true {int(y[j])})"),
+                         fontsize=7,
+                         color="#1a7f37" if ok else "#cf222e")
+    fig.suptitle("top: first 16 test digits; bottom: first 16 errors",
+                 fontsize=9)
+    fig.tight_layout()
+    fig.savefig(path)

@@ -2,65 +2,66 @@
 # recurrence.phyk: the recurrent (RNN) view of a discrete SSM
 # ============================================================
 #
-#   x_k = Ā x_{k-1} + B̄ u_k,     y_k = C x_k,     x_{-1} = 0
+#   x_k = A_bar x_{k-1} + B_bar u_k,   y_k = C x_k,   x_{-1} = 0
 #
-# One step costs O(n²) per channel and needs only the current state, so
-# this is how a trained S4 model generates sequences one sample at a
-# time. It computes exactly the same y as the convolution view
-# (conv.phyk); the self-test in ssm.phyk checks that.
+# One step needs only the current state, which is how a trained S4
+# model generates a sequence one sample at a time. It computes the same
+# y as the convolution view (conv.phyk); ssm.phyk's self-test checks
+# that.
 #
-# Layouts (same as conv.phyk):
-#   Ab ∈ ℝ[h, n, n], Bb ∈ ℝ[h, n, 1], C ∈ ℝ[h, 1, n]
-#   u, y ∈ ℝ[L, s], s = b·h, column b·h + ch = batch b, channel ch
-#   state x ∈ ℝ[h, n, b]: column b of channel ch's state matrix
+# Layouts (as in conv.phyk):
+#   A_bar ∈ ℝ[h, n, n], B_bar ∈ ℝ[h, n, 1], C ∈ ℝ[h, 1, n]
+#   u, y ∈ ℝ[L, s], s = b·h, column bi·h + ch = batch bi, channel ch
+#   x ∈ ℝ[h, n, b]: column bi of x[ch] is the state of batch element bi
 #
 # Exports
-#   ssm_step(Ab, Bb, x, u_row)   next state, for one input row ℝ[1, s]
-#   ssm_readout(C, x)            output row ℝ[1, s] for a state
-#   scan_ssm(Ab, Bb, C, u)       run the recurrence over a whole sequence
+#   ssm_step(A_bar, B_bar, x, u_k)   next state for one input row u_k ∈ ℝ[1, s]
+#   ssm_readout(C, x)                output row y_k ∈ ℝ[1, s]
+#   scan_ssm(A_bar, B_bar, C, u)     the recurrence over a whole sequence
 # ============================================================
 
-# one input row (b·h + ch layout) → ℝ[h, 1, b], one 1×b block per channel
-def row_to_channels(u_row: ℝ[1, s], n_ch: ℕ): ℝ[h, 1, b]:
-    n_sig: ℕ = len(u_row[0])
-    n_b: ℕ = n_sig / n_ch
-    u_bh: ℝ[b, h] = reshape_nd(u_row, n_b, n_ch)
+from tensor_ops import merge_rows
+
+# u_k ∈ ℝ[1, s] → ℝ[h, 1, b], one 1×b row per channel
+def row_to_channels(u_k: ℝ[1, s], n_h: ℕ): ℝ[h, 1, b]:
+    n_b: ℕ = len(u_k[0]) / n_h
+    u_flat: ℝ[s] = reshape(u_k, len(u_k[0]))
+    u_bh: ℝ[b, h] = for bi: ℕ(n_b) → u_flat[bi * n_h:(bi + 1) * n_h]
     u_hb: ℝ[h, b] = u_bhᵀ
-    return reshape_nd(u_hb, n_ch, 1, n_b)
+    return for ch: ℕ(n_h) → u_hb[ch:ch + 1]
 
+# inverse of row_to_channels
 def channels_to_row(y3: ℝ[h, 1, b]): ℝ[1, s]:
-    n_ch: ℕ = len(y3)
-    n_b: ℕ = len(y3[0, 0])
-    y_hb: ℝ[h, b] = reshape_nd(y3, n_ch, n_b)
+    y_hb: ℝ[h, b] = merge_rows(y3)
     y_bh: ℝ[b, h] = y_hbᵀ
-    return reshape_nd(y_bh, 1, n_ch * n_b)
+    y_flat: ℝ[s] = reshape(y_bh, len(y3) * len(y_hb[0]))
+    return [y_flat]
 
-def ssm_step(Ab: ℝ[h, n, n], Bb: ℝ[h, n, 1], x: ℝ[h, n, b], u_row: ℝ[1, s]): ℝ[h, n, b]:
-    n_ch: ℕ = len(Ab)
-    return Ab @ x + Bb @ row_to_channels(u_row, n_ch)
+def ssm_step(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], x: ℝ[h, n, b], u_k: ℝ[1, s]): ℝ[h, n, b]:
+    return A_bar @ x + B_bar @ row_to_channels(u_k, len(A_bar))
 
 def ssm_readout(C: ℝ[h, 1, n], x: ℝ[h, n, b]): ℝ[1, s]:
     return channels_to_row(C @ x)
 
-def scan_ssm(Ab: ℝ[h, n, n], Bb: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s]): ℝ[L, s]:
-    L_len: ℕ = len(u)
-    n_sig: ℕ = len(u[0])
-    n_ch: ℕ = len(Ab)
-    n_st: ℕ = len(Ab[0])
-    x: ℝ[h, n, b] = zeros_nd(n_ch, n_st, n_sig / n_ch)
-    y: ℝ[m, s] = zeros_nd(1, n_sig)
-    for t: ℕ(L_len):
-        x = ssm_step(Ab, Bb, x, u[t:t + 1, :])
+def scan_ssm(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s]): ℝ[L, s]:
+    n_L: ℕ = len(u)
+    n_h: ℕ = len(A_bar)
+    x: ℝ[h, n, b] = zeros(n_h, len(A_bar[0]), len(u[0]) / n_h)
+    y: ℝ[m, s] = zeros(1, len(u[0]))
+    for k: ℕ(n_L):
+        x = ssm_step(A_bar, B_bar, x, u[k:k + 1])
         y = concat(y, ssm_readout(C, x))
-    return y[1:L_len + 1]
+    return y[1:n_L + 1]
 
 
 # ------------------------------------------------------------
-# Self-test: impulse response of a 1-channel, 2-state SSM equals the
-# kernel C Ā^l B̄ = [0.5, 0.4, 0.32, 0.256, 0.2048] (see conv.phyk)
+# Self-test: the impulse response of a 2-state SSM equals its kernel
+# (conv.phyk prints the same 0.5, 0.4, 0.32, 0.256, 0.2048).
 # ------------------------------------------------------------
-Ab_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
-Bb_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
+A_bar_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
+B_bar_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
 C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
 impulse: ℝ[5, 1] = [[1.0], [0.0], [0.0], [0.0], [0.0]]
-scan_ssm(Ab_t, Bb_t, C_t, impulse)
+scan_ssm(A_bar_t, B_bar_t, C_t, impulse)
+u_row: ℝ[1, 6] = [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]
+channels_to_row(row_to_channels(u_row, 3))

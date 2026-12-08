@@ -2,21 +2,21 @@
 # hippo.phyk: HiPPO-LegS state matrix
 # ============================================================
 #
-# HiPPO (Gu et al., 2020) picks A, B so that the SSM state x(t) holds
-# the coefficients of the best polynomial approximation of the input's
-# history u(s), s ≤ t, in scaled Legendre polynomials (LegS). This is
-# what gives S4 its long memory. Following the Annotated S4
-# (`make_HiPPO`), with n = row and k = column:
+# HiPPO (Gu et al., 2020) picks A, B so that the SSM state x(t) ∈ ℝⁿ
+# holds the coefficients of the best approximation of the input's
+# history u(τ), τ ≤ t, by scaled Legendre polynomials (LegS). This is
+# what gives S4 its long memory. As in the Annotated S4 (`make_HiPPO`),
+# for row r and column c, r, c ∈ {0…n-1}:
 #
-#            ⎧ √(2n+1)·√(2k+1)   if n > k
-#   A[n,k] = -⎨ n + 1             if n = k
-#            ⎩ 0                 if n < k
+#             ⎧ √(2r+1)·√(2c+1)   if r > c
+#   A[r, c] = -⎨ r + 1             if r = c
+#             ⎩ 0                 if r < c
 #
-#   B[n] = √(2n+1)
+#   B[r] = √(2r+1)
 #
-# A is lower triangular with diagonal -(n+1), so it is stable (all
-# eigenvalues negative), and I - (Δ/2)·A is lower triangular too, which
-# `discretizations.phyk` relies on.
+# A is lower triangular with diagonal -(r+1), so all its eigenvalues
+# are negative (the SSM is stable), and I - (Δ/2)·A is lower triangular
+# too, which discretizations.phyk relies on.
 #
 # Exports
 #   hippo_legs_A(n)   ℝ[n, n]

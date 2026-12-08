@@ -1,0 +1,48 @@
+# ============================================================
+# adam.phyk: the Adam optimizer (Kingma & Ba, 2015)
+# ============================================================
+#
+# For a parameter θ with gradient g, at steps t = 1, 2, …:
+#
+#   m ← β₁ m + (1 - β₁) g          running mean of g
+#   v ← β₂ v + (1 - β₂) g²         running mean of g²
+#   θ ← θ - lr · m̂ / (√v̂ + ε),    m̂ = m / (1 - β₁ᵗ),  v̂ = v / (1 - β₂ᵗ)
+#
+# with m = v = 0 before the first step, β₁ = 0.9, β₂ = 0.999 and
+# ε = 10⁻⁸. m̂ and v̂ undo the bias of starting from zero.
+#
+# Every operation is element-wise. A model calls these from its
+# update_params method once per entry of this.learnable_params (see
+# S4Classifier in s4.phyk), where θ, g, m and v are arrays: entries of
+# a `list` are not shape-checked, so they pass the ℝ annotations.
+#
+# Exports
+#   adam_m(m, g)             updated first moment
+#   adam_v(v, g)             updated second moment
+#   adam_step(m, v, t, lr)   the amount to subtract from θ at step t
+# ============================================================
+
+def adam_m(m: ℝ, g: ℝ): ℝ:
+    return 0.9 * m + 0.1 * g
+
+def adam_v(v: ℝ, g: ℝ): ℝ:
+    return 0.999 * v + 0.001 * g * g
+
+def adam_step(m: ℝ, v: ℝ, t: ℝ, lr: ℝ): ℝ:
+    m_hat: ℝ = m / (1.0 - 0.9 ** t)
+    v_hat: ℝ = v / (1.0 - 0.999 ** t)
+    return lr * m_hat / (sqrt(v_hat) + 0.00000001)
+
+
+# ------------------------------------------------------------
+# Self-test: minimise f(θ) = (θ - 3)², f'(θ) = 2(θ - 3), from θ = 0
+# with lr = 0.1. θ ends near 3.
+# ------------------------------------------------------------
+θ: ℝ = 0.0
+m: ℝ = 0.0
+v: ℝ = 0.0
+for step: ℕ(500):
+    m = adam_m(m, 2.0 * (θ - 3.0))
+    v = adam_v(v, 2.0 * (θ - 3.0))
+    θ = θ - adam_step(m, v, step + 1.0, 0.1)
+θ

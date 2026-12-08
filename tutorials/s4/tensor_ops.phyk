@@ -1,92 +1,94 @@
 # ============================================================
-# tensor_ops.phyk: small array helpers shared by the S4 modules
+# tensor_ops.phyk: array helpers shared by the S4 modules
 # ============================================================
 #
-# Physika's `concat` joins along the first axis and `ᵀ` transposes 2-D
-# arrays, and element-wise operators need equal shapes (no implicit
-# broadcasting). The helpers below build everything else from those
-# pieces plus `reshape_nd` (runtime.py) and matrix products:
+# Physika's `concat` joins along the first axis, `ᵀ` transposes a named
+# 2-D array and `reshape(x, m)` flattens to 1-D. Element-wise operators
+# and batched `@` broadcast only over axes of size 1 that are written
+# out (ℝ[h, n, n] - ℝ[1, n, n] works, ℝ[h, n, n] - ℝ[n, n] does not);
+# `[x]` adds such a leading axis. The rest is built here from those,
+# slices, for-expressions and matrix products:
 #
 #   ones_mat(r, c)        ℝ[r, c] of ones
 #   eye(n)                identity ℝ[n, n]
-#   concat_cols(a, b)     [a | b], join along the second axis
-#   tile_rows(M, reps)    M stacked `reps` times along the first axis
-#   tile_cols(M, reps)    [M | M | ... | M]  (`reps` copies)
-#   repeat_cols(M, reps)  each column of M repeated `reps` times in place
-#   bcast_col(v, c)       column v ∈ ℝ[r, 1] broadcast to ℝ[r, c]
-#   bcast_row(v, r)       row v ∈ ℝ[1, c] broadcast to ℝ[r, c]
-#   row_sums(X)           Σ over columns → ℝ[r, 1]
-#   col_sums(X)           Σ over rows → ℝ[1, c]
-#   scale_batch(M, w)     M[k] · w[k] for a batch of columns M ∈ ℝ[k, a, 1]
+#   tr(M)                 Mᵀ for any 2-D expression
+#   concat_cols(P, Q)     [P | Q], joined along the second axis
+#   tile_rows(M, k)       M stacked k times along the first axis
+#   tile_cols(M, k)       [M | M | … | M], k copies
+#   bcast_col(v, c)       v ∈ ℝ[r, 1] copied into c columns
+#   bcast_row(v, r)       v ∈ ℝ[1, c] copied into r rows
+#   row_sums(M)           Σ over columns, ℝ[r, 1]
+#   col_sums(M)           Σ over rows, ℝ[1, c]
+#   split_rows(M, k)      ℝ[k·r, c] → ℝ[k, r, c]  (k consecutive blocks)
+#   split_cols(M, k)      ℝ[r, k·c] → ℝ[k, r, c]
+#   merge_rows(M3)        ℝ[k, r, c] → ℝ[k·r, c]  (inverse of split_rows)
+#   to_device(M)          M copied into an array made by `zeros`
 # ============================================================
 
 def ones_mat(r: ℕ, c: ℕ): ℝ[r, c]:
-    return ones_nd(r, c)
+    O: ℝ[r, c] = zeros(r, c)
+    return O + 1.0
 
-def concat_cols(a: ℝ[r, p], b: ℝ[r, q]): ℝ[r, m]:
-    a_t: ℝ[p, r] = aᵀ
-    b_t: ℝ[q, r] = bᵀ
-    joined: ℝ[m, r] = concat(a_t, b_t)
-    return joinedᵀ
-
-# Identity by doubling: E_{2m} = [[E_m, 0], [0, E_m]], then cut to n×n
 def eye(n: ℕ): ℝ[n, n]:
-    E: ℝ[m, m] = ones_mat(1, 1)
-    size: ℕ = 1
-    for e: ℕ(40):
-        if size < n:
-            zero: ℝ[m, m] = 0.0 * E
-            top: ℝ[m, k] = concat_cols(E, zero)
-            bottom: ℝ[m, k] = concat_cols(zero, E)
-            E = concat(top, bottom)
-            size = 2 * size
-    return E[0:n, 0:n]
+    E: ℝ[n, n] = zeros(n, n)
+    for j: ℕ(n):
+        E[j, j] = 1.0
+    return E
 
-# M stacked reps times along the first axis (by doubling, then cut)
-def tile_rows(M: ℝ[r, c], reps: ℕ): ℝ[q, c]:
-    n_rows: ℕ = len(M)
+def tr(M: ℝ[r, c]): ℝ[c, r]:
+    return Mᵀ
+
+def concat_cols(P: ℝ[r, p], Q: ℝ[r, q]): ℝ[r, m]:
+    return tr(concat(Pᵀ, Qᵀ))
+
+# doubling, then cut to k copies
+def tile_rows(M: ℝ[r, c], k: ℕ): ℝ[q, c]:
+    n_r: ℕ = len(M)
     S: ℝ[m, c] = M
-    size: ℕ = n_rows
+    size: ℕ = n_r
     for e: ℕ(40):
-        if size < reps * n_rows:
+        if size < k * n_r:
             S = concat(S, S)
             size = 2 * size
-    return S[0:reps * n_rows]
+    return S[0:k * n_r]
 
-def tile_cols(M: ℝ[r, c], reps: ℕ): ℝ[r, q]:
-    M_t: ℝ[c, r] = Mᵀ
-    S: ℝ[q, r] = tile_rows(M_t, reps)
-    return Sᵀ
-
-# each column repeated reps times in place: [a b] → [a a a b b b]
-def repeat_cols(M: ℝ[r, c], reps: ℕ): ℝ[r, q]:
-    n_rows: ℕ = len(M)
-    n_cols: ℕ = len(M[0])
-    flat: ℝ[m, 1] = reshape_nd(M, n_rows * n_cols, 1)
-    ones_r: ℝ[1, q] = ones_mat(1, reps)
-    return reshape_nd(flat @ ones_r, n_rows, n_cols * reps)
+def tile_cols(M: ℝ[r, c], k: ℕ): ℝ[r, q]:
+    return tr(tile_rows(Mᵀ, k))
 
 def bcast_col(v: ℝ[r, 1], c: ℕ): ℝ[r, c]:
-    ones_r: ℝ[1, c] = ones_mat(1, c)
-    return v @ ones_r
+    return v @ ones_mat(1, c)
 
 def bcast_row(v: ℝ[1, c], r: ℕ): ℝ[r, c]:
-    ones_c: ℝ[r, 1] = ones_mat(r, 1)
-    return ones_c @ v
+    return ones_mat(r, 1) @ v
 
-def row_sums(X: ℝ[r, c]): ℝ[r, 1]:
-    ones_c: ℝ[c, 1] = ones_mat(len(X[0]), 1)
-    return X @ ones_c
+def row_sums(M: ℝ[r, c]): ℝ[r, 1]:
+    return M @ ones_mat(len(M[0]), 1)
 
-def col_sums(X: ℝ[r, c]): ℝ[1, c]:
-    ones_r: ℝ[1, r] = ones_mat(1, len(X))
-    return ones_r @ X
+def col_sums(M: ℝ[r, c]): ℝ[1, c]:
+    return ones_mat(1, len(M)) @ M
 
-# batched scalar multiply: (M[k] · w[k]) as a batched matmul with 1×1 blocks
-def scale_batch(M: ℝ[k, a, 1], w: ℝ[k]): ℝ[k, a, 1]:
-    n_b: ℕ = len(w)
-    w3: ℝ[k, 1, 1] = reshape_nd(w, n_b, 1, 1)
-    return M @ w3
+def split_rows(M: ℝ[m, c], k: ℕ): ℝ[k, r, c]:
+    n_r: ℕ = len(M) / k
+    return for j: ℕ(k) → M[j * n_r:(j + 1) * n_r]
+
+def split_cols(M: ℝ[r, m], k: ℕ): ℝ[k, r, c]:
+    n_c: ℕ = len(M[0]) / k
+    return for j: ℕ(k) → M[:, j * n_c:(j + 1) * n_c]
+
+def merge_rows(M3: ℝ[k, r, c]): ℝ[m, c]:
+    S: ℝ[m, c] = M3[0]
+    for j: ℕ(1, len(M3)):
+        S = concat(S, M3[j])
+    return S
+
+# Samples drawn with `~` are created on the CPU, while `zeros` creates
+# arrays on DEVICE (the GPU when there is one). Copying the rows of a
+# sample into a `zeros` array moves it to DEVICE.
+def to_device(M: ℝ[r, c]): ℝ[r, c]:
+    W: ℝ[r, c] = zeros(len(M), len(M[0]))
+    for j: ℕ(len(M)):
+        W[j] = M[j]
+    return W
 
 
 # ------------------------------------------------------------
@@ -97,6 +99,7 @@ M_test: ℝ[2, 2] = [[1.0, 2.0], [3.0, 4.0]]
 concat_cols(M_test, M_test)
 tile_rows(M_test, 3)
 tile_cols(M_test, 2)
-repeat_cols(M_test, 2)
 row_sums(M_test)
 col_sums(M_test)
+split_cols(tile_cols(M_test, 2), 2)
+merge_rows(split_rows(tile_rows(M_test, 3), 3))
