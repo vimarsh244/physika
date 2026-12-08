@@ -15,9 +15,6 @@ from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
 
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-# Tensors created without an explicit device (random samples, complex
-# literals, ...) must live on the same device as everything else.
-torch.set_default_device(DEVICE)
 
 
 def print(value: Any, unit_str: str = "") -> None:
@@ -1068,6 +1065,115 @@ def detach_grad(x):
     True
     """
     return x.detach().requires_grad_(True)
+
+
+# ----------------------------------------------------------------------
+# Tensor helpers used by tutorials/s4. Each one wraps a single torch call
+# and always returns a float tensor on DEVICE. Sizes are passed as
+# separate arguments (Physika numbers may arrive as floats or 0-d
+# tensors, so they are converted with int()).
+# ----------------------------------------------------------------------
+
+
+def _dims(dims: Sequence[Any]) -> tuple:
+    return tuple(int(d) for d in dims)
+
+
+def zeros_nd(*dims: Any) -> torch.Tensor:
+    """
+    Zeros of shape ``dims``.
+
+    >>> zeros_nd(2, 3.0).shape
+    torch.Size([2, 3])
+    """
+    return torch.zeros(_dims(dims), device=DEVICE)
+
+
+def ones_nd(*dims: Any) -> torch.Tensor:
+    """
+    Ones of shape ``dims``.
+
+    >>> ones_nd(2, 1).tolist()
+    [[1.0], [1.0]]
+    """
+    return torch.ones(_dims(dims), device=DEVICE)
+
+
+def reshape_nd(x: Any, *dims: Any) -> torch.Tensor:
+    """
+    ``x`` reshaped (row-major) to ``dims``, any number of dimensions.
+
+    >>> reshape_nd(torch.arange(6.0), 1, 2, 3).shape
+    torch.Size([1, 2, 3])
+    """
+    return torch.reshape(torch.as_tensor(x, device=DEVICE), _dims(dims))
+
+
+def normal(mean: Any, std: Any, *dims: Any) -> torch.Tensor:
+    """
+    Samples from Normal(mean, std) of shape ``dims`` (seeded by
+    ``physika.seed``).
+
+    >>> _ = torch.manual_seed(0)
+    >>> normal(0.0, 1.0, 3, 2).shape
+    torch.Size([3, 2])
+    """
+    return float(mean) + float(std) * torch.randn(_dims(dims), device=DEVICE)
+
+
+def uniform(low: Any, high: Any, *dims: Any) -> torch.Tensor:
+    """
+    Samples from Uniform(low, high) of shape ``dims``.
+
+    >>> _ = torch.manual_seed(0)
+    >>> x = uniform(-1.0, 1.0, 100)
+    >>> bool(x.min() >= -1.0 and x.max() <= 1.0)
+    True
+    """
+    low, high = float(low), float(high)
+    return low + (high - low) * torch.rand(_dims(dims), device=DEVICE)
+
+
+def empty_list() -> list:
+    """
+    A new empty list (e.g. to collect layers with ``append_item``; names that
+    start with ``list`` would lex as the ``list`` type).
+
+    >>> empty_list()
+    []
+    """
+    return []
+
+
+def append_item(xs: list, item: Any) -> list:
+    """
+    ``xs`` with ``item`` added at the end.
+
+    >>> append_item(append_item(empty_list(), "a"), "b")
+    ['a', 'b']
+    """
+    return list(xs) + [item]
+
+
+def item_at(xs: Any, k: Any) -> Any:
+    """
+    Element ``k`` of a list (e.g. one layer of a list of layers).
+
+    >>> item_at(["a", "b"], torch.tensor(1.0))
+    'b'
+    """
+    return xs[int(k)]
+
+
+def print_row(*values: Any) -> None:
+    """
+    Print a few numbers (Python numbers or tensors, on any device) as one
+    row, e.g. ``[epoch, step, loss]`` progress lines during training.
+
+    >>> print_row(1, 50, torch.tensor(0.25))
+    [1.0, 50.0, 0.25] ∈ ℝ[3]
+    """
+    print(torch.tensor([float(v) for v in values]))
 
 
 MNIST_URL = "https://ossci-datasets.s3.amazonaws.com/mnist/"

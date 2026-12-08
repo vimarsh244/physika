@@ -42,12 +42,13 @@ from tensor_ops import eye, tile_rows, tile_cols, repeat_cols, scale_batch
 
 def stack_copies(M: ℝ[n, n], h: ℕ): ℝ[h, n, n]:
     n_st: ℕ = len(M)
-    return reshape(tile_rows(M, h), h, n_st, n_st)
+    return reshape_nd(tile_rows(M, h), h, n_st, n_st)
 
 def bilinear_resolvent(A: ℝ[n, n], Δ: ℝ[h]): ℝ[h, n, n]:
     n_st: ℕ = len(A)
     n_ch: ℕ = len(Δ)
-    d_row: ℝ[1, h] = reshape(Δ, 1, n_ch) / 2.0
+    Δ_row: ℝ[1, h] = reshape_nd(Δ, 1, n_ch)
+    d_row: ℝ[1, h] = Δ_row / 2.0
     d: ℝ[1, q] = tile_cols(d_row, n_st)
     I_t: ℝ[n, q] = repeat_cols(eye(n_st), n_ch)
     X: ℝ[m, q] = I_t[0:1, :] / (1.0 - d * A[0, 0])
@@ -55,9 +56,9 @@ def bilinear_resolvent(A: ℝ[n, n], Δ: ℝ[h]): ℝ[h, n, n]:
         acc: ℝ[1, q] = A[r:r + 1, 0:r] @ X
         row: ℝ[1, q] = (I_t[r:r + 1, :] + d * acc) / (1.0 - d * A[r, r])
         X = concat(X, row)
-    flat: ℝ[m, h] = reshape(X, n_st * n_st, n_ch)
+    flat: ℝ[m, h] = reshape_nd(X, n_st * n_st, n_ch)
     flat_t: ℝ[h, m] = flatᵀ
-    return reshape(flat_t, n_ch, n_st, n_st)
+    return reshape_nd(flat_t, n_ch, n_st, n_st)
 
 def bilinear_A(Res: ℝ[h, n, n]): ℝ[h, n, n]:
     n_ch: ℕ = len(Res)
@@ -70,8 +71,8 @@ def bilinear_B(Res: ℝ[h, n, n], B: ℝ[h, n, 1], Δ: ℝ[h]): ℝ[h, n, 1]:
 def euler_A(A: ℝ[n, n], Δ: ℝ[h]): ℝ[h, n, n]:
     n_st: ℕ = len(A)
     n_ch: ℕ = len(Δ)
-    A_cols: ℝ[h, m, 1] = reshape(stack_copies(A, n_ch), n_ch, n_st * n_st, 1)
-    ΔA: ℝ[h, n, n] = reshape(scale_batch(A_cols, Δ), n_ch, n_st, n_st)
+    A_cols: ℝ[h, m, 1] = reshape_nd(stack_copies(A, n_ch), n_ch, n_st * n_st, 1)
+    ΔA: ℝ[h, n, n] = reshape_nd(scale_batch(A_cols, Δ), n_ch, n_st, n_st)
     return stack_copies(eye(n_st), n_ch) + ΔA
 
 def euler_B(B: ℝ[h, n, 1], Δ: ℝ[h]): ℝ[h, n, 1]:

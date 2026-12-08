@@ -10,13 +10,24 @@
 #
 # Model (s4.phyk): Dense(1 → h) → n_layers × S4Block → mean over time
 # → Dense(h → 10). Trained with cross-entropy and Adam, all in Physika.
-# runtime.py only supplies the data (mnist_images / mnist_labels).
+# runtime.py supplies the data (mnist_images / mnist_labels) and the
+# small torch helpers listed in README.md.
 #
 # Size used here (fits a 6 GB laptop GPU, ~0.3 s per batch of 16):
 #   h = 64 channels, n = 64 states, 4 layers  (~67k parameters)
 # ============================================================
 
-from s4 import s4_classifier_init, S4Classifier
+# Physika resolves imports one level deep, so every module the model
+# uses is imported here, not just s4 (including the helpers that
+# S4Classifier's methods call).
+from tensor_ops import eye, tile_rows, tile_cols, repeat_cols, scale_batch, bcast_row, bcast_col, row_sums, col_sums
+from fft import rfft_cols, irfft_cols, next_pow2
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import ssm_kernel, causal_conv
+from recurrence import scan_ssm
+from ssm import SSMLayer, ssm_layer_init
+from s4 import cross_entropy, count_correct, argmax_rows, s4_classifier_init, S4Classifier
 
 physika.seed(0)
 

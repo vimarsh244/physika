@@ -36,8 +36,15 @@
 #   log_softmax, cross_entropy, argmax_rows
 # ============================================================
 
+# Physika resolves imports one level deep, so everything SSMLayer uses
+# is imported here as well.
+from tensor_ops import eye, tile_rows, tile_cols, repeat_cols, scale_batch, bcast_row, bcast_col, row_sums, col_sums
+from fft import rfft_cols, irfft_cols, next_pow2
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import ssm_kernel, causal_conv
+from recurrence import scan_ssm
 from ssm import SSMLayer, ssm_layer_init
-from tensor_ops import bcast_row, bcast_col, row_sums, col_sums
 
 # ------------------------------------------------------------
 # Building blocks
@@ -65,10 +72,10 @@ class S4Block(norm: LayerNorm, ssm: SSMLayer, mix: Dense):
         n_sig: ℕ = len(x[0])
         n_ch: ℕ = len(this.ssm.log_dt)
         n_b: ℕ = n_sig / n_ch
-        z: ℝ[m, h] = norm(reshape(x, L_len * n_b, n_ch))
-        z2: ℝ[L, s] = ssm(reshape(z, L_len, n_sig))
-        z3: ℝ[m, h] = mix(reshape(gelu(z2), L_len * n_b, n_ch))
-        return x + reshape(z3, L_len, n_sig)
+        z: ℝ[m, h] = norm(reshape_nd(x, L_len * n_b, n_ch))
+        z2: ℝ[L, s] = ssm(reshape_nd(z, L_len, n_sig))
+        z3: ℝ[m, h] = mix(reshape_nd(gelu(z2), L_len * n_b, n_ch))
+        return x + reshape_nd(z3, L_len, n_sig)
 
 # log-probabilities of each row (shifted by the row mean for stability)
 def log_softmax(z: ℝ[b, c]): ℝ[b, c]:
@@ -83,7 +90,7 @@ def cross_entropy(logits: ℝ[b, c], onehot: ℝ[b, c]): ℝ:
 def argmax_rows(z: ℝ[b, c]): ℝ[b]:
     n_b: ℕ = len(z)
     n_c: ℕ = len(z[0])
-    out: ℝ[b] = zeros(n_b)
+    out: ℝ[b] = zeros_nd(n_b)
     best: ℝ = 0.0
     for row: ℕ(n_b):
         best = max(z[row])
@@ -126,12 +133,12 @@ class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
         L_len: ℕ = len(u[0])
         n_ch: ℕ = len(this.enc.W[0])
         u_t: ℝ[L, b] = uᵀ
-        x: ℝ[L, s] = reshape(enc(reshape(u_t, L_len * n_b, 1)), L_len, n_b * n_ch)
+        x: ℝ[L, s] = reshape_nd(enc(reshape_nd(u_t, L_len * n_b, 1)), L_len, n_b * n_ch)
         for k: ℕ(n_layers):
-            blk = this.blocks[k]
+            blk = item_at(this.blocks, k)
             x = blk(x)
         pooled: ℝ[1, s] = col_sums(x) / L_len
-        return dec(reshape(pooled, n_b, n_ch))
+        return dec(reshape_nd(pooled, n_b, n_ch))
     def loss(u: ℝ[b, L], onehot: ℝ[b, c]) → ℝ:
         return cross_entropy(this(u), onehot)
     def adam(g: list, m: list, v: list, t: ℝ, lr: ℝ):
@@ -159,9 +166,9 @@ class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
                 cur = detach(cur)
                 running = running + cur
                 if (st + 1) % report == 0:
-                    print([ep + 1, st + 1, running / report])
+                    print_row(ep + 1, st + 1, running / report)
                     running = 0.0
-            print([ep + 1, this.accuracy(X_test, Y_test, batch)])
+            print_row(ep + 1, this.accuracy(X_test, Y_test, batch))
         return cur
     def accuracy(X: ℝ[q, L], Y: ℝ[q, c], batch: ℕ) → ℝ:
         n_steps: ℕ = len(X) / batch
@@ -173,7 +180,7 @@ class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
         return correct / (n_steps * batch)
     def predict(X: ℝ[q, L], batch: ℕ) → ℝ[q]:
         n_steps: ℕ = len(X) / batch
-        preds: ℝ[m] = zeros(0)
+        preds: ℝ[m] = zeros_nd(0)
         for st: ℕ(n_steps):
             lo: ℕ = st * batch
             logits: ℝ[b, c] = detach(this(X[lo:lo + batch]))
@@ -185,18 +192,20 @@ class S4Classifier(enc: Dense, blocks: list, n_layers: ℕ, dec: Dense):
 # Initialisation
 # ------------------------------------------------------------
 def dense_init(n_in: ℕ, n_out: ℕ): Dense:
-    W: ℝ[n_in, n_out] ~ Normal(0.0, 1.0 / sqrt(n_in), n_in, n_out)
-    bias: ℝ[1, n_out] = zeros(1, n_out)
+    W: ℝ[n_in, n_out] = normal(0.0, 1.0 / sqrt(n_in), n_in, n_out)
+    bias: ℝ[1, n_out] = zeros_nd(1, n_out)
     return Dense(W, bias)
 
 def layer_norm_init(h: ℕ): LayerNorm:
-    return LayerNorm(zeros(1, h) + 1.0, zeros(1, h))
+    return LayerNorm(ones_nd(1, h), zeros_nd(1, h))
 
 def s4_block_init(h: ℕ, n: ℕ): S4Block:
     return S4Block(layer_norm_init(h), ssm_layer_init(n, h, 0.001, 0.1), dense_init(h, h))
 
 def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_classes: ℕ): S4Classifier:
-    blocks: list = for k: ℕ(n_layers) → s4_block_init(h, n)
+    blocks: list = empty_list()
+    for k: ℕ(n_layers):
+        blocks = append_item(blocks, s4_block_init(h, n))
     return S4Classifier(dense_init(1, h), blocks, n_layers, dense_init(h, n_classes))
 
 
@@ -206,7 +215,7 @@ def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_classes: ℕ): S4Classif
 # ------------------------------------------------------------
 physika.seed(0)
 toy: S4Classifier = s4_classifier_init(8, 4, 2, 3)
-u_toy: ℝ[5, 20] ~ Normal(0.0, 1.0, 5, 20)
+u_toy: ℝ[5, 20] = normal(0.0, 1.0, 5, 20)
 y_toy: ℝ[5, 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
 toy(u_toy)
 toy.loss(u_toy, y_toy)

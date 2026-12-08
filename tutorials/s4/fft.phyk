@@ -38,14 +38,13 @@
 #   next_pow2(n)        smallest power of 2 ≥ n
 # ============================================================
 
-π: ℝ = 3.141592653589793
-
 def fft_cols(z: ℝ[2, p, s], sign: ℝ): ℝ[2, p, s]:
+    π: ℝ = 3.141592653589793
     n_pts: ℕ = len(z[0])
     n_sig: ℕ = len(z[0, 0])
     n_stages: ℕ = log(n_pts) / log(2) + 0.5
-    Xr: ℝ[a, b] = reshape(z[0], 1, n_pts * n_sig)
-    Xi: ℝ[a, b] = reshape(z[1], 1, n_pts * n_sig)
+    Xr: ℝ[a, b] = reshape_nd(z[0], 1, n_pts * n_sig)
+    Xi: ℝ[a, b] = reshape_nd(z[1], 1, n_pts * n_sig)
     k: ℝ[a, c] = 0.0 * Xr[0:1, 0:1]
     for stage: ℕ(n_stages):
         rows: ℕ = len(Xr)
@@ -89,6 +88,7 @@ def next_pow2(n: ℝ): ℝ:
 
 def dft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
     n_pts: ℕ = len(x)
+    π: ℝ = 3.141592653589793
     ang: ℝ[p, p] = for kk: ℕ(n_pts) → for tt: ℕ(n_pts) → 2.0 * π * kk * tt / n_pts
     return [cos(ang) @ x, (0.0 - sin(ang)) @ x]
 

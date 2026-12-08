@@ -38,22 +38,22 @@ from tensor_ops import tile_rows, tile_cols, row_sums
 def ssm_kernel(Ab: ℝ[h, n, n], Bb: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
     n_ch: ℕ = len(Ab)
     n_st: ℕ = len(Ab[0])
-    V: ℝ[k, q] = reshape(Bb, 1, n_ch * n_st)
+    V: ℝ[k, q] = reshape_nd(Bb, 1, n_ch * n_st)
     Pw: ℝ[h, n, n] = Ab
     size: ℕ = 1
     for e: ℕ(40):
         if size < L:
             V_t: ℝ[q, k] = Vᵀ
-            V3: ℝ[h, n, k] = reshape(V_t, n_ch, n_st, size)
+            V3: ℝ[h, n, k] = reshape_nd(V_t, n_ch, n_st, size)
             W3: ℝ[h, n, k] = Pw @ V3
-            W_t: ℝ[q, k] = reshape(W3, n_ch * n_st, size)
+            W_t: ℝ[q, k] = reshape_nd(W3, n_ch * n_st, size)
             W_rows: ℝ[k, q] = W_tᵀ
             V = concat(V, W_rows)
             Pw = Pw @ Pw
             size = 2 * size
-    C_rows: ℝ[L, q] = tile_rows(reshape(C, 1, n_ch * n_st), L)
-    prod: ℝ[m, n] = reshape(V[0:L] * C_rows, L * n_ch, n_st)
-    return reshape(row_sums(prod), L, n_ch)
+    C_rows: ℝ[L, q] = tile_rows(reshape_nd(C, 1, n_ch * n_st), L)
+    prod: ℝ[m, n] = reshape_nd(V[0:L] * C_rows, L * n_ch, n_st)
+    return reshape_nd(row_sums(prod), L, n_ch)
 
 def causal_conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     L_len: ℕ = len(u)
@@ -61,8 +61,8 @@ def causal_conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     n_ch: ℕ = len(K[0])
     reps: ℕ = n_sig / n_ch
     p_len: ℕ = next_pow2(2.0 * L_len)
-    u_pad: ℝ[p, s] = concat(u, zeros(p_len - L_len, n_sig))
-    K_pad: ℝ[p, h] = concat(K, zeros(p_len - L_len, n_ch))
+    u_pad: ℝ[p, s] = concat(u, zeros_nd(p_len - L_len, n_sig))
+    K_pad: ℝ[p, h] = concat(K, zeros_nd(p_len - L_len, n_ch))
     U_hat: ℝ[2, p, s] = rfft_cols(u_pad)
     K_hat: ℝ[2, p, h] = rfft_cols(K_pad)
     Kr: ℝ[p, s] = tile_cols(K_hat[0], reps)
@@ -86,8 +86,8 @@ def causal_conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
 # ------------------------------------------------------------
 # 1) FFT convolution == direct sum, for 2 channels × 2 batch elements
 physika.seed(0)
-u_t: ℝ[12, 4] ~ Normal(0.0, 1.0, 12, 4)
-K_t: ℝ[12, 2] ~ Normal(0.0, 1.0, 12, 2)
+u_t: ℝ[12, 4] = normal(0.0, 1.0, 12, 4)
+K_t: ℝ[12, 2] = normal(0.0, 1.0, 12, 2)
 sum(abs(causal_conv(u_t, K_t) - causal_conv_direct(u_t, K_t)))
 
 # 2) Kernel by squaring == C Ā^l B̄ by plain powers (1 channel, 2 states)

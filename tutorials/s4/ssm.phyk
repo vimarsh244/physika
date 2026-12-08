@@ -33,11 +33,14 @@
 #                               log Δ uniform in [log dt_min, log dt_max]
 # ============================================================
 
+# Physika resolves imports one level deep, so the helpers that the
+# imported functions call (tensor_ops, fft) are imported here too.
+from tensor_ops import eye, tile_rows, tile_cols, repeat_cols, scale_batch, row_sums, bcast_row
+from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
 from conv import ssm_kernel, causal_conv
 from recurrence import scan_ssm
-from tensor_ops import tile_cols, bcast_row
 
 class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_dt: ℝ[h]):
     def discrete_A() → ℝ[h, n, n]:
@@ -68,10 +71,10 @@ class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log
 
 def ssm_layer_init(n: ℕ, h: ℕ, dt_min: ℝ, dt_max: ℝ): SSMLayer:
     A: ℝ[n, n] = hippo_legs_A(n)
-    B: ℝ[h, n, 1] ~ Normal(0.0, 1.0 / sqrt(n), h, n, 1)
-    C: ℝ[h, 1, n] ~ Normal(0.0, 1.0 / sqrt(n), h, 1, n)
-    D: ℝ[1, h] = zeros(1, h) + 1.0
-    log_dt: ℝ[h] ~ Uniform(log(dt_min), log(dt_max), h)
+    B: ℝ[h, n, 1] = normal(0.0, 1.0 / sqrt(n), h, n, 1)
+    C: ℝ[h, 1, n] = normal(0.0, 1.0 / sqrt(n), h, 1, n)
+    D: ℝ[1, h] = ones_nd(1, h)
+    log_dt: ℝ[h] = uniform(log(dt_min), log(dt_max), h)
     return SSMLayer(A, B, C, D, log_dt)
 
 
@@ -81,7 +84,7 @@ def ssm_layer_init(n: ℕ, h: ℕ, dt_min: ℝ, dt_max: ℝ): SSMLayer:
 # ------------------------------------------------------------
 physika.seed(0)
 layer: SSMLayer = ssm_layer_init(8, 3, 0.01, 0.1)
-u_t: ℝ[50, 6] ~ Normal(0.0, 1.0, 50, 6)
+u_t: ℝ[50, 6] = normal(0.0, 1.0, 50, 6)
 y_conv: ℝ[50, 6] = layer(u_t)
 y_rec: ℝ[50, 6] = layer.recurrent(u_t)
 sum(abs(y_conv - y_rec)) / sum(abs(y_rec))
