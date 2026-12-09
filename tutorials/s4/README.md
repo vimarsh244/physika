@@ -64,8 +64,8 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
 ## Physika notes
 
 - `R`, `N`, `Z`, `T` and `i` are reserved.
-- A bar over a letter is allowed in names (`Ā`, `B̄`, `X̄`); it
-  compiles to `A_bar`, `B_bar`, `X_bar`.
+- A bar or a hat over a letter is allowed in names (`Ā`, `B̄`, `m̂`);
+  it compiles to `A_bar`, `B_bar`, `m_hat`.
 - No comment lines inside a class body.
 - Top-level functions can't return tuples; return `[a, b]` (an
   `ℝ[2, …]` array) instead.

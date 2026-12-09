@@ -28,8 +28,8 @@ def layer_norm(x: ℝ[r, h], w: ℝ[1, h], b: ℝ[1, h]): ℝ[r, h]:
     μ: ℝ[r, 1] = row_sums(x) / n_h
     xc: ℝ[r, h] = x - bcast_col(μ, n_h)
     σ2: ℝ[r, 1] = row_sums(xc * xc) / n_h
-    x_hat: ℝ[r, h] = xc / bcast_col(sqrt(σ2 + 0.00001), n_h)
-    return x_hat * bcast_row(w, len(x)) + bcast_row(b, len(x))
+    x̂: ℝ[r, h] = xc / bcast_col(sqrt(σ2 + 0.00001), n_h)
+    return x̂ * bcast_row(w, len(x)) + bcast_row(b, len(x))
 
 # labels (class indices) → one-hot rows: entry (j, c) is
 # max(0, 1 - |label_j - c|), which is 1 when label_j = c and 0 otherwise
