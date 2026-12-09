@@ -2,8 +2,8 @@ _MANGLE = {
     "\u2202": "partial_",
     "\u00B2": "_sq",
     "\u2044": "_over_",
-    "\u0302": "_hat",  # combining circumflex (hat over the previous letter)
-    "\u0304": "_bar",  # combining macron (bar over the previous letter)
+    "\u0302": "_hat",
+    "\u0304": "_bar",
 }
 
 
