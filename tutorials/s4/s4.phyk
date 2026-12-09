@@ -40,7 +40,7 @@
 
 # Physika resolves imports one level deep, so everything the imported
 # functions call is imported here as well.
-from tensor_ops import tr, eye, tile_rows, tile_cols, split_rows, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, to_device
+from tensor_ops import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
@@ -206,22 +206,23 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, 1, h], β: ℝ
 # biases and β = 0, A = HiPPO-LegS.
 # ------------------------------------------------------------
 def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_c: ℕ): S4Classifier:
-    ε_enc: ℝ[1, h] ~ Normal(0.0, 1.0, 1, h)
-    ε_B: ℝ[q, 1] ~ Normal(0.0, 1.0 / sqrt(n), n_layers * h * n, 1)
-    ε_C: ℝ[q, n] ~ Normal(0.0, 1.0 / sqrt(n), n_layers * h, n)
-    ε_Δ: ℝ[q, 1] ~ Uniform(log(0.001), log(0.1), n_layers * h, 1)
-    ε_W: ℝ[q, h] ~ Normal(0.0, 1.0 / sqrt(h), n_layers * h, h)
-    ε_dec: ℝ[h, c] ~ Normal(0.0, 1.0 / sqrt(h), h, n_c)
+    μ_enc: ℝ[1, h] = zeros(1, h)
+    μ_B: ℝ[l, h, n, 1] = zeros(n_layers, h, n, 1)
+    μ_C: ℝ[l, h, 1, n] = zeros(n_layers, h, 1, n)
+    μ_W: ℝ[l, h, h] = zeros(n_layers, h, h)
+    μ_dec: ℝ[h, c] = zeros(h, n_c)
+    z_Δ: ℝ[l, h, 1, 1] = zeros(n_layers, h, 1, 1)
+    σ_n: ℝ = 1.0 / n ** 0.5
+    σ_h: ℝ = 1.0 / h ** 0.5
+    W_enc: ℝ[1, h] ~ Normal(μ_enc, 1.0)
+    B: ℝ[l, h, n, 1] ~ Normal(μ_B, σ_n)
+    C: ℝ[l, h, 1, n] ~ Normal(μ_C, σ_n)
+    log_Δ: ℝ[l, h, 1, 1] ~ Uniform(z_Δ + log(0.001), z_Δ + log(0.1))
+    W: ℝ[l, h, h] ~ Normal(μ_W, σ_h)
+    W_dec: ℝ[h, c] ~ Normal(μ_dec, σ_h)
     zero_lh: ℝ[l, 1, h] = zeros(n_layers, 1, h)
     one_lh: ℝ[l, 1, h] = zero_lh + 1.0
-    B_all: ℝ[q, n, 1] = split_rows(to_device(ε_B), n_layers * h)
-    C_all: ℝ[q, 1, n] = split_rows(to_device(ε_C), n_layers * h)
-    Δ_all: ℝ[q, 1, 1] = split_rows(to_device(ε_Δ), n_layers * h)
-    B: ℝ[l, h, n, 1] = for k: ℕ(n_layers) → B_all[k * h:(k + 1) * h]
-    C: ℝ[l, h, 1, n] = for k: ℕ(n_layers) → C_all[k * h:(k + 1) * h]
-    log_Δ: ℝ[l, h, 1, 1] = for k: ℕ(n_layers) → Δ_all[k * h:(k + 1) * h]
-    W: ℝ[l, h, h] = split_rows(to_device(ε_W), n_layers)
-    return S4Classifier(to_device(ε_enc), zeros(1, h), one_lh, zero_lh, hippo_legs_A(n), B, C, one_lh, log_Δ, W, zero_lh, to_device(ε_dec), zeros(1, n_c), n_layers)
+    return S4Classifier(W_enc, zeros(1, h), one_lh, zero_lh, hippo_legs_A(n), B, C, one_lh, log_Δ, W, zero_lh, W_dec, zeros(1, n_c), n_layers)
 
 
 # ------------------------------------------------------------
@@ -232,8 +233,10 @@ def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_c: ℕ): S4Classifier:
 # ------------------------------------------------------------
 physika.seed(0)
 toy: S4Classifier = s4_classifier_init(8, 4, 2, 3)
-ε_toy: ℝ[5, 20] ~ Normal(0.0, 1.0, 5, 20)
-u_toy: ℝ[5, 20] = to_device(ε_toy)
+b: ℕ = 5
+L: ℕ = 20
+μ_toy: ℝ[b, L] = zeros(b, L)
+u_toy: ℝ[b, L] ~ Normal(μ_toy, 1.0)
 labels_toy: ℝ[5] = [0.0, 1.0, 2.0, 0.0, 1.0]
 y_toy: ℝ[5, 3] = one_hot(labels_toy, 3)
 toy.loss(u_toy, y_toy)

@@ -35,7 +35,7 @@
 # ============================================================
 
 from fft import rfft_cols, irfft_cols, next_pow2
-from tensor_ops import tile_cols, to_device
+from tensor_ops import tile_cols
 
 def ssm_kernel(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
     M: ℕ = 1
@@ -84,10 +84,13 @@ def causal_conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
 #      both print 0.5, 0.4, 0.32, 0.256, 0.2048.
 # ------------------------------------------------------------
 physika.seed(0)
-ε_u: ℝ[12, 4] ~ Normal(0.0, 1.0, 12, 4)
-ε_K: ℝ[12, 2] ~ Normal(0.0, 1.0, 12, 2)
-u_t: ℝ[12, 4] = to_device(ε_u)
-K_t: ℝ[12, 2] = to_device(ε_K)
+L: ℕ = 12
+s: ℕ = 4
+h: ℕ = 2
+μ_u: ℝ[L, s] = zeros(L, s)
+μ_K: ℝ[L, h] = zeros(L, h)
+u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
+K_t: ℝ[L, h] ~ Normal(μ_K, 1.0)
 sum(abs(causal_conv(u_t, K_t) - causal_conv_direct(u_t, K_t)))
 
 A_bar_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]

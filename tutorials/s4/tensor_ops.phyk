@@ -22,7 +22,6 @@
 #   split_rows(M, k)      ℝ[k·r, c] → ℝ[k, r, c]  (k consecutive blocks)
 #   split_cols(M, k)      ℝ[r, k·c] → ℝ[k, r, c]
 #   merge_rows(M3)        ℝ[k, r, c] → ℝ[k·r, c]  (inverse of split_rows)
-#   to_device(M)          M copied into an array made by `zeros`
 # ============================================================
 
 def ones_mat(r: ℕ, c: ℕ): ℝ[r, c]:
@@ -80,15 +79,6 @@ def merge_rows(M3: ℝ[k, r, c]): ℝ[m, c]:
     for j: ℕ(1, len(M3)):
         S = concat(S, M3[j])
     return S
-
-# Samples drawn with `~` are created on the CPU, while `zeros` creates
-# arrays on DEVICE (the GPU when there is one). Copying the rows of a
-# sample into a `zeros` array moves it to DEVICE.
-def to_device(M: ℝ[r, c]): ℝ[r, c]:
-    W: ℝ[r, c] = zeros(len(M), len(M[0]))
-    for j: ℕ(len(M)):
-        W[j] = M[j]
-    return W
 
 
 # ------------------------------------------------------------

@@ -74,9 +74,10 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
 - The loop variable of a for-expression (`for j: ℕ(k) → …`) is a tensor
   on DEVICE, created per iteration; a `for` statement's is a Python
   integer. Long for-expressions are slow on the GPU.
-- `~ Normal(…)` samples are created on the CPU; `to_device` in
-  `tensor_ops.phyk` copies them into a `zeros(…)` array, which lives on
-  DEVICE.
+- `x: ℝ[a, b] ~ Normal(0.0, 1.0, a, b)` samples on the CPU. With a
+  mean array made by `zeros`, which lives on DEVICE, the samples are on
+  DEVICE too: `μ: ℝ[a, b] = zeros(a, b)`, then
+  `x: ℝ[a, b] ~ Normal(μ, 1.0)`.
 - The type of `zeros(…)`, `reshape(…)` or a runtime call used inside a
   larger expression is not inferred; bind it to an annotated variable
   first (`O: ℝ[r, c] = zeros(r, c)`).

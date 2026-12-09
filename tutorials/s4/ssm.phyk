@@ -36,7 +36,7 @@
 
 # Physika resolves imports one level deep, so the helpers that the
 # imported functions call are imported here too.
-from tensor_ops import eye, tile_rows, tile_cols, split_rows, split_cols, merge_rows, bcast_row, to_device
+from tensor_ops import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
@@ -65,11 +65,15 @@ class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log
         return y + ssm_skip(u, this.D)
 
 def ssm_layer_init(n: ℕ, h: ℕ, Δ_min: ℝ, Δ_max: ℝ): SSMLayer:
-    ε_B: ℝ[q, 1] ~ Normal(0.0, 1.0 / sqrt(n), h * n, 1)
-    ε_C: ℝ[h, n] ~ Normal(0.0, 1.0 / sqrt(n), h, n)
-    ε_Δ: ℝ[h, 1] ~ Uniform(log(Δ_min), log(Δ_max), h, 1)
+    μ_B: ℝ[h, n, 1] = zeros(h, n, 1)
+    μ_C: ℝ[h, 1, n] = zeros(h, 1, n)
+    z_Δ: ℝ[h, 1, 1] = zeros(h, 1, 1)
+    σ: ℝ = 1.0 / n ** 0.5
+    B: ℝ[h, n, 1] ~ Normal(μ_B, σ)
+    C: ℝ[h, 1, n] ~ Normal(μ_C, σ)
+    log_Δ: ℝ[h, 1, 1] ~ Uniform(z_Δ + log(Δ_min), z_Δ + log(Δ_max))
     D: ℝ[1, h] = zeros(1, h)
-    return SSMLayer(hippo_legs_A(n), split_rows(to_device(ε_B), h), split_rows(to_device(ε_C), h), D + 1.0, split_rows(to_device(ε_Δ), h))
+    return SSMLayer(hippo_legs_A(n), B, C, D + 1.0, log_Δ)
 
 
 # ------------------------------------------------------------
@@ -78,8 +82,10 @@ def ssm_layer_init(n: ℕ, h: ℕ, Δ_min: ℝ, Δ_max: ℝ): SSMLayer:
 # ------------------------------------------------------------
 physika.seed(0)
 layer: SSMLayer = ssm_layer_init(8, 3, 0.01, 0.1)
-ε_u: ℝ[50, 6] ~ Normal(0.0, 1.0, 50, 6)
-u_t: ℝ[50, 6] = to_device(ε_u)
-y_conv: ℝ[50, 6] = layer(u_t)
-y_rec: ℝ[50, 6] = layer.recurrent(u_t)
+L: ℕ = 50
+s: ℕ = 6
+μ_u: ℝ[L, s] = zeros(L, s)
+u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
+y_conv: ℝ[L, s] = layer(u_t)
+y_rec: ℝ[L, s] = layer.recurrent(u_t)
 sum(abs(y_conv - y_rec)) / sum(abs(y_rec))
