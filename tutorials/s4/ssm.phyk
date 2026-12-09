@@ -15,8 +15,8 @@
 #                     (1×1 blocks, see discretizations.phyk)
 #
 # Forward pass (convolution view, used for training):
-#   A_bar, B_bar = bilinear discretization        (discretizations.phyk)
-#   K[l] = C A_bar^l B_bar,  l ∈ {0…L-1}           (conv.phyk)
+#   Ā, B̄ = bilinear discretization        (discretizations.phyk)
+#   K[l] = C Ā^l B̄,  l ∈ {0…L-1}           (conv.phyk)
 #   y = K * u + D ⊙ u                              (conv.phyk, fft.phyk)
 # The recurrent view (recurrence.phyk) computes the same y step by step.
 #

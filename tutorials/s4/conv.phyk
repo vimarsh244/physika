@@ -2,10 +2,10 @@
 # conv.phyk: the convolution view of a discrete SSM
 # ============================================================
 #
-# Unrolling x_k = A_bar x_{k-1} + B_bar u_k, y_k = C x_k from x_{-1} = 0:
+# Unrolling x_k = Ā x_{k-1} + B̄ u_k, y_k = C x_k from x_{-1} = 0:
 #
-#   y_k = Σ_{j=0}^{k} C A_bar^{k-j} B_bar u_j = (K * u)_k,
-#   K = (C B_bar, C A_bar B_bar, …, C A_bar^{L-1} B_bar)  (the SSM kernel)
+#   y_k = Σ_{j=0}^{k} C Ā^{k-j} B̄ u_j = (K * u)_k,
+#   K = (C B̄, C Ā B̄, …, C Ā^{L-1} B̄)  (the SSM kernel)
 #
 # so a whole length-L output is one causal convolution with K.
 #
@@ -17,10 +17,10 @@
 # Kernel in about 3√L matrix products (baby-step giant-step). With
 # M = ⌈√L⌉, every l < M² is l = a·M + r with a, r ∈ {0…M-1}, and
 #
-#   K[a·M + r] = (C A_bar^{aM}) (A_bar^r B_bar).
+#   K[a·M + r] = (C Ā^{aM}) (Ā^r B̄).
 #
-# So compute the M vectors A_bar^r B_bar (stacked as V ∈ ℝ[M, h, n, 1]),
-# then for a = 0, 1, … the row g = C A_bar^{aM} and the M kernel values
+# So compute the M vectors Ā^r B̄ (stacked as V ∈ ℝ[M, h, n, 1]),
+# then for a = 0, 1, … the row g = C Ā^{aM} and the M kernel values
 # g · V[r] at once, and keep the first L.
 #
 # Convolution by FFT (fft.phyk): zero-pad u and K to p ≥ 2L samples
@@ -29,7 +29,7 @@
 # transform back: y = ifft(fft(u) · fft(K))[0:L].
 #
 # Exports
-#   ssm_kernel(A_bar, B_bar, C, L)   K ∈ ℝ[L, h]
+#   ssm_kernel(Ā, B̄, C, L)   K ∈ ℝ[L, h]
 #   causal_conv(u, K)                FFT convolution, O(L log L)
 #   causal_conv_direct(u, K)         the defining sum, O(L²); reference
 # ============================================================
@@ -37,18 +37,18 @@
 from fft import rfft_cols, irfft_cols, next_pow2
 from utils import tile_cols
 
-def ssm_kernel(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
+def ssm_kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
     M: ℕ = 1
     for e: ℕ(L):
         if M * M < L:
             M = M + 1
-    x: ℝ[h, n, 1] = B_bar
-    V: ℝ[m, h, n, 1] = [B_bar]
-    A_M: ℝ[h, n, n] = A_bar
+    x: ℝ[h, n, 1] = B̄
+    V: ℝ[m, h, n, 1] = [B̄]
+    A_M: ℝ[h, n, n] = Ā
     for r: ℕ(1, M):
-        x = A_bar @ x
+        x = Ā @ x
         V = concat(V, [x])
-        A_M = A_M @ A_bar
+        A_M = A_M @ Ā
     g: ℝ[h, 1, n] = C
     K: ℝ[q, h] = zeros(0, len(C))
     for a: ℕ(M):
@@ -80,7 +80,7 @@ def causal_conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
 # ------------------------------------------------------------
 # Self-test
 #   1. FFT convolution vs the direct sum (≈ 1e-5).
-#   2. Kernel by squaring vs C A_bar^l B_bar step by step:
+#   2. Kernel by squaring vs C Ā^l B̄ step by step:
 #      both print 0.5, 0.4, 0.32, 0.256, 0.2048.
 # ------------------------------------------------------------
 physika.seed(0)
@@ -93,12 +93,12 @@ u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
 K_t: ℝ[L, h] ~ Normal(μ_K, 1.0)
 sum(abs(causal_conv(u_t, K_t) - causal_conv_direct(u_t, K_t)))
 
-A_bar_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
-B_bar_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
+Ā_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
+B̄_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
 C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
-ssm_kernel(A_bar_t, B_bar_t, C_t, 5)
-A0: ℝ[2, 2] = A_bar_t[0]
-x_t: ℝ[2, 1] = B_bar_t[0]
+ssm_kernel(Ā_t, B̄_t, C_t, 5)
+A0: ℝ[2, 2] = Ā_t[0]
+x_t: ℝ[2, 1] = B̄_t[0]
 K_ref: ℝ[5] = zeros(5)
 for l: ℕ(5):
     K_ref[l] = sum(C_t[0] @ x_t)

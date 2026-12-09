@@ -5,7 +5,7 @@
 # The continuous model x'(t) = A x(t) + B u(t) becomes, for a step
 # size Δ > 0, the recurrence
 #
-#   x_k = A_bar x_{k-1} + B_bar u_k,   k = 0, 1, …
+#   x_k = Ā x_{k-1} + B̄ u_k,   k = 0, 1, …
 #
 # Each of the h channels of an S4 layer has its own Δ and B; A is
 # shared:
@@ -13,11 +13,11 @@
 #   A ∈ ℝ[n, n]                       state matrix (HiPPO-LegS)
 #   B ∈ ℝ[h, n, 1], Δ ∈ ℝ[h, 1, 1]    per channel (Δ as 1×1 blocks, so
 #                                     B * Δ scales each channel's B)
-#   A_bar ∈ ℝ[h, n, n], B_bar ∈ ℝ[h, n, 1]
+#   Ā ∈ ℝ[h, n, n], B̄ ∈ ℝ[h, n, 1]
 #
 # Bilinear (Tustin) rule, as in S4: with Res = (I - Δ/2·A)⁻¹,
 #
-#   A_bar = Res (I + Δ/2·A) = 2·Res - I,   B_bar = Res Δ B.
+#   Ā = Res (I + Δ/2·A) = 2·Res - I,   B̄ = Res Δ B.
 #
 # Res is found by forward substitution, which needs A lower triangular
 # (true for HiPPO-LegS). All channels are solved at once: the unknowns
@@ -27,12 +27,12 @@
 #
 # where d ∈ ℝ[1, h·n] holds Δ_ch/2 in every column of channel ch.
 #
-# Forward Euler, for comparison: A_bar = I + Δ·A, B_bar = Δ·B.
+# Forward Euler, for comparison: Ā = I + Δ·A, B̄ = Δ·B.
 #
 # Exports
 #   bilinear_resolvent(A, Δ)    Res ∈ ℝ[h, n, n]
-#   bilinear_A(Res)             A_bar
-#   bilinear_B(Res, B, Δ)       B_bar
+#   bilinear_A(Res)             Ā
+#   bilinear_B(Res, B, Δ)       B̄
 #   euler_A(A, Δ), euler_B(B, Δ)
 # ============================================================
 
@@ -71,10 +71,10 @@ def euler_B(B: ℝ[h, n, 1], Δ: ℝ[h, 1, 1]): ℝ[h, n, 1]:
 
 # ------------------------------------------------------------
 # Self-test
-#   1. Two channels, 2×2 A: A_bar[0], B_bar[0] for Δ = 0.5 are
+#   1. Two channels, 2×2 A: Ā[0], B̄[0] for Δ = 0.5 are
 #      [[0.6, 0], [-0.267, 0.333]] and [[0.4], [0.267]].
 #   2. 16×16 HiPPO A: Σ|(I - Δ/2·A) Res - I| should be ~1e-5.
-#   3. Euler A_bar[0] = I + 0.5·A = [[0.5, 0], [-0.5, 0]].
+#   3. Euler Ā[0] = I + 0.5·A = [[0.5, 0], [-0.5, 0]].
 # ------------------------------------------------------------
 from hippo import hippo_legs_A
 
@@ -82,10 +82,10 @@ A_t: ℝ[2, 2] = [[-1.0, 0.0], [-1.0, -2.0]]
 Δ_t: ℝ[2, 1, 1] = [[[0.5]], [[0.1]]]
 B_t: ℝ[2, 2, 1] = [[[1.0], [1.0]], [[1.0], [1.0]]]
 Res_t: ℝ[2, 2, 2] = bilinear_resolvent(A_t, Δ_t)
-A_bar_t: ℝ[2, 2, 2] = bilinear_A(Res_t)
-B_bar_t: ℝ[2, 2, 1] = bilinear_B(Res_t, B_t, Δ_t)
-A_bar_t[0]
-B_bar_t[0]
+Ā_t: ℝ[2, 2, 2] = bilinear_A(Res_t)
+B̄_t: ℝ[2, 2, 1] = bilinear_B(Res_t, B_t, Δ_t)
+Ā_t[0]
+B̄_t[0]
 
 A16: ℝ[16, 16] = hippo_legs_A(16)
 Δ16: ℝ[3, 1, 1] = [[[0.01]], [[0.1]], [[1.0]]]

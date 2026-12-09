@@ -21,9 +21,6 @@ adds only the MNIST loader (`mnist`, via torchvision) and two plots
 | `s4.phyk` | S4 block, classifier, cross-entropy | `SequenceBlock`, `StackedModel` |
 | `s4_mnist.phyk` | sequential MNIST training | MNIST classification |
 
-(Ā, B̄ are written `A_bar`, `B_bar` in the code: the lexer does not
-accept accented letters.)
-
 Each module ends with a self-test that runs when the file itself is
 executed, e.g. `physika tutorials/s4/conv.phyk`. Importing a module
 (`from conv import causal_conv`) brings in the requested definitions and
@@ -58,8 +55,9 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
 
 ## Physika notes
 
-- `R`, `N`, `Z`, `T` and `i` are reserved; `Ā`-style letters are
-  not accepted in names.
+- `R`, `N`, `Z`, `T` and `i` are reserved.
+- A bar over a letter is allowed in names (`Ā`, `B̄`, `X̄`); it
+  compiles to `A_bar`, `B_bar`, `X_bar`.
 - No comment lines inside a class body.
 - Top-level functions can't return tuples; return `[a, b]` (an
   `ℝ[2, …]` array) instead.
