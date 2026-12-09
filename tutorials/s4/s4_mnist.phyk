@@ -23,10 +23,9 @@ from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_r
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
-from conv import ssm_kernel, causal_conv
-from ssm import ssm_kernel_of, ssm_skip, ssm_apply
+from conv import kernel, conv
 from adam import adam_m, adam_v, adam_step
-from layers import dense, layer_norm, one_hot
+from layers import dense, layer_norm, one_hot, skip, apply
 from s4 import batch_to_time, time_to_batch, s4_block, cross_entropy, argmax_rows, s4_classifier_init, S4Classifier
 
 physika.seed(0)

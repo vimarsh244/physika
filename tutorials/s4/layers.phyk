@@ -8,7 +8,10 @@
 #   one_hot(labels, c)      class indices → one-hot rows ∈ ℝ[·, c]
 # ============================================================
 
-from utils import bcast_row, bcast_col, row_sums
+from utils import eye, tile_rows, tile_cols, split_cols, bcast_row, bcast_col, row_sums
+from fft import rfft_cols, irfft_cols, next_pow2
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import kernel, conv
 
 # y = x W + b for each row x
 def dense(x: ℝ[r, a], W: ℝ[a, c], b: ℝ[1, c]): ℝ[r, c]:
@@ -30,6 +33,17 @@ def one_hot(labels: ℝ[q], n_c: ℕ): ℝ[q, c]:
     match: ℝ[c, q] = for c: ℕ(n_c) → 1.0 - abs(labels - c)
     hot: ℝ[c, q] = (match + abs(match)) / 2.0
     return hotᵀ
+
+# D ⊙ u: channel ch of every batch element scaled by D[0, ch]
+def skip(u: ℝ[L, s], D: ℝ[1, h]): ℝ[L, s]:
+    return bcast_row(tile_cols(D, len(u[0]) / len(D[0])), len(u)) * u
+
+# SSM forward pass, convolution view: discretize, build K, y = K * u + D ⊙ u
+def apply(u: ℝ[L, s], A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1]): ℝ[L, s]:
+    Δ: ℝ[h, 1, 1] = exp(log_Δ)
+    Res: ℝ[h, n, n] = bilinear_resolvent(A, Δ)
+    K: ℝ[L, h] = kernel(bilinear_A(Res), bilinear_B(Res, B, Δ), C, len(u))
+    return conv(u, K) + skip(u, D)
 
 
 # ------------------------------------------------------------

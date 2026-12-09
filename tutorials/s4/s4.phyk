@@ -47,10 +47,9 @@ from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_r
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
-from conv import ssm_kernel, causal_conv
-from ssm import ssm_kernel_of, ssm_skip, ssm_apply
+from conv import kernel, conv
 from adam import adam_m, adam_v, adam_step
-from layers import dense, layer_norm, one_hot
+from layers import dense, layer_norm, one_hot, skip, apply
 
 # ------------------------------------------------------------
 # Building blocks
@@ -69,7 +68,7 @@ def time_to_batch(U: ℝ[L, s], n_b: ℕ): ℝ[m, h]:
 # one block: X + Dense(gelu(SSM(LayerNorm(X))))
 def s4_block(X: ℝ[m, h], n_b: ℕ, w_norm: ℝ[1, h], b_norm: ℝ[1, h], A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1], W: ℝ[h, h], b: ℝ[1, h]): ℝ[m, h]:
     U: ℝ[L, s] = batch_to_time(layer_norm(X, w_norm, b_norm), n_b)
-    Y: ℝ[L, s] = ssm_apply(U, A, B, C, D, log_Δ)
+    Y: ℝ[L, s] = apply(U, A, B, C, D, log_Δ)
     return X + dense(time_to_batch(gelu(Y), n_b), W, b)
 
 # log of softmax for each row; subtracting the row mean first changes

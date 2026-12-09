@@ -29,15 +29,15 @@
 # transform back: y = ifft(fft(u) · fft(K))[0:L].
 #
 # Exports
-#   ssm_kernel(Ā, B̄, C, L)   K ∈ ℝ[L, h]
-#   causal_conv(u, K)                FFT convolution, O(L log L)
-#   causal_conv_direct(u, K)         the defining sum, O(L²); reference
+#   kernel(Ā, B̄, C, L)   K ∈ ℝ[L, h]
+#   conv(u, K)                FFT convolution, O(L log L)
+#   conv_direct(u, K)         the defining sum, O(L²); reference
 # ============================================================
 
 from fft import rfft_cols, irfft_cols, next_pow2
 from utils import tile_cols
 
-def ssm_kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
+def kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
     M: ℕ = 1
     for e: ℕ(L):
         if M * M < L:
@@ -58,7 +58,7 @@ def ssm_kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): �
         g = g @ A_M
     return K[0:L]
 
-def causal_conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
+def conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     n_L: ℕ = len(u)
     n_s: ℕ = len(u[0])
     n_h: ℕ = len(K[0])
@@ -72,7 +72,7 @@ def causal_conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     y: ℝ[p, s] = irfft_cols([U[0] * Kr - U[1] * Ki, U[0] * Ki + U[1] * Kr])
     return y[0:n_L]
 
-def causal_conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
+def conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     Kt: ℝ[L, s] = tile_cols(K, len(u[0]) / len(K[0]))
     return for t: ℕ(len(u)) → for col: ℕ(len(u[0])) → sum(for τ: ℕ(t + 1) → Kt[t - τ, col] * u[τ, col])
 
@@ -91,12 +91,12 @@ h: ℕ = 2
 μ_K: ℝ[L, h] = zeros(L, h)
 u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
 K_t: ℝ[L, h] ~ Normal(μ_K, 1.0)
-sum(abs(causal_conv(u_t, K_t) - causal_conv_direct(u_t, K_t)))
+sum(abs(conv(u_t, K_t) - conv_direct(u_t, K_t)))
 
 Ā_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
 B̄_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
 C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
-ssm_kernel(Ā_t, B̄_t, C_t, 5)
+kernel(Ā_t, B̄_t, C_t, 5)
 A0: ℝ[2, 2] = Ā_t[0]
 x_t: ℝ[2, 1] = B̄_t[0]
 K_ref: ℝ[5] = zeros(5)

@@ -27,8 +27,6 @@
 # Layout: u, y ∈ ℝ[L, s], s = b·h, column bi·h + ch = batch bi, channel ch.
 #
 # Exports
-#   ssm_kernel_of(A, B, C, log_Δ, L)     K ∈ ℝ[L, h]
-#   ssm_apply(u, A, B, C, D, log_Δ)      y ∈ ℝ[L, s]
 #   SSMLayer(A, B, C, D, log_Δ)          the same as a class, plus .recurrent(u, L, h, n, b)
 #   ssm_layer_init(n, h, Δ_min, Δ_max)   HiPPO A, B and C ~ Normal(0, 1/n),
 #                                        D = 1, log_Δ ~ Uniform(log Δ_min, log Δ_max)
@@ -36,33 +34,22 @@
 
 # Physika resolves imports one level deep, so the helpers that the
 # imported functions call are imported here too.
-from utils import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row
+from utils import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
-from conv import ssm_kernel, causal_conv
-from recurrence import scan_ssm
-
-def ssm_kernel_of(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], log_Δ: ℝ[h, 1, 1], L: ℕ): ℝ[L, h]:
-    Δ: ℝ[h, 1, 1] = exp(log_Δ)
-    Res: ℝ[h, n, n] = bilinear_resolvent(A, Δ)
-    return ssm_kernel(bilinear_A(Res), bilinear_B(Res, B, Δ), C, L)
-
-def ssm_skip(u: ℝ[L, s], D: ℝ[1, h]): ℝ[L, s]:
-    return bcast_row(tile_cols(D, len(u[0]) / len(D[0])), len(u)) * u
-
-def ssm_apply(u: ℝ[L, s], A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1]): ℝ[L, s]:
-    K: ℝ[L, h] = ssm_kernel_of(A, B, C, log_Δ, len(u))
-    return causal_conv(u, K) + ssm_skip(u, D)
+from conv import kernel, conv
+from layers import skip, apply
+from recurrence import scan
 
 class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1]):
     def λ(u: ℝ[L, s]) → ℝ[L, s]:
-        return ssm_apply(u, detach(this.A), this.B, this.C, this.D, this.log_Δ)
+        return apply(u, detach(this.A), this.B, this.C, this.D, this.log_Δ)
     def recurrent(u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ) → ℝ[L, s]:
         Δ: ℝ[h, 1, 1] = exp(this.log_Δ)
         Res: ℝ[h, n, n] = bilinear_resolvent(detach(this.A), Δ)
-        y: ℝ[L, s] = scan_ssm(bilinear_A(Res), bilinear_B(Res, this.B, Δ), this.C, u, L, h, n, b)
-        return y + ssm_skip(u, this.D)
+        y: ℝ[L, s] = scan(bilinear_A(Res), bilinear_B(Res, this.B, Δ), this.C, u, L, h, n, b)
+        return y + skip(u, this.D)
 
 def ssm_layer_init(n: ℕ, h: ℕ, Δ_min: ℝ, Δ_max: ℝ): SSMLayer:
     μ_B: ℝ[h, n, 1] = zeros(h, n, 1)

@@ -23,7 +23,7 @@ adds only the MNIST loader (`mnist`, via torchvision) and two plots
 
 Each module ends with a self-test that runs when the file itself is
 executed, e.g. `physika tutorials/s4/conv.phyk`. Importing a module
-(`from conv import causal_conv`) brings in the requested definitions and
+(`from conv import conv`) brings in the requested definitions and
 the functions of the same module they call. Imports are resolved one
 level deep: a module's own `from … import` lines are not followed when
 another file imports it, so each file imports every function it ends up
