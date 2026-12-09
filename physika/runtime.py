@@ -1138,3 +1138,21 @@ def plot_digits(data: torch.Tensor, preds: torch.Tensor, path: str) -> None:
                  fontsize=9)
     fig.tight_layout()
     fig.savefig(path)
+
+
+def save_checkpoint(model: nn.Module, path: str) -> None:
+    """
+    Save the parameters and buffers of a Physika class instance
+    (``model.state_dict()``) to ``path``.
+    """
+    torch.save(model.state_dict(), path)
+
+
+def load_checkpoint(model: nn.Module, path: str) -> nn.Module:
+    """
+    Load parameters saved by ``save_checkpoint`` into ``model``, which
+    must have the same shapes (e.g. built by the same init function),
+    and return it.
+    """
+    model.load_state_dict(torch.load(path, map_location=DEVICE))
+    return model

@@ -6,8 +6,9 @@ is a sequence model built from state space models (SSMs). This folder
 implements a small, real-valued version of it in Physika and trains it
 on sequential MNIST. The model, the FFT, the HiPPO matrix, the
 discretization, the kernel, the loss and Adam are all Physika code.
-`physika/runtime.py` adds only the MNIST loader (`mnist`, using
-torchvision) and two plots (`plot_training`, `plot_digits`).
+`physika/runtime.py` adds the MNIST loader (`mnist`, using
+torchvision), two plots (`plot_training`, `plot_digits`), and
+`save_checkpoint` / `load_checkpoint` for the trained weights.
 
 The paper computes the SSM kernel with a fast algorithm that relies on
 the structure of A (Section 3). We compute it directly with matrix
@@ -27,7 +28,8 @@ imaginary part).
 | `s4.phyk` | S4 block, classifier, cross-entropy | Section 3.4 |
 | `adam.phyk` | the Adam update | — |
 | `utils.phyk` | identity, tiling, row/column sums, splitting and merging blocks | — |
-| `s4_mnist.phyk` | sequential MNIST training | Section 4 |
+| `s4_mnist.phyk` | sequential MNIST training; saves the weights to `s4_mnist.pt` | Section 4 |
+| `s4_mnist_eval.phyk` | loads `s4_mnist.pt` and reports the test accuracy | — |
 
 Each module ends with a self-test that runs when the file itself is
 executed, e.g. `physika tutorials/s4/conv.phyk`. Importing a module
@@ -54,7 +56,8 @@ calling, including the ones only called from class methods.
 
 ```
 physika tutorials/s4/ssm.phyk        # conv view vs recurrent view
-physika tutorials/s4/s4_mnist.phyk   # sequential MNIST (writes two PNGs)
+physika tutorials/s4/s4_mnist.phyk        # sequential MNIST (writes two PNGs and s4_mnist.pt)
+physika tutorials/s4/s4_mnist_eval.phyk   # test accuracy of the saved model
 ```
 
 `s4_mnist.phyk` needs torchvision (`pip install torchvision`), which
