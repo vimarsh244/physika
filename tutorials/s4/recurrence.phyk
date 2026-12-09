@@ -22,26 +22,26 @@
 
 from tensor_ops import merge_rows
 
-# u_k ∈ ℝ[1, s] → ℝ[h, 1, b], one 1×b row per channel
-def row_to_channels(u_k: ℝ[1, s], n_h: ℕ): ℝ[h, 1, b]:
+# r2c (row to channels): u_k ∈ ℝ[1, s] → ℝ[h, 1, b], one 1×b row per channel
+def r2c(u_k: ℝ[1, s], n_h: ℕ): ℝ[h, 1, b]:
     n_b: ℕ = len(u_k[0]) / n_h
     u_flat: ℝ[s] = reshape(u_k, len(u_k[0]))
     u_bh: ℝ[b, h] = for bi: ℕ(n_b) → u_flat[bi * n_h:(bi + 1) * n_h]
     u_hb: ℝ[h, b] = u_bhᵀ
     return for ch: ℕ(n_h) → u_hb[ch:ch + 1]
 
-# inverse of row_to_channels
-def channels_to_row(y3: ℝ[h, 1, b]): ℝ[1, s]:
+# c2r (channels to row): the inverse of r2c
+def c2r(y3: ℝ[h, 1, b]): ℝ[1, s]:
     y_hb: ℝ[h, b] = merge_rows(y3)
     y_bh: ℝ[b, h] = y_hbᵀ
     y_flat: ℝ[s] = reshape(y_bh, len(y3) * len(y_hb[0]))
     return [y_flat]
 
 def ssm_step(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], x: ℝ[h, n, b], u_k: ℝ[1, s]): ℝ[h, n, b]:
-    return A_bar @ x + B_bar @ row_to_channels(u_k, len(A_bar))
+    return A_bar @ x + B_bar @ r2c(u_k, len(A_bar))
 
 def ssm_readout(C: ℝ[h, 1, n], x: ℝ[h, n, b]): ℝ[1, s]:
-    return channels_to_row(C @ x)
+    return c2r(C @ x)
 
 def scan_ssm(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s]): ℝ[L, s]:
     n_L: ℕ = len(u)
@@ -64,4 +64,4 @@ C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
 impulse: ℝ[5, 1] = [[1.0], [0.0], [0.0], [0.0], [0.0]]
 scan_ssm(A_bar_t, B_bar_t, C_t, impulse)
 u_row: ℝ[1, 6] = [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]
-channels_to_row(row_to_channels(u_row, 3))
+c2r(r2c(u_row, 3))
