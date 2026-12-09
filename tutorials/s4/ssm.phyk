@@ -1,0 +1,66 @@
+# ============================================================
+# S4: the SSM layer
+# ============================================================
+# One layer runs h independent SSMs, one per channel ch of the input
+# (S4 paper, Section 2.1):
+#
+#   x'(t) = A x(t) + B_ch u_ch(t),   y_ch(t) = C_ch x(t) + D_ch u_ch(t)
+#
+# with B ∈ ℝ[h, n, 1], C ∈ ℝ[h, 1, n], D ∈ ℝ[1, h] and the step size
+# Δ = exp(log_Δ), log_Δ ∈ ℝ[h, 1, 1], all learned. A is the HiPPO
+# matrix (hippo.phyk), shared by the channels and kept fixed: it goes
+# through detach(·), so it stays lower triangular as discretizations.phyk
+# needs.
+#
+# λ runs the layer as a convolution (apply in layers.phyk), recurrent
+# runs it step by step (recurrence.phyk). ssm_layer_init draws
+# B, C ~ Normal(0, 1/n) and log_Δ ~ Uniform(log Δ_min, log Δ_max), and
+# sets D = 1.
+
+# imports are not followed into other modules, so the helpers that
+# these functions use are imported here as well
+from utils import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums
+from fft import rfft_cols, irfft_cols, next_pow2
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import kernel, conv
+from layers import skip, apply
+from recurrence import scan
+
+class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1]):
+    def λ(u: ℝ[L, s]) → ℝ[L, s]:
+        return apply(u, detach(this.A), this.B, this.C, this.D, this.log_Δ)
+    def recurrent(u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ) → ℝ[L, s]:
+        Δ: ℝ[h, 1, 1] = exp(this.log_Δ)
+        Res: ℝ[h, n, n] = bilinear_resolvent(detach(this.A), Δ)
+        y: ℝ[L, s] = scan(bilinear_A(Res), bilinear_B(Res, this.B, Δ), this.C, u, L, h, n, b)
+        return y + skip(u, this.D)
+
+def ssm_layer_init(n: ℕ, h: ℕ, Δ_min: ℝ, Δ_max: ℝ): SSMLayer:
+    μ_B: ℝ[h, n, 1] = zeros(h, n, 1)
+    μ_C: ℝ[h, 1, n] = zeros(h, 1, n)
+    z_Δ: ℝ[h, 1, 1] = zeros(h, 1, 1)
+    σ: ℝ = 1.0 / n ** 0.5
+    B: ℝ[h, n, 1] ~ Normal(μ_B, σ)
+    C: ℝ[h, 1, n] ~ Normal(μ_C, σ)
+    log_Δ: ℝ[h, 1, 1] ~ Uniform(z_Δ + log(Δ_min), z_Δ + log(Δ_max))
+    D: ℝ[1, h] = zeros(1, h)
+    return SSMLayer(hippo_legs_A(n), B, C, D + 1.0, log_Δ)
+
+
+# ------------------------------------------------------------
+# Self-test: convolution view vs recurrent view (relative difference
+# ~1e-7 or smaller), 8 states, 3 channels, batch 2, length 50.
+# ------------------------------------------------------------
+physika.seed(0)
+L: ℕ = 50
+h: ℕ = 3
+n: ℕ = 8
+b: ℕ = 2
+s: ℕ = b * h
+layer: SSMLayer = ssm_layer_init(n, h, 0.01, 0.1)
+μ_u: ℝ[L, s] = zeros(L, s)
+u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
+y_conv: ℝ[L, s] = layer(u_t)
+y_rec: ℝ[L, s] = layer.recurrent(u_t, L, h, n, b)
+sum(abs(y_conv - y_rec)) / sum(abs(y_rec))

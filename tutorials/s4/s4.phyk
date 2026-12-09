@@ -1,0 +1,187 @@
+# ============================================================
+# S4: a deep sequence classifier
+# ============================================================
+# We stack n_layers S4 blocks into a classifier, as in the S4 paper's
+# deep model (Section 3.4). For a batch of b sequences u ∈ ℝ[b, L] and
+# h channels:
+#
+#   X⁰ = Dense(u)                                  ℝ¹ → ℝʰ at every step
+#   Xᵏ⁺¹ = Xᵏ + Dense(gelu(SSM(LayerNorm(Xᵏ))))    k = 0 … n_layers-1
+#   logits = Dense(mean over time of X)             ℝʰ → ℝᶜ
+#
+# trained with cross-entropy and Adam (adam.phyk).
+#
+# Inside the model X ∈ ℝ[b·L, h], row bi·L + t is batch element bi at
+# time t. The SSM wants time down the rows, U ∈ ℝ[L, b·h]
+# (batch_to_time and time_to_batch convert). Every block weight has a
+# leading layer axis and block k uses slice k: w_norm, b_norm (the
+# LayerNorm scale and shift), D, b_mix ∈ ℝ[n_layers, 1, h],
+# B ∈ ℝ[n_layers, h, n, 1], C ∈ ℝ[n_layers, h, 1, n],
+# log_Δ ∈ ℝ[n_layers, h, 1, 1], W ∈ ℝ[n_layers, h, h]. A is shared.
+
+# imports are not followed into other modules, so the helpers that
+# these functions use are imported here as well
+from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, count_correct
+from fft import rfft_cols, irfft_cols, next_pow2
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import kernel, conv
+from adam import adam_m, adam_v, adam_step
+from layers import dense, layer_norm, one_hot, skip, apply
+
+# ------------------------------------------------------------
+# Building blocks
+# ------------------------------------------------------------
+
+# ℝ[b·L, h] (row bi·L + t) → ℝ[L, b·h] (column bi·h + ch)
+def batch_to_time(X: ℝ[m, h], n_b: ℕ): ℝ[L, s]:
+    n_L: ℕ = len(X) / n_b
+    X_bi: ℝ[b, h, L] = for bi: ℕ(n_b) → tr(X[bi * n_L:(bi + 1) * n_L])
+    return tr(merge_rows(X_bi))
+
+# ℝ[L, b·h] → ℝ[b·L, h], the inverse of batch_to_time
+def time_to_batch(U: ℝ[L, s], n_b: ℕ): ℝ[m, h]:
+    return merge_rows(split_cols(U, n_b))
+
+# one block: X + Dense(gelu(SSM(LayerNorm(X))))
+def s4_block(X: ℝ[m, h], n_b: ℕ, w_norm: ℝ[1, h], b_norm: ℝ[1, h], A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1], W: ℝ[h, h], b: ℝ[1, h]): ℝ[m, h]:
+    U: ℝ[L, s] = batch_to_time(layer_norm(X, w_norm, b_norm), n_b)
+    Y: ℝ[L, s] = apply(U, A, B, C, D, log_Δ)
+    return X + dense(time_to_batch(gelu(Y), n_b), W, b)
+
+# log softmax of each row; subtracting the row mean first keeps exp(·)
+# in range
+def log_softmax(z: ℝ[b, c]): ℝ[b, c]:
+    n_c: ℕ = len(z[0])
+    zs: ℝ[b, c] = z - bcast_col(row_sums(z) / n_c, n_c)
+    return zs - bcast_col(log(row_sums(exp(zs))), n_c)
+
+# mean over the rows of -Σ_c y_c log softmax(z)_c
+def cross_entropy(z: ℝ[b, c], y: ℝ[b, c]): ℝ:
+    return 0.0 - sum(y * log_softmax(z)) / len(z)
+
+# index of the largest entry of each row (the predicted class)
+def argmax_rows(z: ℝ[b, c]): ℝ[b]:
+    out: ℝ[b] = zeros(len(z))
+    best: ℝ = 0.0
+    for row: ℕ(len(z)):
+        best = max(z[row])
+        for col: ℕ(len(z[0])):
+            if z[row, col] == best:
+                out[row] = col
+    return out
+
+# ------------------------------------------------------------
+# The classifier
+# ------------------------------------------------------------
+# λ gives the logits for a batch of sequences, loss the cross-entropy.
+# update_params takes one Adam step on every parameter, with m and v
+# holding the Adam moments of the P parameter arrays and t the step.
+# fit trains on minibatches and returns H ∈ ℝ[epochs, r + 1]: H[e, j]
+# is the mean training loss over the j-th group of `report` steps of
+# epoch e, and the last column the test accuracy after epoch e.
+class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], w_norm: ℝ[l, 1, h], b_norm: ℝ[l, 1, h], A: ℝ[n, n], B: ℝ[l, h, n, 1], C: ℝ[l, h, 1, n], D: ℝ[l, 1, h], log_Δ: ℝ[l, h, 1, 1], W: ℝ[l, h, h], b_mix: ℝ[l, 1, h], W_dec: ℝ[h, c], b_dec: ℝ[1, c], n_layers: ℕ):
+    m: ℝ[P]
+    v: ℝ[P]
+    t: ℝ
+    def λ(u: ℝ[b, L]) → ℝ[b, c]:
+        n_b: ℕ = len(u)
+        n_L: ℕ = len(u[0])
+        u_flat: ℝ[q] = reshape(u, n_b * n_L)
+        u_row: ℝ[1, q] = [u_flat]
+        X: ℝ[q, h] = dense(u_rowᵀ, this.W_enc, this.b_enc)
+        A_fixed: ℝ[n, n] = detach(this.A)
+        for k: ℕ(this.n_layers):
+            X = s4_block(X, n_b, this.w_norm[k], this.b_norm[k], A_fixed, this.B[k], this.C[k], this.D[k], this.log_Δ[k], this.W[k], this.b_mix[k])
+        X̄: ℝ[b, 1, h] = for bi: ℕ(n_b) → col_sums(X[bi * n_L:(bi + 1) * n_L]) / n_L
+        return dense(merge_rows(X̄), this.W_dec, this.b_dec)
+    def loss(u: ℝ[b, L], y: ℝ[b, c]) → ℝ:
+        return cross_entropy(this(u), y)
+    def update_params(lr: ℝ, L: ℝ):
+        g: ℝ[P] = ∇(L, this.learnable_params)
+        this.t = this.t + 1.0
+        for idx:
+            this.m[idx] = adam_m(this.m[idx], g[idx])
+            this.v[idx] = adam_v(this.v[idx], g[idx])
+            this.learnable_params[idx] = this.learnable_params[idx] - adam_step(this.m[idx], this.v[idx], this.t, lr)
+    def fit(X: ℝ[q, L], Y: ℝ[q, c], X_test: ℝ[p, L], Y_test: ℝ[p, c], epochs: ℕ, batch: ℕ, lr: ℝ, report: ℕ) → ℝ[n_ep, n_hist]:
+        n_steps: ℕ = len(X) / batch
+        n_rep: ℕ = n_steps / report
+        H: ℝ[n_ep, n_hist] = zeros(epochs, n_rep + 1)
+        L_b: ℝ = this.loss(X[0:batch], Y[0:batch])
+        this.m = ∇(0.0 * L_b, this.learnable_params)
+        this.v = ∇(0.0 * L_b, this.learnable_params)
+        this.t = 0.0 * detach(L_b)
+        L_b = detach(L_b)
+        running: ℝ = 0.0
+        for ep: ℕ(epochs):
+            for st: ℕ(n_steps):
+                L_b = this.loss(X[st * batch:(st + 1) * batch], Y[st * batch:(st + 1) * batch])
+                this.update_params(lr, L_b)
+                L_b = detach(L_b)
+                running = running + L_b
+                if (st + 1) % report == 0:
+                    H[ep, (st + 1) / report - 1] = running / report
+                    running = 0.0
+            H[ep, n_rep] = this.accuracy(X_test, Y_test, batch)
+            print(H[ep])
+        return H
+    def accuracy(X: ℝ[q, L], Y: ℝ[q, c], batch: ℕ) → ℝ:
+        n_steps: ℕ = len(X) / batch
+        correct: ℝ = 0.0
+        for st: ℕ(n_steps):
+            z: ℝ[b, c] = detach(this(X[st * batch:(st + 1) * batch]))
+            correct = correct + count_correct(z, Y[st * batch:(st + 1) * batch])
+        return correct / (n_steps * batch)
+    def predict(X: ℝ[q, L], batch: ℕ) → ℝ[q]:
+        preds: ℝ[m] = zeros(0)
+        for st: ℕ(len(X) / batch):
+            z: ℝ[b, c] = detach(this(X[st * batch:(st + 1) * batch]))
+            preds = concat(preds, argmax_rows(z))
+        return preds
+
+
+# ------------------------------------------------------------
+# Initialisation: Dense weights ~ Normal(0, 1/fan_in), B and C ~
+# Normal(0, 1/n), log Δ ~ Uniform(log 0.001, log 0.1), w_norm = D = 1,
+# biases and b_norm = 0, A = HiPPO-LegS.
+# ------------------------------------------------------------
+def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_c: ℕ): S4Classifier:
+    μ_enc: ℝ[1, h] = zeros(1, h)
+    μ_B: ℝ[l, h, n, 1] = zeros(n_layers, h, n, 1)
+    μ_C: ℝ[l, h, 1, n] = zeros(n_layers, h, 1, n)
+    μ_W: ℝ[l, h, h] = zeros(n_layers, h, h)
+    μ_dec: ℝ[h, c] = zeros(h, n_c)
+    z_Δ: ℝ[l, h, 1, 1] = zeros(n_layers, h, 1, 1)
+    σ_n: ℝ = 1.0 / n ** 0.5
+    σ_h: ℝ = 1.0 / h ** 0.5
+    W_enc: ℝ[1, h] ~ Normal(μ_enc, 1.0)
+    B: ℝ[l, h, n, 1] ~ Normal(μ_B, σ_n)
+    C: ℝ[l, h, 1, n] ~ Normal(μ_C, σ_n)
+    log_Δ: ℝ[l, h, 1, 1] ~ Uniform(z_Δ + log(0.001), z_Δ + log(0.1))
+    W: ℝ[l, h, h] ~ Normal(μ_W, σ_h)
+    W_dec: ℝ[h, c] ~ Normal(μ_dec, σ_h)
+    zero_lh: ℝ[l, 1, h] = zeros(n_layers, 1, h)
+    one_lh: ℝ[l, 1, h] = zero_lh + 1.0
+    return S4Classifier(W_enc, zeros(1, h), one_lh, zero_lh, hippo_legs_A(n), B, C, one_lh, log_Δ, W, zero_lh, W_dec, zeros(1, n_c), n_layers)
+
+
+# ------------------------------------------------------------
+# Self-test: a 3-class model on 5 random sequences. The first loss
+# should be of the order of log 3 ≈ 1.1; training on the same 5
+# sequences (50 Adam steps) should drive the loss towards 0, the
+# accuracy to 1 and the predictions to the labels 0, 1, 2, 0, 1.
+# ------------------------------------------------------------
+physika.seed(0)
+toy: S4Classifier = s4_classifier_init(8, 4, 2, 3)
+b: ℕ = 5
+L: ℕ = 20
+μ_toy: ℝ[b, L] = zeros(b, L)
+u_toy: ℝ[b, L] ~ Normal(μ_toy, 1.0)
+labels_toy: ℝ[5] = [0.0, 1.0, 2.0, 0.0, 1.0]
+y_toy: ℝ[5, 3] = one_hot(labels_toy, 3)
+toy.loss(u_toy, y_toy)
+u_rep: ℝ[250, 20] = tile_rows(u_toy, 50)
+y_rep: ℝ[250, 3] = tile_rows(y_toy, 50)
+H_toy: ℝ[1, 6] = toy.fit(u_rep, y_rep, u_toy, y_toy, 1, 5, 0.01, 10)
+toy.predict(u_toy, 5)

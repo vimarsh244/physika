@@ -1,0 +1,38 @@
+# ============================================================
+# Adam optimizer
+# ============================================================
+# Adam (Kingma & Ba, 2015) keeps running means m of the gradient g and
+# v of g², and moves each parameter θ by
+#
+#   m ← 0.9 m + 0.1 g
+#   v ← 0.999 v + 0.001 g²
+#   θ ← θ - lr · m̂ / (√v̂ + 10⁻⁸),   m̂ = m / (1 - 0.9ᵗ),  v̂ = v / (1 - 0.999ᵗ)
+#
+# at step t = 1, 2, … . m̂ and v̂ correct for m and v starting at 0.
+# The operations are element-wise, so S4Classifier.update_params in
+# s4.phyk calls them once for each parameter array.
+
+def adam_m(m: ℝ, g: ℝ): ℝ:
+    return 0.9 * m + 0.1 * g
+
+def adam_v(v: ℝ, g: ℝ): ℝ:
+    return 0.999 * v + 0.001 * g * g
+
+def adam_step(m: ℝ, v: ℝ, t: ℝ, lr: ℝ): ℝ:
+    m̂: ℝ = m / (1.0 - 0.9 ** t)
+    v̂: ℝ = v / (1.0 - 0.999 ** t)
+    return lr * m̂ / (sqrt(v̂) + 0.00000001)
+
+
+# ------------------------------------------------------------
+# Self-test: minimise f(θ) = (θ - 3)², f'(θ) = 2(θ - 3), from θ = 0
+# with lr = 0.1. θ ends near 3.
+# ------------------------------------------------------------
+θ: ℝ = 0.0
+m: ℝ = 0.0
+v: ℝ = 0.0
+for step: ℕ(500):
+    m = adam_m(m, 2.0 * (θ - 3.0))
+    v = adam_v(v, 2.0 * (θ - 3.0))
+    θ = θ - adam_step(m, v, step + 1.0, 0.1)
+θ

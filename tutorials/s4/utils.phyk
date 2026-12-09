@@ -1,0 +1,94 @@
+# ============================================================
+# Array helpers for the S4 modules
+# ============================================================
+# concat joins along the first axis, ᵀ transposes a named 2-D array and
+# reshape(x, m) flattens to 1-D. Element-wise operators and @ broadcast
+# only over size-1 axes written out in the type (ℝ[h, n, n] - ℝ[1, n, n]
+# works, ℝ[h, n, n] - ℝ[n, n] does not), and [x] adds such a leading
+# axis. The helpers below build the rest from these: identity, tiling,
+# row and column sums, splitting and merging blocks, and counting
+# correct predictions.
+
+def ones_mat(r: ℕ, c: ℕ): ℝ[r, c]:
+    O: ℝ[r, c] = zeros(r, c)
+    return O + 1.0
+
+def eye(n: ℕ): ℝ[n, n]:
+    E: ℝ[n, n] = zeros(n, n)
+    for j: ℕ(n):
+        E[j, j] = 1.0
+    return E
+
+def tr(M: ℝ[r, c]): ℝ[c, r]:
+    return Mᵀ
+
+def concat_cols(P: ℝ[r, p], Q: ℝ[r, q]): ℝ[r, m]:
+    return tr(concat(Pᵀ, Qᵀ))
+
+# doubling, then cut to k copies
+def tile_rows(M: ℝ[r, c], k: ℕ): ℝ[q, c]:
+    n_r: ℕ = len(M)
+    S: ℝ[m, c] = M
+    size: ℕ = n_r
+    for e: ℕ(40):
+        if size < k * n_r:
+            S = concat(S, S)
+            size = 2 * size
+    return S[0:k * n_r]
+
+def tile_cols(M: ℝ[r, c], k: ℕ): ℝ[r, q]:
+    return tr(tile_rows(Mᵀ, k))
+
+def bcast_col(v: ℝ[r, 1], c: ℕ): ℝ[r, c]:
+    return v @ ones_mat(1, c)
+
+def bcast_row(v: ℝ[1, c], r: ℕ): ℝ[r, c]:
+    return ones_mat(r, 1) @ v
+
+def row_sums(M: ℝ[r, c]): ℝ[r, 1]:
+    return M @ ones_mat(len(M[0]), 1)
+
+def col_sums(M: ℝ[r, c]): ℝ[1, c]:
+    return ones_mat(1, len(M)) @ M
+
+def split_rows(M: ℝ[m, c], k: ℕ): ℝ[k, r, c]:
+    n_r: ℕ = len(M) / k
+    return for j: ℕ(k) → M[j * n_r:(j + 1) * n_r]
+
+def split_cols(M: ℝ[r, m], k: ℕ): ℝ[k, r, c]:
+    n_c: ℕ = len(M[0]) / k
+    return for j: ℕ(k) → M[:, j * n_c:(j + 1) * n_c]
+
+def merge_rows(M3: ℝ[k, r, c]): ℝ[m, c]:
+    S: ℝ[m, c] = M3[0]
+    for j: ℕ(1, len(M3)):
+        S = concat(S, M3[j])
+    return S
+
+# number of rows whose largest logit is at the labelled class
+def count_correct(z: ℝ[b, c], y: ℝ[b, c]): ℝ:
+    z_true: ℝ[b, 1] = row_sums(z * y)
+    correct: ℝ = 0.0
+    best: ℝ = 0.0
+    for row: ℕ(len(z)):
+        best = max(z[row])
+        if z_true[row, 0] >= best:
+            correct = correct + 1.0
+    return correct
+
+
+# ------------------------------------------------------------
+# Self-test
+# ------------------------------------------------------------
+eye(3)
+M_test: ℝ[2, 2] = [[1.0, 2.0], [3.0, 4.0]]
+concat_cols(M_test, M_test)
+tile_rows(M_test, 3)
+tile_cols(M_test, 2)
+row_sums(M_test)
+col_sums(M_test)
+split_cols(tile_cols(M_test, 2), 2)
+merge_rows(split_rows(tile_rows(M_test, 3), 3))
+z_test: ℝ[2, 2] = [[0.9, 0.1], [0.8, 0.2]]
+y_test: ℝ[2, 2] = [[1.0, 0.0], [0.0, 1.0]]
+count_correct(z_test, y_test)

@@ -1061,3 +1061,98 @@ def detach_grad(x):
     True
     """
     return x.detach().requires_grad_(True)
+
+
+def mnist(split: str, n: Union[int, float]) -> torch.Tensor:
+    """
+    The first ``n`` MNIST digits of ``split`` ("train" or "test") as
+    ``ℝ[n, 785]``: column 0 is the label, columns 1-784 the pixels in
+    [0, 1]. Downloaded to ``./data`` by torchvision.
+    """
+    from torchvision import datasets, transforms
+    mnist = datasets.MNIST(root="./data",
+                           train=split == "train",
+                           download=True,
+                           transform=transforms.ToTensor())
+    return torch.stack([
+        torch.cat([torch.tensor([float(mnist[i][1])]), mnist[i][0].view(784)])
+        for i in range(int(n))
+    ]).to(DEVICE)
+
+
+def plot_training(history: torch.Tensor, path: str) -> None:
+    """
+    Plot the history returned by ``S4Classifier.fit``: row e holds the
+    mean training loss of each reporting interval of epoch e, then the
+    test accuracy after epoch e. Saved to ``path``.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    H = torch.as_tensor(history).detach().cpu()
+    loss, acc = H[:, :-1].reshape(-1), H[:, -1]
+    per_epoch = H.shape[1] - 1
+    fig, ax = plt.subplots(figsize=(7.5, 3.6), dpi=150)
+    ax.plot(range(1, len(loss) + 1), loss, lw=1.2, label="training loss")
+    for e, a in enumerate(acc.tolist(), start=1):
+        ax.axvline(e * per_epoch, color="#999", lw=0.8, ls=":")
+        ax.text(e * per_epoch,
+                ax.get_ylim()[1],
+                f"test {100 * a:.2f}% ",
+                ha="right",
+                va="top",
+                fontsize=8)
+    ax.set_xlabel("reporting interval")
+    ax.set_ylabel("cross-entropy")
+    ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+
+
+def plot_digits(data: torch.Tensor, preds: torch.Tensor, path: str) -> None:
+    """
+    Plot the first 16 digits of ``data`` (rows as returned by ``mnist``)
+    and the first 16 that ``preds`` gets wrong, each titled with its
+    prediction (green if right, red with the true label if wrong).
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    D = torch.as_tensor(data).detach().cpu()
+    p = torch.as_tensor(preds).detach().cpu().long()
+    y = D[:len(p), 0].long()
+    wrong = torch.nonzero(p != y).flatten()[:16].tolist()
+    picks = list(range(16)) + wrong
+    fig, axes = plt.subplots(4, 8, figsize=(8.4, 5.2), dpi=150)
+    for k, ax in enumerate(axes.ravel()):
+        ax.axis("off")
+        if k < len(picks):
+            j = picks[k]
+            ok = bool(p[j] == y[j])
+            ax.imshow(D[j, 1:].reshape(28, 28), cmap="gray_r")
+            ax.set_title(f"{int(p[j])}" +
+                         ("" if ok else f" (true {int(y[j])})"),
+                         fontsize=7,
+                         color="#1a7f37" if ok else "#cf222e")
+    fig.suptitle("top: first 16 test digits; bottom: first 16 errors",
+                 fontsize=9)
+    fig.tight_layout()
+    fig.savefig(path)
+
+
+def save_checkpoint(model: nn.Module, path: str) -> None:
+    """
+    Save the parameters and buffers of a Physika class instance
+    (``model.state_dict()``) to ``path``.
+    """
+    torch.save(model.state_dict(), path)
+
+
+def load_checkpoint(model: nn.Module, path: str) -> nn.Module:
+    """
+    Load parameters saved by ``save_checkpoint`` into ``model``, which
+    must have the same shapes (e.g. built by the same init function),
+    and return it.
+    """
+    model.load_state_dict(torch.load(path, map_location=DEVICE))
+    return model

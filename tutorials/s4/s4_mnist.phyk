@@ -1,0 +1,54 @@
+# ============================================================
+# S4 on sequential MNIST
+# ============================================================
+# Each 28×28 image is read one pixel at a time, row by row, as a
+# sequence of length 784, and the model predicts the digit. Pixels
+# that are neighbours vertically are 28 steps apart, so the model
+# needs a long memory.
+#
+# Model (s4.phyk): h = 64 channels, n = 64 states, 4 blocks, about 55k
+# parameters, batch 16, which fits a 6 GB laptop GPU. runtime.py
+# supplies the data (mnist), the plots and saving the trained weights
+# (save_checkpoint). s4_mnist_eval.phyk loads them again.
+
+# imports are not followed into other modules, so the helpers that
+# these functions use are imported here as well
+from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, count_correct
+from fft import rfft_cols, irfft_cols, next_pow2
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import kernel, conv
+from adam import adam_m, adam_v, adam_step
+from layers import dense, layer_norm, one_hot, skip, apply
+from s4 import batch_to_time, time_to_batch, s4_block, cross_entropy, argmax_rows, s4_classifier_init, S4Classifier
+
+physika.seed(0)
+
+# data: column 0 is the label, columns 1…784 the pixels
+n_train: ℕ = 60000
+n_test: ℕ = 10000
+data_train: ℝ[n_train, 785] = mnist("train", n_train)
+data_test: ℝ[n_test, 785] = mnist("test", n_test)
+X_train: ℝ[n_train, 784] = data_train[:, 1:785]
+Y_train: ℝ[n_train, 10] = one_hot(data_train[:, 0], 10)
+X_test: ℝ[n_test, 784] = data_test[:, 1:785]
+Y_test: ℝ[n_test, 10] = one_hot(data_test[:, 0], 10)
+
+model: S4Classifier = s4_classifier_init(64, 64, 4, 10)
+
+# H[e] = mean training loss over each 50 steps of epoch e, then the test
+# accuracy after epoch e (one row is printed per epoch while training)
+epochs: ℕ = 3
+batch: ℕ = 16
+lr: ℝ = 0.002
+H: ℝ[epochs, 76] = model.fit(X_train, Y_train, X_test, Y_test, epochs, batch, lr, 50)
+save_checkpoint(model, "s4_mnist.pt")
+
+# predicted digit of every test image, and the test accuracy per digit
+preds: ℝ[n_test] = model.predict(X_test, batch)
+hits: ℝ[n_test, 10] = one_hot(preds, 10) * Y_test
+col_sums(hits) / col_sums(Y_test)
+sum(hits) / n_test
+
+plot_training(H, "s4_mnist_training.png")
+plot_digits(data_test, preds, "s4_mnist_digits.png")

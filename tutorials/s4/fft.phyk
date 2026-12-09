@@ -1,0 +1,83 @@
+# ============================================================
+# FFT in real arithmetic
+# ============================================================
+# conv.phyk convolves with the FFT. A complex array z is stored as a
+# real array with a leading axis of size 2: z[0] = Re z, z[1] = Im z.
+#
+# The transform runs down the columns of x ∈ ℝ[p, s], s signals of p
+# samples each, p a power of 2:
+#
+#   X[q, σ] = Σ_t x[t, σ] · ω^{q·t},   ω = exp(sign · 2πi / p)
+#
+# with sign = -1 for the forward transform and +1 for the inverse
+# (which also divides by p).
+#
+# We use the radix-2 Cooley–Tukey algorithm. If E and O are the
+# length-m/2 transforms of the even and odd samples, then for q < m/2
+#
+#   X_q = E_q + ω_m^q O_q,    X_{q+m/2} = E_q - ω_m^q O_q.
+#
+# Each stage does all its butterflies at once on one matrix: column
+# c·s + σ holds the transform of samples c, c + p/m, c + 2p/m, … of
+# signal σ, the left half of the columns are the E's and the right
+# half the O's, and a stage is X ← [E + ω·O ; E - ω·O]. It starts from
+# x flattened into one row (a single sample is its own transform) and
+# stops when m = p. q holds the row indices 0…m-1 for ω_m^q.
+
+def fft_cols(z: ℝ[2, p, s], sign: ℝ): ℝ[2, p, s]:
+    π: ℝ = 3.141592653589793
+    n_p: ℕ = len(z[0])
+    n_s: ℕ = len(z[0, 0])
+    n_stages: ℕ = log(n_p) / log(2) + 0.5
+    zr: ℝ[c] = reshape(z[0], n_p * n_s)
+    zi: ℝ[c] = reshape(z[1], n_p * n_s)
+    Xr: ℝ[m, c] = [zr]
+    Xi: ℝ[m, c] = [zi]
+    q: ℝ[m, 1] = 0.0 * Xr[0:1, 0:1]
+    for stage: ℕ(n_stages):
+        half_m: ℕ = len(Xr)
+        half_c: ℕ = len(Xr[0]) / 2
+        Er: ℝ[m, d] = Xr[:, 0:half_c]
+        Or: ℝ[m, d] = Xr[:, half_c:2 * half_c]
+        Ei: ℝ[m, d] = Xi[:, 0:half_c]
+        Oi: ℝ[m, d] = Xi[:, half_c:2 * half_c]
+        θ: ℝ[m, d] = π * (q @ (0.0 * Xr[0:1, 0:half_c] + 1.0)) / half_m
+        ωr: ℝ[m, d] = cos(θ)
+        ωi: ℝ[m, d] = sign * sin(θ)
+        ωOr: ℝ[m, d] = ωr * Or - ωi * Oi
+        ωOi: ℝ[m, d] = ωi * Or + ωr * Oi
+        Xr = concat(Er + ωOr, Er - ωOr)
+        Xi = concat(Ei + ωOi, Ei - ωOi)
+        q = concat(q, q + half_m)
+    return [Xr, Xi]
+
+def rfft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
+    return fft_cols([x, 0.0 * x], -1.0)
+
+def irfft_cols(X: ℝ[2, p, s]): ℝ[p, s]:
+    x: ℝ[2, p, s] = fft_cols(X, 1.0)
+    return x[0] / len(X[0])
+
+def next_pow2(n: ℝ): ℝ:
+    m: ℝ = 1.0
+    for e: ℕ(40):
+        if m < n:
+            m = 2.0 * m
+    return m
+
+
+# ------------------------------------------------------------
+# Self-test: compare with the O(p²) DFT from the definition. Both
+# printed sums of absolute errors should be ~1e-5 or smaller.
+# ------------------------------------------------------------
+def dft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
+    π: ℝ = 3.141592653589793
+    n_p: ℕ = len(x)
+    θ: ℝ[p, p] = for fq: ℕ(n_p) → for t: ℕ(n_p) → 2.0 * π * fq * t / n_p
+    return [cos(θ) @ x, (0.0 - sin(θ)) @ x]
+
+x_test: ℝ[8, 2] = [[1.0, 0.0], [2.0, 1.0], [0.0, 0.0], [-1.0, 0.0], [3.0, 0.0], [0.5, 0.0], [2.0, 0.0], [1.0, 0.0]]
+X_test: ℝ[2, 8, 2] = rfft_cols(x_test)
+sum(abs(X_test - dft_cols(x_test)))
+sum(abs(irfft_cols(X_test) - x_test))
+next_pow2(1568.0)

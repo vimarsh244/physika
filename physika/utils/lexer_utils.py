@@ -2,6 +2,8 @@ _MANGLE = {
     "\u2202": "partial_",
     "\u00B2": "_sq",
     "\u2044": "_over_",
+    "\u0302": "_hat",
+    "\u0304": "_bar",
 }
 
 
@@ -30,6 +32,8 @@ def mangle_identifier(name: str) -> str:
     'x_sq'
     >>> mangle_identifier("∂𝘓⁄∂x")
     'partial_𝘓_over_partial_x'
+    >>> mangle_identifier("B̄"), mangle_identifier("m̂")
+    ('B_bar', 'm_hat')
     >>> mangle_identifier("alpha")
     'alpha'
     """

@@ -1,0 +1,66 @@
+# ============================================================
+# S4: the recurrent view of an SSM
+# ============================================================
+# The discrete SSM can also be run one step at a time (S4 paper,
+# Section 2.3):
+#
+#   x_k = Ā x_{k-1} + B̄ u_k,   y_k = C x_k,   x_{-1} = 0
+#
+# A step needs only the current state, which is how a trained model
+# generates a sequence. It gives the same y as the convolution view
+# (conv.phyk); the test in ssm.phyk checks that.
+#
+# Shapes: x ∈ ℝ[h, n, b], column bi of x[ch] is the state of batch
+# element bi. An input row u_k ∈ ℝ[1, s] is split into channels by r2c
+# and joined back by c2r. The sizes L, h, n and b are passed in.
+
+from utils import merge_rows
+
+# r2c (row to channels): u_k ∈ ℝ[1, s] → ℝ[h, 1, b], one 1×b row per channel
+def r2c(u_k: ℝ[1, s], h: ℕ, b: ℕ): ℝ[h, 1, b]:
+    u_flat: ℝ[s] = reshape(u_k, b * h)
+    u_bh: ℝ[b, h] = for bi: ℕ(b) → u_flat[bi * h:(bi + 1) * h]
+    u_hb: ℝ[h, b] = u_bhᵀ
+    return for ch: ℕ(h) → u_hb[ch:ch + 1]
+
+# c2r (channels to row): the inverse of r2c
+def c2r(y3: ℝ[h, 1, b], h: ℕ, b: ℕ): ℝ[1, s]:
+    y_hb: ℝ[h, b] = merge_rows(y3)
+    y_bh: ℝ[b, h] = y_hbᵀ
+    y_flat: ℝ[s] = reshape(y_bh, b * h)
+    return [y_flat]
+
+def step(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], x: ℝ[h, n, b], u_k: ℝ[1, s], h: ℕ, b: ℕ): ℝ[h, n, b]:
+    return Ā @ x + B̄ @ r2c(u_k, h, b)
+
+def readout(C: ℝ[h, 1, n], x: ℝ[h, n, b], h: ℕ, b: ℕ): ℝ[1, s]:
+    return c2r(C @ x, h, b)
+
+def scan(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ): ℝ[L, s]:
+    x: ℝ[h, n, b] = zeros(h, n, b)
+    y: ℝ[m, s] = zeros(1, b * h)
+    for k: ℕ(L):
+        x = step(Ā, B̄, x, u[k:k + 1], h, b)
+        y = concat(y, readout(C, x, h, b))
+    return y[1:L + 1]
+
+
+# ------------------------------------------------------------
+# Self-test: the impulse response of a 2-state SSM equals its kernel
+# (conv.phyk prints the same 0.5, 0.4, 0.32, 0.256, 0.2048).
+# ------------------------------------------------------------
+L: ℕ = 5
+h: ℕ = 1
+n: ℕ = 2
+b: ℕ = 1
+Ā_t: ℝ[h, n, n] = [[[0.9, 0.0], [0.1, 0.8]]]
+B̄_t: ℝ[h, n, 1] = [[[1.0], [0.5]]]
+C_t: ℝ[h, 1, n] = [[[1.0, -1.0]]]
+impulse: ℝ[L, 1] = [[1.0], [0.0], [0.0], [0.0], [0.0]]
+scan(Ā_t, B̄_t, C_t, impulse, L, h, n, b)
+
+# r2c then c2r gives back the row (3 channels, batch 2)
+h_r: ℕ = 3
+b_r: ℕ = 2
+u_row: ℝ[1, 6] = [[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]]
+c2r(r2c(u_row, h_r, b_r), h_r, b_r)

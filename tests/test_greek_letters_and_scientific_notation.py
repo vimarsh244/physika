@@ -134,3 +134,26 @@ class MathematicalOperators:
 
         class_ns = run_phyk(class_src)
         assert class_ns["diff_class_x"].item() == -1
+
+
+class TestBarredLetters:
+    """Names with a bar (U+0304) or a hat (U+0302) over a letter."""
+
+    def test_barred_names(self):
+        src = ("A\u0304: ℝ = 2.0\n"
+               "a\u0304: ℝ = 1.0\n"
+               "B\u0304: ℝ = 3.0\n"
+               "X\u0304: ℝ = A\u0304 + a\u0304 + B\u0304\n")
+        ns = run_phyk(src)
+        assert float(ns["A_bar"]) == 2.0
+        assert float(ns["a_bar"]) == 1.0
+        assert float(ns["B_bar"]) == 3.0
+        assert float(ns["X_bar"]) == pytest.approx(6.0)
+
+    def test_hat_names(self):
+        src = ("m̂: ℝ = 2.0\n"
+               "v̂: ℝ = 4.0\n"
+               "x̂: ℝ = m̂ / v̂\n")
+        ns = run_phyk(src)
+        assert float(ns["m_hat"]) == 2.0
+        assert float(ns["x_hat"]) == pytest.approx(0.5)

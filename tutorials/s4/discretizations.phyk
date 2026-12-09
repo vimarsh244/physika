@@ -1,0 +1,83 @@
+# ============================================================
+# S4: discretizing the SSM
+# ============================================================
+# To run the continuous SSM x'(t) = A x(t) + B u(t) on samples
+# u_0, u_1, … taken with step size Δ, it is turned into the recurrence
+# x_k = Ā x_{k-1} + B̄ u_k. Like the S4 paper (Section 2.3) we use the
+# bilinear method:
+#
+#   Res = (I - Δ/2·A)⁻¹,   Ā = Res (I + Δ/2·A) = 2·Res - I,   B̄ = Res Δ B
+#
+# Each channel has its own Δ and B, so Ā ∈ ℝ[h, n, n] and
+# B̄ ∈ ℝ[h, n, 1]. Δ is stored as 1×1 blocks, Δ ∈ ℝ[h, 1, 1], so that
+# B * Δ scales each channel's B.
+#
+# The HiPPO matrix A is lower triangular, so Res comes from forward
+# substitution, for all channels at once. The unknowns are
+# X ∈ ℝ[n, h·n] with X[r, ch·n + j] = Res_ch[r, j], and row r is
+#
+#   X[r] = ( I[r] + d ⊙ Σ_{j<r} A[r, j] X[j] ) / (1 - d ⊙ A[r, r]),
+#
+# where d holds Δ_ch/2 in every column of channel ch.
+#
+# The forward Euler rule, Ā = I + Δ·A and B̄ = Δ·B, is included for
+# comparison.
+
+from utils import eye, tile_cols, split_cols
+
+def bilinear_resolvent(A: ℝ[n, n], Δ: ℝ[h, 1, 1]): ℝ[h, n, n]:
+    n_x: ℕ = len(A)
+    n_h: ℕ = len(Δ)
+    one_n: ℝ[1, 1, n] = zeros(1, 1, n_x)
+    Δ_n: ℝ[h, 1, n] = Δ * (one_n + 1.0)
+    Δ_flat: ℝ[q] = reshape(Δ_n, n_h * n_x)
+    d: ℝ[1, q] = [Δ_flat]
+    d = d / 2.0
+    I_t: ℝ[n, q] = tile_cols(eye(n_x), n_h)
+    X: ℝ[m, q] = I_t[0:1] / (1.0 - d * A[0, 0])
+    for r: ℕ(1, n_x):
+        X_r: ℝ[1, q] = (I_t[r:r + 1] + d * (A[r:r + 1, 0:r] @ X)) / (1.0 - d * A[r, r])
+        X = concat(X, X_r)
+    return split_cols(X, n_h)
+
+def bilinear_A(Res: ℝ[h, n, n]): ℝ[h, n, n]:
+    I_n: ℝ[1, n, n] = [eye(len(Res[0]))]
+    return 2.0 * Res - I_n
+
+def bilinear_B(Res: ℝ[h, n, n], B: ℝ[h, n, 1], Δ: ℝ[h, 1, 1]): ℝ[h, n, 1]:
+    return Res @ (B * Δ)
+
+def euler_A(A: ℝ[n, n], Δ: ℝ[h, 1, 1]): ℝ[h, n, n]:
+    I_n: ℝ[1, n, n] = [eye(len(A))]
+    A_1: ℝ[1, n, n] = [A]
+    return I_n + Δ * A_1
+
+def euler_B(B: ℝ[h, n, 1], Δ: ℝ[h, 1, 1]): ℝ[h, n, 1]:
+    return B * Δ
+
+
+# ------------------------------------------------------------
+# Self-test
+#   1. Two channels, 2×2 A: Ā[0], B̄[0] for Δ = 0.5 are
+#      [[0.6, 0], [-0.267, 0.333]] and [[0.4], [0.267]].
+#   2. 16×16 HiPPO A: Σ|(I - Δ/2·A) Res - I| should be ~1e-5.
+#   3. Euler Ā[0] = I + 0.5·A = [[0.5, 0], [-0.5, 0]].
+# ------------------------------------------------------------
+from hippo import hippo_legs_A
+
+A_t: ℝ[2, 2] = [[-1.0, 0.0], [-1.0, -2.0]]
+Δ_t: ℝ[2, 1, 1] = [[[0.5]], [[0.1]]]
+B_t: ℝ[2, 2, 1] = [[[1.0], [1.0]], [[1.0], [1.0]]]
+Res_t: ℝ[2, 2, 2] = bilinear_resolvent(A_t, Δ_t)
+Ā_t: ℝ[2, 2, 2] = bilinear_A(Res_t)
+B̄_t: ℝ[2, 2, 1] = bilinear_B(Res_t, B_t, Δ_t)
+Ā_t[0]
+B̄_t[0]
+
+A16: ℝ[16, 16] = hippo_legs_A(16)
+Δ16: ℝ[3, 1, 1] = [[[0.01]], [[0.1]], [[1.0]]]
+Res16: ℝ[3, 16, 16] = bilinear_resolvent(A16, Δ16)
+sum(abs((eye(16) - 0.5 * A16) @ Res16[2] - eye(16)))
+
+A_euler_t: ℝ[2, 2, 2] = euler_A(A_t, Δ_t)
+A_euler_t[0]

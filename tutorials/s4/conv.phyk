@@ -1,0 +1,96 @@
+# ============================================================
+# S4: the convolution view of an SSM
+# ============================================================
+# Unrolling the discrete SSM x_k = Ā x_{k-1} + B̄ u_k, y_k = C x_k
+# from x_{-1} = 0 gives
+#
+#   y_k = Σ_{j≤k} C Ā^{k-j} B̄ u_j,   so   y = K * u,
+#   K = (C B̄, C Ā B̄, …, C Ā^{L-1} B̄)
+#
+# a causal convolution with the kernel K (K̄ in the S4 paper,
+# Section 2.4). Training uses this view: the whole output comes from
+# one convolution instead of L steps.
+#
+# The paper computes K quickly using the structure of A (Section 3).
+# Here we use plain matrix products, grouped so that only about 3√L
+# of them are needed: with M = ⌈√L⌉ and l = a·M + r,
+#
+#   K[a·M + r] = (C Ā^{aM}) (Ā^r B̄).
+#
+# The convolution uses the FFT (fft.phyk). u and K are zero-padded to
+# at least 2L samples so the FFT's circular convolution equals the
+# causal one on the first L samples.
+#
+# Shapes: K ∈ ℝ[L, h], one kernel per channel. u ∈ ℝ[L, s], s = b·h:
+# column bi·h + ch is batch element bi of channel ch.
+
+from fft import rfft_cols, irfft_cols, next_pow2
+from utils import tile_cols
+
+def kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
+    M: ℕ = 1
+    for e: ℕ(L):
+        if M * M < L:
+            M = M + 1
+    x: ℝ[h, n, 1] = B̄
+    V: ℝ[m, h, n, 1] = [B̄]
+    A_M: ℝ[h, n, n] = Ā
+    for r: ℕ(1, M):
+        x = Ā @ x
+        V = concat(V, [x])
+        A_M = A_M @ Ā
+    g: ℝ[h, 1, n] = C
+    K: ℝ[q, h] = zeros(0, len(C))
+    for a: ℕ(M):
+        g_1: ℝ[1, h, 1, n] = [g]
+        K_a: ℝ[m, h, 1, 1] = g_1 @ V
+        K = concat(K, K_a[:, :, 0, 0])
+        g = g @ A_M
+    return K[0:L]
+
+def conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
+    n_L: ℕ = len(u)
+    n_s: ℕ = len(u[0])
+    n_h: ℕ = len(K[0])
+    p: ℕ = next_pow2(2.0 * n_L)
+    u_pad: ℝ[p, s] = zeros(p, n_s)
+    K_pad: ℝ[p, h] = zeros(p, n_h)
+    U: ℝ[2, p, s] = rfft_cols(concat(u, u_pad[n_L:p]))
+    Kf: ℝ[2, p, h] = rfft_cols(concat(K, K_pad[n_L:p]))
+    Kr: ℝ[p, s] = tile_cols(Kf[0], n_s / n_h)
+    Ki: ℝ[p, s] = tile_cols(Kf[1], n_s / n_h)
+    y: ℝ[p, s] = irfft_cols([U[0] * Kr - U[1] * Ki, U[0] * Ki + U[1] * Kr])
+    return y[0:n_L]
+
+def conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
+    Kt: ℝ[L, s] = tile_cols(K, len(u[0]) / len(K[0]))
+    return for t: ℕ(len(u)) → for col: ℕ(len(u[0])) → sum(for τ: ℕ(t + 1) → Kt[t - τ, col] * u[τ, col])
+
+
+# ------------------------------------------------------------
+# Self-test
+#   1. FFT convolution vs the direct sum (≈ 1e-5).
+#   2. kernel vs C Ā^l B̄ computed step by step:
+#      both print 0.5, 0.4, 0.32, 0.256, 0.2048.
+# ------------------------------------------------------------
+physika.seed(0)
+L: ℕ = 12
+s: ℕ = 4
+h: ℕ = 2
+μ_u: ℝ[L, s] = zeros(L, s)
+μ_K: ℝ[L, h] = zeros(L, h)
+u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
+K_t: ℝ[L, h] ~ Normal(μ_K, 1.0)
+sum(abs(conv(u_t, K_t) - conv_direct(u_t, K_t)))
+
+Ā_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
+B̄_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
+C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
+kernel(Ā_t, B̄_t, C_t, 5)
+A0: ℝ[2, 2] = Ā_t[0]
+x_t: ℝ[2, 1] = B̄_t[0]
+K_ref: ℝ[5] = zeros(5)
+for l: ℕ(5):
+    K_ref[l] = sum(C_t[0] @ x_t)
+    x_t = A0 @ x_t
+K_ref
