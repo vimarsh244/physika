@@ -8,7 +8,8 @@
 #
 # Model (s4.phyk): h = 64 channels, n = 64 states, 4 blocks, about 55k
 # parameters, batch 16, which fits a 6 GB laptop GPU. runtime.py
-# supplies only the data (mnist) and the plots.
+# supplies the data (mnist), the plots and saving the trained weights
+# (save_checkpoint). s4_mnist_eval.phyk loads them again.
 
 # imports are not followed into other modules, so the helpers that
 # these functions use are imported here as well
@@ -41,6 +42,7 @@ epochs: ℕ = 3
 batch: ℕ = 16
 lr: ℝ = 0.002
 H: ℝ[epochs, 76] = model.fit(X_train, Y_train, X_test, Y_test, epochs, batch, lr, 50)
+save_checkpoint(model, "s4_mnist.pt")
 
 # predicted digit of every test image, and the test accuracy per digit
 preds: ℝ[n_test] = model.predict(X_test, batch)

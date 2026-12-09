@@ -1,0 +1,36 @@
+# ============================================================
+# S4 on sequential MNIST: evaluate a saved model
+# ============================================================
+# Builds the same model as s4_mnist.phyk, loads the weights that
+# s4_mnist.phyk saved to s4_mnist.pt (load_checkpoint), and reports the
+# test accuracy, overall and per digit, without training again.
+
+# imports are not followed into other modules, so the helpers that
+# these functions use are imported here as well
+from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, count_correct
+from fft import rfft_cols, irfft_cols, next_pow2
+from hippo import hippo_legs_A
+from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
+from conv import kernel, conv
+from adam import adam_m, adam_v, adam_step
+from layers import dense, layer_norm, one_hot, skip, apply
+from s4 import batch_to_time, time_to_batch, s4_block, cross_entropy, argmax_rows, s4_classifier_init, S4Classifier
+
+physika.seed(0)
+
+n_test: ℕ = 10000
+data_test: ℝ[n_test, 785] = mnist("test", n_test)
+X_test: ℝ[n_test, 784] = data_test[:, 1:785]
+Y_test: ℝ[n_test, 10] = one_hot(data_test[:, 0], 10)
+
+# the init only fixes the shapes; load_checkpoint replaces the weights
+model: S4Classifier = s4_classifier_init(64, 64, 4, 10)
+model = load_checkpoint(model, "s4_mnist.pt")
+
+batch: ℕ = 16
+preds: ℝ[n_test] = model.predict(X_test, batch)
+hits: ℝ[n_test, 10] = one_hot(preds, 10) * Y_test
+col_sums(hits) / col_sums(Y_test)
+sum(hits) / n_test
+
+plot_digits(data_test, preds, "s4_mnist_digits.png")
