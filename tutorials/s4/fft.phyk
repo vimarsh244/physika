@@ -1,10 +1,10 @@
 # ============================================================
-# FFT in real arithmetic
+# FFT
 # ============================================================
-# conv.phyk convolves with the FFT. A complex array z is stored as a
-# real array with a leading axis of size 2: z[0] = Re z, z[1] = Im z.
+# conv.phyk uses the FFT twice: to turn the kernel's values at the
+# roots of unity back into K, and to convolve K with the input.
 #
-# The transform runs down the columns of x ∈ ℝ[p, s], s signals of p
+# The transform runs down the columns of x ∈ ℂ[p, s], s signals of p
 # samples each, p a power of 2:
 #
 #   X[q, σ] = Σ_t x[t, σ] · ω^{q·t},   ω = exp(sign · 2πi / p)
@@ -24,39 +24,31 @@
 # x flattened into one row (a single sample is its own transform) and
 # stops when m = p. q holds the row indices 0…m-1 for ω_m^q.
 
-def fft_cols(z: ℝ[2, p, s], sign: ℝ): ℝ[2, p, s]:
+def fft_core(x: ℂ[p, s], sign: ℝ): ℂ[p, s]:
     π: ℝ = 3.141592653589793
-    n_p: ℕ = len(z[0])
-    n_s: ℕ = len(z[0, 0])
+    n_p: ℕ = len(x)
+    n_s: ℕ = len(x[0])
     n_stages: ℕ = log(n_p) / log(2) + 0.5
-    zr: ℝ[c] = reshape(z[0], n_p * n_s)
-    zi: ℝ[c] = reshape(z[1], n_p * n_s)
-    Xr: ℝ[m, c] = [zr]
-    Xi: ℝ[m, c] = [zi]
-    q: ℝ[m, 1] = 0.0 * Xr[0:1, 0:1]
+    x_flat: ℂ[c] = reshape(x, n_p * n_s)
+    X: ℂ[m, c] = [x_flat]
+    q: ℝ[m, 1] = zeros(1, 1)
     for stage: ℕ(n_stages):
-        half_m: ℕ = len(Xr)
-        half_c: ℕ = len(Xr[0]) / 2
-        Er: ℝ[m, d] = Xr[:, 0:half_c]
-        Or: ℝ[m, d] = Xr[:, half_c:2 * half_c]
-        Ei: ℝ[m, d] = Xi[:, 0:half_c]
-        Oi: ℝ[m, d] = Xi[:, half_c:2 * half_c]
-        θ: ℝ[m, d] = π * (q @ (0.0 * Xr[0:1, 0:half_c] + 1.0)) / half_m
-        ωr: ℝ[m, d] = cos(θ)
-        ωi: ℝ[m, d] = sign * sin(θ)
-        ωOr: ℝ[m, d] = ωr * Or - ωi * Oi
-        ωOi: ℝ[m, d] = ωi * Or + ωr * Oi
-        Xr = concat(Er + ωOr, Er - ωOr)
-        Xi = concat(Ei + ωOi, Ei - ωOi)
+        half_m: ℕ = len(X)
+        half_c: ℕ = len(X[0]) / 2
+        E: ℂ[m, d] = X[:, 0:half_c]
+        O: ℂ[m, d] = X[:, half_c:2 * half_c]
+        ones_d: ℝ[1, d] = zeros(1, half_c)
+        θ: ℝ[m, d] = π * (q @ (ones_d + 1.0)) / half_m
+        ω: ℂ[m, d] = exp(sign * 1j * θ)
+        X = concat(E + ω * O, E - ω * O)
         q = concat(q, q + half_m)
-    return [Xr, Xi]
+    return X
 
-def rfft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
-    return fft_cols([x, 0.0 * x], -1.0)
+def fft_cols(x: ℂ[p, s]): ℂ[p, s]:
+    return fft_core(x, -1.0)
 
-def irfft_cols(X: ℝ[2, p, s]): ℝ[p, s]:
-    x: ℝ[2, p, s] = fft_cols(X, 1.0)
-    return x[0] / len(X[0])
+def ifft_cols(X: ℂ[p, s]): ℂ[p, s]:
+    return fft_core(X, 1.0) / len(X)
 
 def next_pow2(n: ℝ): ℝ:
     m: ℝ = 1.0
@@ -70,14 +62,16 @@ def next_pow2(n: ℝ): ℝ:
 # Self-test: compare with the O(p²) DFT from the definition. Both
 # printed sums of absolute errors should be ~1e-5 or smaller.
 # ------------------------------------------------------------
-def dft_cols(x: ℝ[p, s]): ℝ[2, p, s]:
+def dft(x: ℂ[p, s]): ℂ[p, s]:
     π: ℝ = 3.141592653589793
     n_p: ℕ = len(x)
     θ: ℝ[p, p] = for fq: ℕ(n_p) → for t: ℕ(n_p) → 2.0 * π * fq * t / n_p
-    return [cos(θ) @ x, (0.0 - sin(θ)) @ x]
+    W: ℂ[p, p] = exp(-1j * θ)
+    return W @ x
 
-x_test: ℝ[8, 2] = [[1.0, 0.0], [2.0, 1.0], [0.0, 0.0], [-1.0, 0.0], [3.0, 0.0], [0.5, 0.0], [2.0, 0.0], [1.0, 0.0]]
-X_test: ℝ[2, 8, 2] = rfft_cols(x_test)
-sum(abs(X_test - dft_cols(x_test)))
-sum(abs(irfft_cols(X_test) - x_test))
+x_re: ℝ[8, 2] = [[1.0, 0.0], [2.0, 1.0], [0.0, 0.0], [-1.0, 0.0], [3.0, 0.0], [0.5, 0.0], [2.0, 0.0], [1.0, 0.0]]
+x_test: ℂ[8, 2] = x_re + 0.5j * x_re
+X_test: ℂ[8, 2] = fft_cols(x_test)
+sum(abs(X_test - dft(x_test)))
+sum(abs(ifft_cols(X_test) - x_test))
 next_pow2(1568.0)
