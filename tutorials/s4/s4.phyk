@@ -125,8 +125,8 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], w_norm: ℝ[l, 1, h], b_n
         A_fixed: ℝ[n, n] = detach(this.A)
         for k: ℕ(this.n_layers):
             X = s4_block(X, n_b, this.w_norm[k], this.b_norm[k], A_fixed, this.B[k], this.C[k], this.D[k], this.log_Δ[k], this.W[k], this.b_mix[k])
-        X_mean: ℝ[b, 1, h] = for bi: ℕ(n_b) → col_sums(X[bi * n_L:(bi + 1) * n_L]) / n_L
-        return dense(merge_rows(X_mean), this.W_dec, this.b_dec)
+        X̄: ℝ[b, 1, h] = for bi: ℕ(n_b) → col_sums(X[bi * n_L:(bi + 1) * n_L]) / n_L
+        return dense(merge_rows(X̄), this.W_dec, this.b_dec)
     def loss(u: ℝ[b, L], y: ℝ[b, c]) → ℝ:
         return cross_entropy(this(u), y)
     def update_params(lr: ℝ, L: ℝ):
