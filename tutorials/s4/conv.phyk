@@ -1,11 +1,11 @@
 # ============================================================
 # S4: the convolution view of an SSM
 # ============================================================
-# Unrolling the discrete SSM x_k = Ā x_{k-1} + B̄ u_k, y_k = C x_k
+# Unrolling the discrete SSM x_k = Ā x_{k-1} + B̄ u_k, y_k = C x_k
 # from x_{-1} = 0 gives
 #
-#   y_k = Σ_{j≤k} C Ā^{k-j} B̄ u_j,   so   y = K * u,
-#   K = (C B̄, C Ā B̄, …, C Ā^{L-1} B̄)
+#   y_k = Σ_{j≤k} C Ā^{k-j} B̄ u_j,   so   y = K * u,
+#   K = (C B̄, C Ā B̄, …, C Ā^{L-1} B̄)
 #
 # a causal convolution with the kernel K (K̄ in the S4 paper,
 # Section 2.4). Training uses this view: the whole output comes from
@@ -15,7 +15,7 @@
 # Here we use plain matrix products, grouped so that only about 3√L
 # of them are needed: with M = ⌈√L⌉ and l = a·M + r,
 #
-#   K[a·M + r] = (C Ā^{aM}) (Ā^r B̄).
+#   K[a·M + r] = (C Ā^{aM}) (Ā^r B̄).
 #
 # The convolution uses the FFT (fft.phyk). u and K are zero-padded to
 # at least 2L samples so the FFT's circular convolution equals the
@@ -27,18 +27,18 @@
 from fft import rfft_cols, irfft_cols, next_pow2
 from utils import tile_cols
 
-def kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
+def kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
     M: ℕ = 1
     for e: ℕ(L):
         if M * M < L:
             M = M + 1
     x: ℝ[h, n, 1] = B̄
     V: ℝ[m, h, n, 1] = [B̄]
-    A_M: ℝ[h, n, n] = Ā
+    A_M: ℝ[h, n, n] = Ā
     for r: ℕ(1, M):
-        x = Ā @ x
+        x = Ā @ x
         V = concat(V, [x])
-        A_M = A_M @ Ā
+        A_M = A_M @ Ā
     g: ℝ[h, 1, n] = C
     K: ℝ[q, h] = zeros(0, len(C))
     for a: ℕ(M):
@@ -70,7 +70,7 @@ def conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
 # ------------------------------------------------------------
 # Self-test
 #   1. FFT convolution vs the direct sum (≈ 1e-5).
-#   2. kernel vs C Ā^l B̄ computed step by step:
+#   2. kernel vs C Ā^l B̄ computed step by step:
 #      both print 0.5, 0.4, 0.32, 0.256, 0.2048.
 # ------------------------------------------------------------
 physika.seed(0)
@@ -83,11 +83,11 @@ u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
 K_t: ℝ[L, h] ~ Normal(μ_K, 1.0)
 sum(abs(conv(u_t, K_t) - conv_direct(u_t, K_t)))
 
-Ā_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
+Ā_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
 B̄_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
 C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
-kernel(Ā_t, B̄_t, C_t, 5)
-A0: ℝ[2, 2] = Ā_t[0]
+kernel(Ā_t, B̄_t, C_t, 5)
+A0: ℝ[2, 2] = Ā_t[0]
 x_t: ℝ[2, 1] = B̄_t[0]
 K_ref: ℝ[5] = zeros(5)
 for l: ℕ(5):

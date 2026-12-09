@@ -4,7 +4,7 @@
 # The discrete SSM can also be run one step at a time (S4 paper,
 # Section 2.3):
 #
-#   x_k = Ā x_{k-1} + B̄ u_k,   y_k = C x_k,   x_{-1} = 0
+#   x_k = Ā x_{k-1} + B̄ u_k,   y_k = C x_k,   x_{-1} = 0
 #
 # A step needs only the current state, which is how a trained model
 # generates a sequence. It gives the same y as the convolution view
@@ -30,17 +30,17 @@ def c2r(y3: ℝ[h, 1, b], h: ℕ, b: ℕ): ℝ[1, s]:
     y_flat: ℝ[s] = reshape(y_bh, b * h)
     return [y_flat]
 
-def step(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], x: ℝ[h, n, b], u_k: ℝ[1, s], h: ℕ, b: ℕ): ℝ[h, n, b]:
-    return Ā @ x + B̄ @ r2c(u_k, h, b)
+def step(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], x: ℝ[h, n, b], u_k: ℝ[1, s], h: ℕ, b: ℕ): ℝ[h, n, b]:
+    return Ā @ x + B̄ @ r2c(u_k, h, b)
 
 def readout(C: ℝ[h, 1, n], x: ℝ[h, n, b], h: ℕ, b: ℕ): ℝ[1, s]:
     return c2r(C @ x, h, b)
 
-def scan(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ): ℝ[L, s]:
+def scan(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ): ℝ[L, s]:
     x: ℝ[h, n, b] = zeros(h, n, b)
     y: ℝ[m, s] = zeros(1, b * h)
     for k: ℕ(L):
-        x = step(Ā, B̄, x, u[k:k + 1], h, b)
+        x = step(Ā, B̄, x, u[k:k + 1], h, b)
         y = concat(y, readout(C, x, h, b))
     return y[1:L + 1]
 
@@ -53,11 +53,11 @@ L: ℕ = 5
 h: ℕ = 1
 n: ℕ = 2
 b: ℕ = 1
-Ā_t: ℝ[h, n, n] = [[[0.9, 0.0], [0.1, 0.8]]]
+Ā_t: ℝ[h, n, n] = [[[0.9, 0.0], [0.1, 0.8]]]
 B̄_t: ℝ[h, n, 1] = [[[1.0], [0.5]]]
 C_t: ℝ[h, 1, n] = [[[1.0, -1.0]]]
 impulse: ℝ[L, 1] = [[1.0], [0.0], [0.0], [0.0], [0.0]]
-scan(Ā_t, B̄_t, C_t, impulse, L, h, n, b)
+scan(Ā_t, B̄_t, C_t, impulse, L, h, n, b)
 
 # r2c then c2r gives back the row (3 channels, batch 2)
 h_r: ℕ = 3

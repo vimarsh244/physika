@@ -3,12 +3,12 @@
 # ============================================================
 # To run the continuous SSM x'(t) = A x(t) + B u(t) on samples
 # u_0, u_1, … taken with step size Δ, it is turned into the recurrence
-# x_k = Ā x_{k-1} + B̄ u_k. Like the S4 paper (Section 2.3) we use the
+# x_k = Ā x_{k-1} + B̄ u_k. Like the S4 paper (Section 2.3) we use the
 # bilinear method:
 #
-#   Res = (I - Δ/2·A)⁻¹,   Ā = Res (I + Δ/2·A) = 2·Res - I,   B̄ = Res Δ B
+#   Res = (I - Δ/2·A)⁻¹,   Ā = Res (I + Δ/2·A) = 2·Res - I,   B̄ = Res Δ B
 #
-# Each channel has its own Δ and B, so Ā ∈ ℝ[h, n, n] and
+# Each channel has its own Δ and B, so Ā ∈ ℝ[h, n, n] and
 # B̄ ∈ ℝ[h, n, 1]. Δ is stored as 1×1 blocks, Δ ∈ ℝ[h, 1, 1], so that
 # B * Δ scales each channel's B.
 #
@@ -20,7 +20,7 @@
 #
 # where d holds Δ_ch/2 in every column of channel ch.
 #
-# The forward Euler rule, Ā = I + Δ·A and B̄ = Δ·B, is included for
+# The forward Euler rule, Ā = I + Δ·A and B̄ = Δ·B, is included for
 # comparison.
 
 from utils import eye, tile_cols, split_cols
@@ -58,10 +58,10 @@ def euler_B(B: ℝ[h, n, 1], Δ: ℝ[h, 1, 1]): ℝ[h, n, 1]:
 
 # ------------------------------------------------------------
 # Self-test
-#   1. Two channels, 2×2 A: Ā[0], B̄[0] for Δ = 0.5 are
+#   1. Two channels, 2×2 A: Ā[0], B̄[0] for Δ = 0.5 are
 #      [[0.6, 0], [-0.267, 0.333]] and [[0.4], [0.267]].
 #   2. 16×16 HiPPO A: Σ|(I - Δ/2·A) Res - I| should be ~1e-5.
-#   3. Euler Ā[0] = I + 0.5·A = [[0.5, 0], [-0.5, 0]].
+#   3. Euler Ā[0] = I + 0.5·A = [[0.5, 0], [-0.5, 0]].
 # ------------------------------------------------------------
 from hippo import hippo_legs_A
 
@@ -69,9 +69,9 @@ A_t: ℝ[2, 2] = [[-1.0, 0.0], [-1.0, -2.0]]
 Δ_t: ℝ[2, 1, 1] = [[[0.5]], [[0.1]]]
 B_t: ℝ[2, 2, 1] = [[[1.0], [1.0]], [[1.0], [1.0]]]
 Res_t: ℝ[2, 2, 2] = bilinear_resolvent(A_t, Δ_t)
-Ā_t: ℝ[2, 2, 2] = bilinear_A(Res_t)
+Ā_t: ℝ[2, 2, 2] = bilinear_A(Res_t)
 B̄_t: ℝ[2, 2, 1] = bilinear_B(Res_t, B_t, Δ_t)
-Ā_t[0]
+Ā_t[0]
 B̄_t[0]
 
 A16: ℝ[16, 16] = hippo_legs_A(16)

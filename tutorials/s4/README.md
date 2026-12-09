@@ -18,9 +18,9 @@ imaginary part).
 | File | What it does | S4 paper |
 |---|---|---|
 | `hippo.phyk` | HiPPO-LegS matrix A and vector B | Section 2.2 |
-| `discretizations.phyk` | bilinear (and Euler) discretization, Ā and B̄ | Section 2.3 |
+| `discretizations.phyk` | bilinear (and Euler) discretization, Ā and B̄ | Section 2.3 |
 | `recurrence.phyk` | the SSM run step by step | Section 2.3 |
-| `conv.phyk` | kernel K = (C B̄, C Ā B̄, …) and the causal convolution | Section 2.4 |
+| `conv.phyk` | kernel K = (C B̄, C Ā B̄, …) and the causal convolution | Section 2.4 |
 | `fft.phyk` | radix-2 Cooley–Tukey FFT and inverse, on columns | — |
 | `layers.phyk` | Dense, LayerNorm, one-hot labels, the SSM forward pass `apply` | — |
 | `ssm.phyk` | one SSM layer: h channels, learned B, C, D, Δ | Section 2.1 |
@@ -42,7 +42,7 @@ calling, including the ones only called from class methods.
 - Time runs down the rows for the SSM: `u ∈ ℝ[L, s]`, with `s = b·h`
   signals; column `bi·h + ch` is batch element `bi`, channel `ch`.
 - Per-channel SSM arrays are stacked along the first axis:
-  `Ā ∈ ℝ[h, n, n]`, `B̄ ∈ ℝ[h, n, 1]`, `C ∈ ℝ[h, 1, n]`, and the
+  `Ā ∈ ℝ[h, n, n]`, `B̄ ∈ ℝ[h, n, 1]`, `C ∈ ℝ[h, 1, n]`, and the
   per-channel scalars as 1×1 blocks, `Δ ∈ ℝ[h, 1, 1]`.
 - Inside the classifier, `X ∈ ℝ[b·L, h]`: one row per (batch element,
   time step), which is what Dense and LayerNorm act on.
@@ -64,7 +64,7 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
 ## Physika notes
 
 - `R`, `N`, `Z`, `T` and `i` are reserved.
-- A bar over a letter is allowed in names (`Ā`, `B̄`, `X̄`); it
+- A bar over a letter is allowed in names (`Ā`, `B̄`, `X̄`); it
   compiles to `A_bar`, `B_bar`, `X_bar`.
 - No comment lines inside a class body.
 - Top-level functions can't return tuples; return `[a, b]` (an
