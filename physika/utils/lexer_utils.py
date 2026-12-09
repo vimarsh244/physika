@@ -11,8 +11,8 @@ _MANGLE = {
         char: suffix
         for char, (suffix, _) in POWERS.items()
     },
-    "\u0302": "_hat",  # combining circumflex (hat over the previous letter)
-    "\u0304": "_bar",  # combining macron (bar over the previous letter)
+    "\u0302": "_hat",
+    "\u0304": "_bar",
 }
 
 
