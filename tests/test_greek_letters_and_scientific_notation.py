@@ -137,7 +137,7 @@ class MathematicalOperators:
 
 
 class TestBarredLetters:
-    """Tests for names with a bar: a letter followed by U+0304."""
+    """Names with a bar (U+0304) or a hat (U+0302) over a letter."""
 
     def test_barred_names(self):
         src = ("A\u0304: ℝ = 2.0\n"
@@ -149,3 +149,11 @@ class TestBarredLetters:
         assert float(ns["a_bar"]) == 1.0
         assert float(ns["B_bar"]) == 3.0
         assert float(ns["X_bar"]) == pytest.approx(6.0)
+
+    def test_hat_names(self):
+        src = ("m̂: ℝ = 2.0\n"
+               "v̂: ℝ = 4.0\n"
+               "x̂: ℝ = m̂ / v̂\n")
+        ns = run_phyk(src)
+        assert float(ns["m_hat"]) == 2.0
+        assert float(ns["x_hat"]) == pytest.approx(0.5)
