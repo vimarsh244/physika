@@ -35,7 +35,7 @@
 # ============================================================
 
 from fft import rfft_cols, irfft_cols, next_pow2
-from tensor_ops import tile_cols
+from utils import tile_cols
 
 def ssm_kernel(A_bar: ℝ[h, n, n], B_bar: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
     M: ℕ = 1

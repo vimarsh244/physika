@@ -23,7 +23,7 @@
 # passed in by name rather than read back with len(·).
 # ============================================================
 
-from tensor_ops import merge_rows
+from utils import merge_rows
 
 # r2c (row to channels): u_k ∈ ℝ[1, s] → ℝ[h, 1, b], one 1×b row per channel
 def r2c(u_k: ℝ[1, s], h: ℕ, b: ℕ): ℝ[h, 1, b]:

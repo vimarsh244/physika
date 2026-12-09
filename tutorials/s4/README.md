@@ -9,7 +9,7 @@ adds only the MNIST loader (`mnist`, via torchvision) and two plots
 
 | File | What it does | Annotated S4 counterpart |
 |---|---|---|
-| `tensor_ops.phyk` | identity, tiling, row/column sums, splitting and merging blocks | — |
+| `utils.phyk` | identity, tiling, row/column sums, splitting and merging blocks, counting correct predictions | — |
 | `fft.phyk` | radix-2 Cooley–Tukey FFT and inverse on columns | `jnp.fft` |
 | `hippo.phyk` | HiPPO-LegS matrix A and vector B | `make_HiPPO` |
 | `discretizations.phyk` | bilinear (and Euler) discretization, all channels at once | `discretize` |
@@ -64,7 +64,7 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
 - Top-level functions can't return tuples; return `[a, b]` (an
   `ℝ[2, …]` array) instead.
 - `concat` joins along the first axis only; `ᵀ` applies to a name,
-  not an expression (`tr(…)` in `tensor_ops.phyk` covers that);
+  not an expression (`tr(…)` in `utils.phyk` covers that);
   `reshape(x, m)` flattens to 1-D only.
 - Element-wise operators and `@` broadcast over size-1 axes written out
   in the type: `ℝ[h, n, n] - ℝ[1, n, n]` works, `ℝ[h, n, n] - ℝ[n, n]`

@@ -36,7 +36,7 @@
 #   euler_A(A, Δ), euler_B(B, Δ)
 # ============================================================
 
-from tensor_ops import eye, tile_cols, split_cols
+from utils import eye, tile_cols, split_cols
 
 def bilinear_resolvent(A: ℝ[n, n], Δ: ℝ[h, 1, 1]): ℝ[h, n, n]:
     n_x: ℕ = len(A)

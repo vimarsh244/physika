@@ -11,7 +11,7 @@
 #   ssm.phyk              one SSM layer, h channels
 #   adam.phyk             the Adam optimizer
 #   layers.phyk           Dense, LayerNorm, one-hot labels
-#   tensor_ops.phyk       array helpers
+#   utils.phyk            array helpers
 #
 # This file stacks n_layers S4 blocks into a classifier, as the
 # Annotated S4's "StackedModel" does. For a batch of b sequences of
@@ -36,12 +36,12 @@
 # Exports
 #   S4Classifier, s4_classifier_init(h, n, n_layers, c)
 #   s4_block, batch_to_time, time_to_batch
-#   log_softmax, cross_entropy, argmax_rows, count_correct
+#   log_softmax, cross_entropy, argmax_rows
 # ============================================================
 
 # Physika resolves imports one level deep, so everything the imported
 # functions call is imported here as well.
-from tensor_ops import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums
+from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, count_correct
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
@@ -91,18 +91,6 @@ def argmax_rows(z: ℝ[b, c]): ℝ[b]:
             if z[row, col] == best:
                 out[row] = col
     return out
-
-# number of rows whose largest logit is at the labelled class
-def count_correct(z: ℝ[b, c], y: ℝ[b, c]): ℝ:
-    z_true: ℝ[b, 1] = row_sums(z * y)
-    correct: ℝ = 0.0
-    best: ℝ = 0.0
-    for row: ℕ(len(z)):
-        best = max(z[row])
-        if z_true[row, 0] >= best:
-            correct = correct + 1.0
-    return correct
-
 
 # ------------------------------------------------------------
 # The classifier

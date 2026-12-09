@@ -36,7 +36,7 @@
 
 # Physika resolves imports one level deep, so the helpers that the
 # imported functions call are imported here too.
-from tensor_ops import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row
+from utils import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A
 from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
