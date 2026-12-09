@@ -130,7 +130,7 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], w_norm: ℝ[l, 1, h], b_n
     def loss(u: ℝ[b, L], y: ℝ[b, c]) → ℝ:
         return cross_entropy(this(u), y)
     def update_params(lr: ℝ, L: ℝ):
-        g: ℝ[P] = grad(L, this.learnable_params)
+        g: ℝ[P] = ∇(L, this.learnable_params)
         this.t = this.t + 1.0
         for idx:
             this.m[idx] = adam_m(this.m[idx], g[idx])
@@ -141,8 +141,8 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], w_norm: ℝ[l, 1, h], b_n
         n_rep: ℕ = n_steps / report
         H: ℝ[n_ep, n_hist] = zeros(epochs, n_rep + 1)
         L_b: ℝ = this.loss(X[0:batch], Y[0:batch])
-        this.m = grad(0.0 * L_b, this.learnable_params)
-        this.v = grad(0.0 * L_b, this.learnable_params)
+        this.m = ∇(0.0 * L_b, this.learnable_params)
+        this.v = ∇(0.0 * L_b, this.learnable_params)
         this.t = 0.0 * detach(L_b)
         L_b = detach(L_b)
         running: ℝ = 0.0

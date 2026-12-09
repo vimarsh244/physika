@@ -90,4 +90,4 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
 - A method parameter typed `ℝ[…]` is converted with `torch.as_tensor`,
   which fails for the gradients of parameters of different shapes. So
   `update_params(lr, L)` takes the loss and computes
-  `g: ℝ[P] = grad(L, this.learnable_params)` itself.
+  `g: ℝ[P] = ∇(L, this.learnable_params)` itself.
