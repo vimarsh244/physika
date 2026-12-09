@@ -137,13 +137,13 @@ class MathematicalOperators:
 
 
 class TestBarredLetters:
-    """Tests for names with a bar (macron): Ā, ā and B̄ (B + U+0304)."""
+    """Tests for names with a bar: a letter followed by U+0304."""
 
     def test_barred_names(self):
-        src = ("Ā: ℝ = 2.0\n"
-               "ā: ℝ = 1.0\n"
-               "B̄: ℝ = 3.0\n"
-               "X̄: ℝ = Ā + ā + B̄\n")
+        src = ("A\u0304: ℝ = 2.0\n"
+               "a\u0304: ℝ = 1.0\n"
+               "B\u0304: ℝ = 3.0\n"
+               "X\u0304: ℝ = A\u0304 + a\u0304 + B\u0304\n")
         ns = run_phyk(src)
         assert float(ns["A_bar"]) == 2.0
         assert float(ns["a_bar"]) == 1.0
