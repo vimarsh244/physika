@@ -134,3 +134,18 @@ class MathematicalOperators:
 
         class_ns = run_phyk(class_src)
         assert class_ns["diff_class_x"].item() == -1
+
+
+class TestBarredLetters:
+    """Tests for names with a bar (macron): Ā, ā and B̄ (B + U+0304)."""
+
+    def test_barred_names(self):
+        src = ("Ā: ℝ = 2.0\n"
+               "ā: ℝ = 1.0\n"
+               "B̄: ℝ = 3.0\n"
+               "X̄: ℝ = Ā + ā + B̄\n")
+        ns = run_phyk(src)
+        assert float(ns["A_bar"]) == 2.0
+        assert float(ns["a_bar"]) == 1.0
+        assert float(ns["B_bar"]) == 3.0
+        assert float(ns["X_bar"]) == pytest.approx(6.0)
