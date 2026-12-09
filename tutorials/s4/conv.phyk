@@ -1,38 +1,28 @@
 # ============================================================
-# conv.phyk: the convolution view of a discrete SSM
+# S4: the convolution view of an SSM
 # ============================================================
+# Unrolling the discrete SSM x_k = Ā x_{k-1} + B̄ u_k, y_k = C x_k
+# from x_{-1} = 0 gives
 #
-# Unrolling x_k = Ā x_{k-1} + B̄ u_k, y_k = C x_k from x_{-1} = 0:
+#   y_k = Σ_{j≤k} C Ā^{k-j} B̄ u_j,   so   y = K * u,
+#   K = (C B̄, C Ā B̄, …, C Ā^{L-1} B̄)
 #
-#   y_k = Σ_{j=0}^{k} C Ā^{k-j} B̄ u_j = (K * u)_k,
-#   K = (C B̄, C Ā B̄, …, C Ā^{L-1} B̄)  (the SSM kernel)
+# a causal convolution with the kernel K (K̄ in the S4 paper,
+# Section 2.4). Training uses this view: the whole output comes from
+# one convolution instead of L steps.
 #
-# so a whole length-L output is one causal convolution with K.
-#
-# Layouts (time runs down the rows, t ∈ {0…L-1}):
-#   K ∈ ℝ[L, h]    one kernel per channel ch ∈ {0…h-1}
-#   u ∈ ℝ[L, s]    s = b·h signals; column bi·h + ch is batch element
-#                  bi ∈ {0…b-1} of channel ch and uses kernel column ch
-#
-# Kernel in about 3√L matrix products (baby-step giant-step). With
-# M = ⌈√L⌉, every l < M² is l = a·M + r with a, r ∈ {0…M-1}, and
+# The paper computes K quickly using the structure of A (Section 3).
+# Here we use plain matrix products, grouped so that only about 3√L
+# of them are needed: with M = ⌈√L⌉ and l = a·M + r,
 #
 #   K[a·M + r] = (C Ā^{aM}) (Ā^r B̄).
 #
-# So compute the M vectors Ā^r B̄ (stacked as V ∈ ℝ[M, h, n, 1]),
-# then for a = 0, 1, … the row g = C Ā^{aM} and the M kernel values
-# g · V[r] at once, and keep the first L.
+# The convolution uses the FFT (fft.phyk). u and K are zero-padded to
+# at least 2L samples so the FFT's circular convolution equals the
+# causal one on the first L samples.
 #
-# Convolution by FFT (fft.phyk): zero-pad u and K to p ≥ 2L samples
-# (p a power of 2) so the circular convolution the FFT computes equals
-# the causal one on the first L samples, multiply the spectra and
-# transform back: y = ifft(fft(u) · fft(K))[0:L].
-#
-# Exports
-#   kernel(Ā, B̄, C, L)   K ∈ ℝ[L, h]
-#   conv(u, K)                FFT convolution, O(L log L)
-#   conv_direct(u, K)         the defining sum, O(L²); reference
-# ============================================================
+# Shapes: K ∈ ℝ[L, h], one kernel per channel. u ∈ ℝ[L, s], s = b·h:
+# column bi·h + ch is batch element bi of channel ch.
 
 from fft import rfft_cols, irfft_cols, next_pow2
 from utils import tile_cols
@@ -80,7 +70,7 @@ def conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
 # ------------------------------------------------------------
 # Self-test
 #   1. FFT convolution vs the direct sum (≈ 1e-5).
-#   2. Kernel by squaring vs C Ā^l B̄ step by step:
+#   2. kernel vs C Ā^l B̄ computed step by step:
 #      both print 0.5, 0.4, 0.32, 0.256, 0.2048.
 # ------------------------------------------------------------
 physika.seed(0)

@@ -1,27 +1,18 @@
 # ============================================================
-# recurrence.phyk: the recurrent (RNN) view of a discrete SSM
+# S4: the recurrent view of an SSM
 # ============================================================
+# The discrete SSM can also be run one step at a time (S4 paper,
+# Section 2.3):
 #
 #   x_k = Ā x_{k-1} + B̄ u_k,   y_k = C x_k,   x_{-1} = 0
 #
-# One step needs only the current state, which is how a trained S4
-# model generates a sequence one sample at a time. It computes the same
-# y as the convolution view (conv.phyk); ssm.phyk's self-test checks
-# that.
+# A step needs only the current state, which is how a trained model
+# generates a sequence. It gives the same y as the convolution view
+# (conv.phyk); the test in ssm.phyk checks that.
 #
-# Layouts (as in conv.phyk):
-#   Ā ∈ ℝ[h, n, n], B̄ ∈ ℝ[h, n, 1], C ∈ ℝ[h, 1, n]
-#   u, y ∈ ℝ[L, s], s = b·h, column bi·h + ch = batch bi, channel ch
-#   x ∈ ℝ[h, n, b]: column bi of x[ch] is the state of batch element bi
-#
-# Exports
-#   step(Ā, B̄, x, u_k, h, b)        next state for one input row u_k ∈ ℝ[1, s]
-#   readout(C, x, h, b)                     output row y_k ∈ ℝ[1, s]
-#   scan(Ā, B̄, C, u, L, h, n, b)    the recurrence over a whole sequence
-#
-# The sizes L (length), h (channels), n (states) and b (batch) are
-# passed in by name rather than read back with len(·).
-# ============================================================
+# Shapes: x ∈ ℝ[h, n, b], column bi of x[ch] is the state of batch
+# element bi. An input row u_k ∈ ℝ[1, s] is split into channels by r2c
+# and joined back by c2r. The sizes L, h, n and b are passed in.
 
 from utils import merge_rows
 

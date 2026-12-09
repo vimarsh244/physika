@@ -1,25 +1,33 @@
 # S4 in Physika
 
-A port of [The Annotated S4](https://srush.github.io/annotated-s4/) to
-Physika. The model, FFT, HiPPO matrix, discretization, kernel, loss and
-Adam are all Physika code on the stock compiler. `physika/runtime.py`
-adds only the MNIST loader (`mnist`, via torchvision) and two plots
-(`plot_training`, `plot_digits`). Arithmetic is real-valued; a complex array is stored as
-`ℝ[2, …]` (`z[0]` real part, `z[1]` imaginary part).
+S4 (Gu, Goel and Ré, *Efficiently Modeling Long Sequences with
+Structured State Spaces*, ICLR 2022, [arXiv:2111.00396](https://arxiv.org/abs/2111.00396))
+is a sequence model built from state space models (SSMs). This folder
+implements a small, real-valued version of it in Physika and trains it
+on sequential MNIST. The model, the FFT, the HiPPO matrix, the
+discretization, the kernel, the loss and Adam are all Physika code.
+`physika/runtime.py` adds only the MNIST loader (`mnist`, using
+torchvision) and two plots (`plot_training`, `plot_digits`).
 
-| File | What it does | Annotated S4 counterpart |
+The paper computes the SSM kernel with a fast algorithm that relies on
+the structure of A (Section 3). We compute it directly with matrix
+products instead, which is fine for the small state sizes used here.
+A complex array is stored as `ℝ[2, …]` (`z[0]` real part, `z[1]`
+imaginary part).
+
+| File | What it does | S4 paper |
 |---|---|---|
-| `utils.phyk` | identity, tiling, row/column sums, splitting and merging blocks, counting correct predictions | — |
-| `fft.phyk` | radix-2 Cooley–Tukey FFT and inverse on columns | `jnp.fft` |
-| `hippo.phyk` | HiPPO-LegS matrix A and vector B | `make_HiPPO` |
-| `discretizations.phyk` | bilinear (and Euler) discretization, all channels at once | `discretize` |
-| `conv.phyk` | SSM kernel K = (C B̄, C Ā B̄, …) and the FFT causal convolution | `K_conv`, `causal_convolution` |
-| `recurrence.phyk` | the same SSM run step by step | `scan_SSM` |
-| `ssm.phyk` | one SSM layer: h channels, learned B, C, D, Δ | `SSMLayer` |
-| `adam.phyk` | the Adam update | `optax.adam` |
-| `layers.phyk` | Dense, LayerNorm, one-hot labels | `nn.Dense`, `nn.LayerNorm` |
-| `s4.phyk` | S4 block, classifier, cross-entropy | `SequenceBlock`, `StackedModel` |
-| `s4_mnist.phyk` | sequential MNIST training | MNIST classification |
+| `hippo.phyk` | HiPPO-LegS matrix A and vector B | Section 2.2 |
+| `discretizations.phyk` | bilinear (and Euler) discretization, Ā and B̄ | Section 2.3 |
+| `recurrence.phyk` | the SSM run step by step | Section 2.3 |
+| `conv.phyk` | kernel K = (C B̄, C Ā B̄, …) and the causal convolution | Section 2.4 |
+| `fft.phyk` | radix-2 Cooley–Tukey FFT and inverse, on columns | — |
+| `layers.phyk` | Dense, LayerNorm, one-hot labels, the SSM forward pass `apply` | — |
+| `ssm.phyk` | one SSM layer: h channels, learned B, C, D, Δ | Section 2.1 |
+| `s4.phyk` | S4 block, classifier, cross-entropy | Section 3.4 |
+| `adam.phyk` | the Adam update | — |
+| `utils.phyk` | identity, tiling, row/column sums, splitting and merging blocks | — |
+| `s4_mnist.phyk` | sequential MNIST training | Section 4 |
 
 Each module ends with a self-test that runs when the file itself is
 executed, e.g. `physika tutorials/s4/conv.phyk`. Importing a module

@@ -1,12 +1,10 @@
 # ============================================================
-# hippo.phyk: HiPPO-LegS state matrix
+# S4: the HiPPO matrix
 # ============================================================
-#
-# HiPPO (Gu et al., 2020) picks A, B so that the SSM state x(t) ∈ ℝⁿ
-# holds the coefficients of the best approximation of the input's
-# history u(τ), τ ≤ t, by scaled Legendre polynomials (LegS). This is
-# what gives S4 its long memory. As in the Annotated S4 (`make_HiPPO`),
-# for row r and column c, r, c ∈ {0…n-1}:
+# A random SSM forgets its input quickly. S4 starts from the HiPPO-LegS
+# matrix (S4 paper, Section 2.2; Gu et al., 2020), which makes the state
+# x(t) ∈ ℝⁿ track the coefficients of a Legendre polynomial fit to the
+# whole input history u(τ), τ ≤ t. For row r and column c:
 #
 #             ⎧ √(2r+1)·√(2c+1)   if r > c
 #   A[r, c] = -⎨ r + 1             if r = c
@@ -14,14 +12,8 @@
 #
 #   B[r] = √(2r+1)
 #
-# A is lower triangular with diagonal -(r+1), so all its eigenvalues
-# are negative (the SSM is stable), and I - (Δ/2)·A is lower triangular
-# too, which discretizations.phyk relies on.
-#
-# Exports
-#   hippo_legs_A(n)   ℝ[n, n]
-#   hippo_legs_B(n)   ℝ[n, 1]
-# ============================================================
+# A is lower triangular with diagonal -(r+1), so the SSM is stable and
+# discretizations.phyk can use forward substitution.
 
 def legs_entry(row: ℝ, col: ℝ): ℝ:
     if row > col:

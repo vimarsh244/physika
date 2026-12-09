@@ -1,24 +1,17 @@
 # ============================================================
-# s4_mnist.phyk: sequential MNIST with the Physika S4 model
+# S4 on sequential MNIST
 # ============================================================
+# Each 28×28 image is read one pixel at a time, row by row, as a
+# sequence of length 784, and the model predicts the digit. Pixels
+# that are neighbours vertically are 28 steps apart, so the model
+# needs a long memory.
 #
-# Each 28×28 image is read pixel by pixel, row by row, as a sequence
-# u ∈ ℝ^784 and classified into one of 10 digits from that sequence.
-# Pixels that are neighbours vertically are 28 steps apart, so the model
-# needs long-range memory, which the HiPPO-initialised SSMs provide.
-#
-# Model (s4.phyk): Dense(1 → h), n_layers S4 blocks, mean over time,
-# Dense(h → 10); cross-entropy and Adam (adam.phyk).
-#
-# runtime.py supplies only the data (`mnist`) and the plots
-# (`plot_training`, `plot_digits`).
-#
-# Size: h = 64 channels, n = 64 states, 4 layers (≈ 55k parameters),
-# batch 16, which fits a 6 GB laptop GPU.
-# ============================================================
+# Model (s4.phyk): h = 64 channels, n = 64 states, 4 blocks, about 55k
+# parameters, batch 16, which fits a 6 GB laptop GPU. runtime.py
+# supplies only the data (mnist) and the plots.
 
-# Physika resolves imports one level deep, so every function the model
-# calls is imported here, not just the ones used below.
+# imports are not followed into other modules, so the helpers that
+# these functions use are imported here as well
 from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, count_correct
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A

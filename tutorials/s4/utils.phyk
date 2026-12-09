@@ -1,29 +1,13 @@
 # ============================================================
-# utils.phyk: array helpers shared by the S4 modules
+# Array helpers for the S4 modules
 # ============================================================
-#
-# Physika's `concat` joins along the first axis, `ᵀ` transposes a named
-# 2-D array and `reshape(x, m)` flattens to 1-D. Element-wise operators
-# and batched `@` broadcast only over axes of size 1 that are written
-# out (ℝ[h, n, n] - ℝ[1, n, n] works, ℝ[h, n, n] - ℝ[n, n] does not);
-# `[x]` adds such a leading axis. The rest is built here from those,
-# slices, for-expressions and matrix products:
-#
-#   ones_mat(r, c)        ℝ[r, c] of ones
-#   eye(n)                identity ℝ[n, n]
-#   tr(M)                 Mᵀ for any 2-D expression
-#   concat_cols(P, Q)     [P | Q], joined along the second axis
-#   tile_rows(M, k)       M stacked k times along the first axis
-#   tile_cols(M, k)       [M | M | … | M], k copies
-#   bcast_col(v, c)       v ∈ ℝ[r, 1] copied into c columns
-#   bcast_row(v, r)       v ∈ ℝ[1, c] copied into r rows
-#   row_sums(M)           Σ over columns, ℝ[r, 1]
-#   col_sums(M)           Σ over rows, ℝ[1, c]
-#   split_rows(M, k)      ℝ[k·r, c] → ℝ[k, r, c]  (k consecutive blocks)
-#   split_cols(M, k)      ℝ[r, k·c] → ℝ[k, r, c]
-#   merge_rows(M3)        ℝ[k, r, c] → ℝ[k·r, c]  (inverse of split_rows)
-#   count_correct(z, y)   rows of z whose largest entry is where y is 1
-# ============================================================
+# concat joins along the first axis, ᵀ transposes a named 2-D array and
+# reshape(x, m) flattens to 1-D. Element-wise operators and @ broadcast
+# only over size-1 axes written out in the type (ℝ[h, n, n] - ℝ[1, n, n]
+# works, ℝ[h, n, n] - ℝ[n, n] does not), and [x] adds such a leading
+# axis. The helpers below build the rest from these: identity, tiling,
+# row and column sums, splitting and merging blocks, and counting
+# correct predictions.
 
 def ones_mat(r: ℕ, c: ℕ): ℝ[r, c]:
     O: ℝ[r, c] = zeros(r, c)

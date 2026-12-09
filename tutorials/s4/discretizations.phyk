@@ -1,40 +1,27 @@
 # ============================================================
-# discretizations.phyk: continuous SSM → discrete SSM
+# S4: discretizing the SSM
 # ============================================================
+# To run the continuous SSM x'(t) = A x(t) + B u(t) on samples
+# u_0, u_1, … taken with step size Δ, it is turned into the recurrence
+# x_k = Ā x_{k-1} + B̄ u_k. Like the S4 paper (Section 2.3) we use the
+# bilinear method:
 #
-# The continuous model x'(t) = A x(t) + B u(t) becomes, for a step
-# size Δ > 0, the recurrence
+#   Res = (I - Δ/2·A)⁻¹,   Ā = Res (I + Δ/2·A) = 2·Res - I,   B̄ = Res Δ B
 #
-#   x_k = Ā x_{k-1} + B̄ u_k,   k = 0, 1, …
+# Each channel has its own Δ and B, so Ā ∈ ℝ[h, n, n] and
+# B̄ ∈ ℝ[h, n, 1]. Δ is stored as 1×1 blocks, Δ ∈ ℝ[h, 1, 1], so that
+# B * Δ scales each channel's B.
 #
-# Each of the h channels of an S4 layer has its own Δ and B; A is
-# shared:
-#
-#   A ∈ ℝ[n, n]                       state matrix (HiPPO-LegS)
-#   B ∈ ℝ[h, n, 1], Δ ∈ ℝ[h, 1, 1]    per channel (Δ as 1×1 blocks, so
-#                                     B * Δ scales each channel's B)
-#   Ā ∈ ℝ[h, n, n], B̄ ∈ ℝ[h, n, 1]
-#
-# Bilinear (Tustin) rule, as in S4: with Res = (I - Δ/2·A)⁻¹,
-#
-#   Ā = Res (I + Δ/2·A) = 2·Res - I,   B̄ = Res Δ B.
-#
-# Res is found by forward substitution, which needs A lower triangular
-# (true for HiPPO-LegS). All channels are solved at once: the unknowns
-# are X ∈ ℝ[n, h·n] with X[r, ch·n + j] = Res_ch[r, j], and row r is
+# The HiPPO matrix A is lower triangular, so Res comes from forward
+# substitution, for all channels at once. The unknowns are
+# X ∈ ℝ[n, h·n] with X[r, ch·n + j] = Res_ch[r, j], and row r is
 #
 #   X[r] = ( I[r] + d ⊙ Σ_{j<r} A[r, j] X[j] ) / (1 - d ⊙ A[r, r]),
 #
-# where d ∈ ℝ[1, h·n] holds Δ_ch/2 in every column of channel ch.
+# where d holds Δ_ch/2 in every column of channel ch.
 #
-# Forward Euler, for comparison: Ā = I + Δ·A, B̄ = Δ·B.
-#
-# Exports
-#   bilinear_resolvent(A, Δ)    Res ∈ ℝ[h, n, n]
-#   bilinear_A(Res)             Ā
-#   bilinear_B(Res, B, Δ)       B̄
-#   euler_A(A, Δ), euler_B(B, Δ)
-# ============================================================
+# The forward Euler rule, Ā = I + Δ·A and B̄ = Δ·B, is included for
+# comparison.
 
 from utils import eye, tile_cols, split_cols
 

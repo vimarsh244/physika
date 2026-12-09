@@ -1,39 +1,28 @@
 # ============================================================
-# fft.phyk: fast Fourier transform in real arithmetic
+# FFT in real arithmetic
 # ============================================================
+# conv.phyk convolves with the FFT. A complex array z is stored as a
+# real array with a leading axis of size 2: z[0] = Re z, z[1] = Im z.
 #
-# A complex array z is stored as a real array with a leading axis of
-# size 2: z[0] = Re z, z[1] = Im z.
+# The transform runs down the columns of x ∈ ℝ[p, s], s signals of p
+# samples each, p a power of 2:
 #
-# The transform runs down the columns of x ∈ ℝ[p, s]: s signals of p
-# samples each, p a power of 2. For signal σ and frequency q ∈ {0…p-1}
-#
-#   X[q, σ] = Σ_{t=0}^{p-1} x[t, σ] · ω^{q·t},   ω = exp(sign · 2πi / p)
+#   X[q, σ] = Σ_t x[t, σ] · ω^{q·t},   ω = exp(sign · 2πi / p)
 #
 # with sign = -1 for the forward transform and +1 for the inverse
 # (which also divides by p).
 #
-# Algorithm: radix-2 Cooley–Tukey, one stage per factor of 2. If E and
-# O are the length-m/2 transforms of the even and odd samples, the
-# length-m transform is (butterfly, for q < m/2)
+# We use the radix-2 Cooley–Tukey algorithm. If E and O are the
+# length-m/2 transforms of the even and odd samples, then for q < m/2
 #
 #   X_q = E_q + ω_m^q O_q,    X_{q+m/2} = E_q - ω_m^q O_q.
 #
-# Every stage does all of its butterflies at once on a matrix
-# X ∈ ℝ[m, (p/m)·s]: column c·s + σ holds the length-m transform of
-# samples c, c + p/m, c + 2p/m, … of signal σ. The left half of the
-# columns are the E's and the right half the matching O's, so a stage
-# is X ← [E + ω·O ; E - ω·O] (rows double, columns halve). It starts
-# from x flattened into one row (m = 1, a sample is its own transform)
-# and ends at m = p. `q` carries the row indices 0…m-1 for the twiddle
-# factors ω_m^q = exp(sign · iπq / (m/2)).
-#
-# Exports
-#   fft_cols(z, sign)   complex z ∈ ℝ[2, p, s] → ℝ[2, p, s], no 1/p factor
-#   rfft_cols(x)        forward transform of real columns x ∈ ℝ[p, s]
-#   irfft_cols(X)       inverse transform (real part, with the 1/p factor)
-#   next_pow2(n)        smallest power of 2 ≥ n
-# ============================================================
+# Each stage does all its butterflies at once on one matrix: column
+# c·s + σ holds the transform of samples c, c + p/m, c + 2p/m, … of
+# signal σ, the left half of the columns are the E's and the right
+# half the O's, and a stage is X ← [E + ω·O ; E - ω·O]. It starts from
+# x flattened into one row (a single sample is its own transform) and
+# stops when m = p. q holds the row indices 0…m-1 for ω_m^q.
 
 def fft_cols(z: ℝ[2, p, s], sign: ℝ): ℝ[2, p, s]:
     π: ℝ = 3.141592653589793

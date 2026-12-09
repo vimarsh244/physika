@@ -1,39 +1,24 @@
 # ============================================================
-# ssm.phyk: the SSM layer (Annotated S4 "SSMLayer"), real-valued
+# S4: the SSM layer
 # ============================================================
-#
-# One layer runs h independent single-input single-output SSMs, one per
-# channel ch ∈ {0…h-1} of the input sequence:
+# One layer runs h independent SSMs, one per channel ch of the input
+# (S4 paper, Section 2.1):
 #
 #   x'(t) = A x(t) + B_ch u_ch(t),   y_ch(t) = C_ch x(t) + D_ch u_ch(t)
 #
-#   A ∈ ℝ[n, n]       HiPPO-LegS (hippo.phyk), shared and kept fixed
-#   B ∈ ℝ[h, n, 1]    learned
-#   C ∈ ℝ[h, 1, n]    learned
-#   D ∈ ℝ[1, h]       learned skip weight
-#   log_Δ ∈ ℝ[h, 1, 1]  learned log step size, Δ = exp(log_Δ) > 0
-#                     (1×1 blocks, see discretizations.phyk)
+# with B ∈ ℝ[h, n, 1], C ∈ ℝ[h, 1, n], D ∈ ℝ[1, h] and the step size
+# Δ = exp(log_Δ), log_Δ ∈ ℝ[h, 1, 1], all learned. A is the HiPPO
+# matrix (hippo.phyk), shared by the channels and kept fixed: it goes
+# through detach(·), so it stays lower triangular as discretizations.phyk
+# needs.
 #
-# Forward pass (convolution view, used for training):
-#   Ā, B̄ = bilinear discretization        (discretizations.phyk)
-#   K[l] = C Ā^l B̄,  l ∈ {0…L-1}           (conv.phyk)
-#   y = K * u + D ⊙ u                              (conv.phyk, fft.phyk)
-# The recurrent view (recurrence.phyk) computes the same y step by step.
-#
-# A is passed through detach(·) so it stays the HiPPO matrix: gradients
-# reach B, C, D and log_Δ only, and A stays lower triangular as the
-# bilinear solver requires.
-#
-# Layout: u, y ∈ ℝ[L, s], s = b·h, column bi·h + ch = batch bi, channel ch.
-#
-# Exports
-#   SSMLayer(A, B, C, D, log_Δ)          the same as a class, plus .recurrent(u, L, h, n, b)
-#   ssm_layer_init(n, h, Δ_min, Δ_max)   HiPPO A, B and C ~ Normal(0, 1/n),
-#                                        D = 1, log_Δ ~ Uniform(log Δ_min, log Δ_max)
-# ============================================================
+# λ runs the layer as a convolution (apply in layers.phyk), recurrent
+# runs it step by step (recurrence.phyk). ssm_layer_init draws
+# B, C ~ Normal(0, 1/n) and log_Δ ~ Uniform(log Δ_min, log Δ_max), and
+# sets D = 1.
 
-# Physika resolves imports one level deep, so the helpers that the
-# imported functions call are imported here too.
+# imports are not followed into other modules, so the helpers that
+# these functions use are imported here as well
 from utils import eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums
 from fft import rfft_cols, irfft_cols, next_pow2
 from hippo import hippo_legs_A

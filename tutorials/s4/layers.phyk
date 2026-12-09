@@ -1,12 +1,16 @@
 # ============================================================
-# layers.phyk: Dense, LayerNorm and one-hot labels
+# S4: layers
 # ============================================================
+# Dense, LayerNorm and one-hot labels for the classifier in s4.phyk,
+# and the forward pass of an SSM layer,
 #
-# Exports
-#   dense(x, W, b)          y = x W + b for each row x
-#   layer_norm(x, w, b)     each row normalised, then w ⊙ x̂ + b
-#   one_hot(labels, c)      class indices → one-hot rows ∈ ℝ[·, c]
-# ============================================================
+#   y = K * u + D ⊙ u,
+#
+# with K the kernel of the discretized SSM (discretizations.phyk,
+# conv.phyk) and D a learned skip weight per channel.
+#
+# Shapes: u, y ∈ ℝ[L, s], s = b·h, column bi·h + ch is batch element bi
+# of channel ch.
 
 from utils import eye, tile_rows, tile_cols, split_cols, bcast_row, bcast_col, row_sums
 from fft import rfft_cols, irfft_cols, next_pow2
