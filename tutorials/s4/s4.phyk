@@ -29,9 +29,10 @@
 #   The SSM wants time down the rows: U ∈ ℝ[L, b·h] with column bi·h + ch
 #     (batch_to_time / time_to_batch convert).
 #   Block k's weights are slice k of arrays with a leading layer axis:
-#     γ, β, D, b_mix ∈ ℝ[n_layers, 1, h], B ∈ ℝ[n_layers, h, n, 1],
+#     γ, β, D, b_mix ∈ ℝ[n_layers, h], B ∈ ℝ[n_layers, h, n, 1],
 #     C ∈ ℝ[n_layers, h, 1, n], log_Δ ∈ ℝ[n_layers, h, 1, 1],
-#     W ∈ ℝ[n_layers, h, h]. A ∈ ℝ[n, n] is shared.
+#     W ∈ ℝ[n_layers, h, h]. A ∈ ℝ[n, n] is shared. A block takes γ, β,
+#     D and b_mix as 1×h rows, so the call writes [γ[k]] for γ[k] ∈ ℝ[h].
 #
 # Exports
 #   S4Classifier, s4_classifier_init(h, n, n_layers, c)
@@ -108,7 +109,7 @@ def argmax_rows(z: ℝ[b, c]): ℝ[b]:
 #                       of epoch e and H[e, r] the test accuracy after it
 #   accuracy(X, Y, batch)   fraction of rows classified correctly
 #   predict(X, batch)       predicted class of every row of X
-class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, 1, h], β: ℝ[l, 1, h], A: ℝ[n, n], B: ℝ[l, h, n, 1], C: ℝ[l, h, 1, n], D: ℝ[l, 1, h], log_Δ: ℝ[l, h, 1, 1], W: ℝ[l, h, h], b_mix: ℝ[l, 1, h], W_dec: ℝ[h, c], b_dec: ℝ[1, c], n_layers: ℕ):
+class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, h], β: ℝ[l, h], A: ℝ[n, n], B: ℝ[l, h, n, 1], C: ℝ[l, h, 1, n], D: ℝ[l, h], log_Δ: ℝ[l, h, 1, 1], W: ℝ[l, h, h], b_mix: ℝ[l, h], W_dec: ℝ[h, c], b_dec: ℝ[1, c], n_layers: ℕ):
     m: list
     v: list
     t: ℝ
@@ -120,7 +121,7 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, 1, h], β: ℝ
         X: ℝ[q, h] = dense(u_rowᵀ, this.W_enc, this.b_enc)
         A_fixed: ℝ[n, n] = detach(this.A)
         for k: ℕ(this.n_layers):
-            X = s4_block(X, n_b, this.γ[k], this.β[k], A_fixed, this.B[k], this.C[k], this.D[k], this.log_Δ[k], this.W[k], this.b_mix[k])
+            X = s4_block(X, n_b, [this.γ[k]], [this.β[k]], A_fixed, this.B[k], this.C[k], [this.D[k]], this.log_Δ[k], this.W[k], [this.b_mix[k]])
         X_mean: ℝ[b, 1, h] = for bi: ℕ(n_b) → col_sums(X[bi * n_L:(bi + 1) * n_L]) / n_L
         return dense(merge_rows(X_mean), this.W_dec, this.b_dec)
     def loss(u: ℝ[b, L], y: ℝ[b, c]) → ℝ:
@@ -189,8 +190,8 @@ def s4_classifier_init(h: ℕ, n: ℕ, n_layers: ℕ, n_c: ℕ): S4Classifier:
     log_Δ: ℝ[l, h, 1, 1] ~ Uniform(z_Δ + log(0.001), z_Δ + log(0.1))
     W: ℝ[l, h, h] ~ Normal(μ_W, σ_h)
     W_dec: ℝ[h, c] ~ Normal(μ_dec, σ_h)
-    zero_lh: ℝ[l, 1, h] = zeros(n_layers, 1, h)
-    one_lh: ℝ[l, 1, h] = zero_lh + 1.0
+    zero_lh: ℝ[l, h] = zeros(n_layers, h)
+    one_lh: ℝ[l, h] = zero_lh + 1.0
     return S4Classifier(W_enc, zeros(1, h), one_lh, zero_lh, hippo_legs_A(n), B, C, one_lh, log_Δ, W, zero_lh, W_dec, zeros(1, n_c), n_layers)
 
 
