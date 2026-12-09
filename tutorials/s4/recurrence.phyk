@@ -30,14 +30,17 @@ def c2r(y3: ℝ[h, 1, b], h: ℕ, b: ℕ): ℝ[1, s]:
     y_flat: ℝ[s] = reshape(y_bh, b * h)
     return [y_flat]
 
-def step(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], x: ℝ[h, n, b], u_k: ℝ[1, s], h: ℕ, b: ℕ): ℝ[h, n, b]:
-    return Ā @ x + B̄ @ r2c(u_k, h, b)
+def step(Ā: ℂ[h, n, n], B̄: ℂ[h, n, 1], x: ℂ[h, n, b], u_k: ℝ[1, s], h: ℕ, b: ℕ): ℂ[h, n, b]:
+    u3: ℝ[h, 1, b] = r2c(u_k, h, b)
+    return Ā @ x + B̄ @ (u3 + 1j * (0.0 * u3))
 
-def readout(C: ℝ[h, 1, n], x: ℝ[h, n, b], h: ℕ, b: ℕ): ℝ[1, s]:
-    return c2r(C @ x, h, b)
+def readout(C: ℂ[h, 1, n], x: ℂ[h, n, b], h: ℕ, b: ℕ): ℝ[1, s]:
+    y3: ℂ[h, 1, b] = C @ x
+    return c2r(real(y3), h, b)
 
-def scan(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ): ℝ[L, s]:
-    x: ℝ[h, n, b] = zeros(h, n, b)
+def scan(Ā: ℂ[h, n, n], B̄: ℂ[h, n, 1], C: ℂ[h, 1, n], u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ): ℝ[L, s]:
+    x_0: ℝ[h, n, b] = zeros(h, n, b)
+    x: ℂ[h, n, b] = x_0 + 1j * x_0
     y: ℝ[m, s] = zeros(1, b * h)
     for k: ℕ(L):
         x = step(Ā, B̄, x, u[k:k + 1], h, b)
@@ -46,16 +49,21 @@ def scan(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], u: ℝ[L, s], L:
 
 
 # ------------------------------------------------------------
-# Self-test: the impulse response of a 2-state SSM equals its kernel
-# (conv.phyk prints the same 0.5, 0.4, 0.32, 0.256, 0.2048).
+# Self-test: the impulse response of a 2-state SSM with a complex
+# conjugate pair of eigenvalues 0.9 ± 0.2i. Re(C Ā^l B̄) for
+# C = [1, 0], B̄ = [1, 1]: 1, 0.9, 0.77, 0.621, 0.4633.
 # ------------------------------------------------------------
 L: ℕ = 5
 h: ℕ = 1
 n: ℕ = 2
 b: ℕ = 1
-Ā_t: ℝ[h, n, n] = [[[0.9, 0.0], [0.1, 0.8]]]
-B̄_t: ℝ[h, n, 1] = [[[1.0], [0.5]]]
-C_t: ℝ[h, 1, n] = [[[1.0, -1.0]]]
+A_re: ℝ[h, n, n] = [[[0.9, 0.0], [0.0, 0.9]]]
+A_im: ℝ[h, n, n] = [[[0.2, 0.0], [0.0, -0.2]]]
+Ā_t: ℂ[h, n, n] = A_re + 1j * A_im
+B_re: ℝ[h, n, 1] = [[[1.0], [1.0]]]
+B̄_t: ℂ[h, n, 1] = B_re + 1j * (0.0 * B_re)
+C_re: ℝ[h, 1, n] = [[[1.0, 0.0]]]
+C_t: ℂ[h, 1, n] = C_re + 1j * (0.0 * C_re)
 impulse: ℝ[L, 1] = [[1.0], [0.0], [0.0], [0.0], [0.0]]
 scan(Ā_t, B̄_t, C_t, impulse, L, h, n, b)
 

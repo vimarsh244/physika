@@ -11,42 +11,61 @@
 # Section 2.4). Training uses this view: the whole output comes from
 # one convolution instead of L steps.
 #
-# The paper computes K quickly using the structure of A (Section 3).
-# Here we use plain matrix products, grouped so that only about 3√L
-# of them are needed: with M = ⌈√L⌉ and l = a·M + r,
+# S4 never forms Ā^l (Section 3.3, Algorithm 1). It evaluates the
+# generating function Σ_l K_l ω^l at the M-th roots of unity ω_j,
+# where it becomes a sum of Cauchy terms in the eigenvalues Λ:
 #
-#   K[a·M + r] = (C Ā^{aM}) (Ā^r B̄).
+#   K̂(ω) = c(ω) [ k₀₀ - k₀₁ (1 + k₁₁)⁻¹ k₁₀ ],
+#   k_ab(ω) = Σ_n a*_n b_n / (g(ω) - Λ_n),   a ∈ {C̃, P}, b ∈ {B, P}
+#   g(ω) = (2/Δ)(1 - ω)/(1 + ω),   c(ω) = 2/(1 + ω)
 #
-# The convolution uses the FFT (fft.phyk). u and K are zero-padded to
-# at least 2L samples so the FFT's circular convolution equals the
-# causal one on the first L samples.
+# and one inverse FFT gives K back. C̃ = (I - Ā^M)* C is learned
+# directly, so (I - Ā^M) is never needed in training. M is the next
+# power of 2 ≥ L; we keep the first L values of K.
 #
-# Shapes: K ∈ ℝ[L, h], one kernel per channel. u ∈ ℝ[L, s], s = b·h:
-# column bi·h + ch is batch element bi of channel ch.
+# Multiplying through by 1 + ω keeps the terms finite at ω = -1:
+# with z = 1 + ω and w = (2/Δ)(1 - ω),
+#
+#   K̂ = k̂₀₀ - k̂₀₁ k̂₁₀ z / (2 + z k̂₁₁),   k̂_ab = Σ_n 2 a*_n b_n / (w - z Λ_n)
+#
+# The convolution with u is done with the FFT (fft.phyk), with u and K
+# zero-padded to at least 2L samples so the FFT's circular convolution
+# equals the causal one on the first L samples.
+#
+# Shapes: Λ, P, B, C̃ are rows ℂ[h, 1, n] (one per channel), Δ ∈ ℝ[h, 1, 1].
+# K ∈ ℝ[L, h], one kernel per channel. u ∈ ℝ[L, s], s = b·h: column
+# bi·h + ch is batch element bi of channel ch.
 
-from fft import rfft_cols, irfft_cols, next_pow2
-from utils import tile_cols
+from fft import fft_core, fft_cols, ifft_cols, next_pow2
+from utils import eye, tile_cols
+from linalg import conj, as_col
 
-def kernel(Ā: ℝ[h, n, n], B̄: ℝ[h, n, 1], C: ℝ[h, 1, n], L: ℕ): ℝ[L, h]:
-    M: ℕ = 1
-    for e: ℕ(L):
-        if M * M < L:
-            M = M + 1
-    x: ℝ[h, n, 1] = B̄
-    V: ℝ[m, h, n, 1] = [B̄]
-    A_M: ℝ[h, n, n] = Ā
-    for r: ℕ(1, M):
-        x = Ā @ x
-        V = concat(V, [x])
-        A_M = A_M @ Ā
-    g: ℝ[h, 1, n] = C
-    K: ℝ[q, h] = zeros(0, len(C))
-    for a: ℕ(M):
-        g_1: ℝ[1, h, 1, n] = [g]
-        K_a: ℝ[m, h, 1, 1] = g_1 @ V
-        K = concat(K, K_a[:, :, 0, 0])
-        g = g @ A_M
-    return K[0:L]
+# 0, 1, …, M-1 as a column, for M a power of 2
+def arange_col(M: ℕ): ℝ[M, 1]:
+    q: ℝ[m, 1] = zeros(1, 1)
+    m: ℕ = 1
+    for e: ℕ(40):
+        if m < M:
+            q = concat(q, q + m)
+            m = 2 * m
+    return q
+
+def kernel(Λ: ℂ[h, 1, n], P: ℂ[h, 1, n], B: ℂ[h, 1, n], C: ℂ[h, 1, n], Δ: ℝ[h, 1, 1], L: ℕ): ℝ[L, h]:
+    π: ℝ = 3.141592653589793
+    M: ℕ = next_pow2(L)
+    ω: ℂ[M, 1] = exp(-2.0 * π * 1j * arange_col(M) / M)
+    z: ℂ[1, M, 1] = [1.0 + ω]
+    w: ℂ[h, M, 1] = 2.0 / Δ * [1.0 - ω]
+    G: ℂ[h, M, n] = 2.0 / (w - z * Λ)
+    k00: ℂ[h, M, 1] = G @ as_col(conj(C) * B)
+    k01: ℂ[h, M, 1] = G @ as_col(conj(C) * P)
+    k10: ℂ[h, M, 1] = G @ as_col(conj(P) * B)
+    k11: ℂ[h, M, 1] = G @ as_col(conj(P) * P)
+    K3: ℂ[h, M, 1] = k00 - k01 * k10 * z / (2.0 + z * k11)
+    K_hM: ℂ[h, M] = K3[:, :, 0]
+    K_c: ℂ[M, h] = ifft_cols(K_hMᵀ)
+    K_r: ℝ[M, h] = real(K_c)
+    return K_r[0:L]
 
 def conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     n_L: ℕ = len(u)
@@ -55,12 +74,16 @@ def conv(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     p: ℕ = next_pow2(2.0 * n_L)
     u_pad: ℝ[p, s] = zeros(p, n_s)
     K_pad: ℝ[p, h] = zeros(p, n_h)
-    U: ℝ[2, p, s] = rfft_cols(concat(u, u_pad[n_L:p]))
-    Kf: ℝ[2, p, h] = rfft_cols(concat(K, K_pad[n_L:p]))
-    Kr: ℝ[p, s] = tile_cols(Kf[0], n_s / n_h)
-    Ki: ℝ[p, s] = tile_cols(Kf[1], n_s / n_h)
-    y: ℝ[p, s] = irfft_cols([U[0] * Kr - U[1] * Ki, U[0] * Ki + U[1] * Kr])
-    return y[0:n_L]
+    u_p: ℝ[p, s] = concat(u, u_pad[n_L:p])
+    K_p: ℝ[p, h] = concat(K, K_pad[n_L:p])
+    u_c: ℂ[p, s] = u_p + 1j * (0.0 * u_p)
+    K_c: ℂ[p, h] = K_p + 1j * (0.0 * K_p)
+    U: ℂ[p, s] = fft_cols(u_c)
+    K_f: ℂ[p, h] = fft_cols(K_c)
+    T: ℂ[h, s] = tile_cols(eye(n_h), n_s / n_h) + 0j
+    y: ℂ[p, s] = ifft_cols(U * (K_f @ T))
+    y_r: ℝ[p, s] = real(y)
+    return y_r[0:n_L]
 
 def conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
     Kt: ℝ[L, s] = tile_cols(K, len(u[0]) / len(K[0]))
@@ -70,9 +93,15 @@ def conv_direct(u: ℝ[L, s], K: ℝ[L, h]): ℝ[L, s]:
 # ------------------------------------------------------------
 # Self-test
 #   1. FFT convolution vs the direct sum (≈ 1e-5).
-#   2. kernel vs C Ā^l B̄ computed step by step:
-#      both print 0.5, 0.4, 0.32, 0.256, 0.2048.
+#   2. The kernel from the Cauchy sums vs Re(C Ā^l B̄) computed step by
+#      step, for the 8-state HiPPO matrix in DPLR form, 2 channels and
+#      L = 16. C̃ is made from C as C̃ = ((I - Ā^M)ᵀ C*)*, i.e.
+#      C̃* = C (I - Ā^M). The printed relative error should be ~1e-5.
 # ------------------------------------------------------------
+from hippo import legs_entry, hippo_legs_A, hippo_legs_B, hippo_legs_P, dplr_hippo
+from linalg import eigh, sum_last
+from discretizations import dplr_A1, dplr_A_bar, dplr_B_bar
+
 physika.seed(0)
 L: ℕ = 12
 s: ℕ = 4
@@ -83,14 +112,35 @@ u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
 K_t: ℝ[L, h] ~ Normal(μ_K, 1.0)
 sum(abs(conv(u_t, K_t) - conv_direct(u_t, K_t)))
 
-Ā_t: ℝ[1, 2, 2] = [[[0.9, 0.0], [0.1, 0.8]]]
-B̄_t: ℝ[1, 2, 1] = [[[1.0], [0.5]]]
-C_t: ℝ[1, 1, 2] = [[[1.0, -1.0]]]
-kernel(Ā_t, B̄_t, C_t, 5)
-A0: ℝ[2, 2] = Ā_t[0]
-x_t: ℝ[2, 1] = B̄_t[0]
-K_ref: ℝ[5] = zeros(5)
-for l: ℕ(5):
-    K_ref[l] = sum(C_t[0] @ x_t)
-    x_t = A0 @ x_t
-K_ref
+def kernel_error(n: ℕ, h: ℕ, L: ℕ): ℝ:
+    ΛPB: ℂ[3, n] = dplr_hippo(n, 10)
+    z_row: ℝ[h, 1, n] = zeros(h, 1, n)
+    ΛPB_3: ℂ[1, 3, n] = [ΛPB]
+    Λ: ℂ[h, 1, n] = z_row + ΛPB_3[:, 0:1, :]
+    P: ℂ[h, 1, n] = z_row + ΛPB_3[:, 1:2, :]
+    B: ℂ[h, 1, n] = z_row + ΛPB_3[:, 2:3, :]
+    Δ: ℝ[h, 1, 1] = zeros(h, 1, 1)
+    Δ[0] = Δ[0] + 0.05
+    Δ[1] = Δ[1] + 0.2
+    μ: ℝ[h, n] = zeros(h, n)
+    C_re: ℝ[h, n] ~ Normal(μ, 0.7)
+    C_im: ℝ[h, n] ~ Normal(μ, 0.7)
+    C_2: ℂ[h, n] = C_re + 1j * C_im
+    C: ℂ[h, 1, n] = for k: ℕ(h) → [C_2[k]]
+    Ā: ℂ[h, n, n] = dplr_A_bar(Λ, P, Δ)
+    B̄: ℂ[h, n, 1] = dplr_B_bar(Λ, P, B, Δ)
+    I_n: ℝ[1, n, n] = [eye(n)]
+    A_M: ℂ[h, n, n] = Ā
+    for e: ℕ(4):
+        A_M = A_M @ A_M
+    C_t: ℂ[h, 1, n] = conj(C @ (I_n - A_M))
+    K: ℝ[L, h] = kernel(Λ, P, B, C_t, Δ, L)
+    K_ref: ℝ[L, h] = zeros(L, h)
+    x: ℂ[h, n, 1] = B̄
+    for l: ℕ(L):
+        y: ℂ[h, 1, 1] = C @ x
+        K_ref[l] = real(y[:, 0, 0])
+        x = Ā @ x
+    return sum(abs(K - K_ref)) / sum(abs(K_ref))
+
+kernel_error(8, 2, 16)

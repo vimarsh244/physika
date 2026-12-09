@@ -14,12 +14,13 @@
 # imports are not followed into other modules, so the helpers that
 # these functions use are imported here as well
 from utils import tr, eye, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums, count_correct
-from fft import rfft_cols, irfft_cols, next_pow2
-from hippo import hippo_legs_A
-from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
-from conv import kernel, conv
+from fft import fft_core, fft_cols, ifft_cols, next_pow2
+from linalg import conj, as_col, sum_last, eigh
+from hippo import legs_entry, hippo_legs_A, hippo_legs_B, hippo_legs_P, dplr_hippo
+from conv import arange_col, kernel, conv
 from adam import adam_m, adam_v, adam_step
-from layers import dense, layer_norm, one_hot, skip, apply
+from layers import dense, layer_norm, one_hot, skip, cplx, eigs, apply
+from ssm import randn_c, hippo_params
 from s4 import batch_to_time, time_to_batch, s4_block, cross_entropy, argmax_rows, s4_classifier_init, S4Classifier
 
 physika.seed(0)

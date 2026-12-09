@@ -12,8 +12,21 @@
 #
 #   B[r] = √(2r+1)
 #
-# A is lower triangular with diagonal -(r+1), so the SSM is stable and
-# discretizations.phyk can use forward substitution.
+# S4 does not use A in this form (S4 paper, Section 3). With
+# P[r] = √(r + 1/2), the matrix S = A + P Pᵀ is normal: its diagonal is
+# -1/2 and the rest is skew-symmetric. So S = V Λ V* with V unitary and
+# Λ = -1/2 + iω, and in the basis V
+#
+#   A = V (Λ - P̃ P̃*) V*,   P̃ = V* P,   B̃ = V* B,
+#
+# diagonal plus low rank (DPLR). S4 learns Λ, P̃, B̃ in this basis. The
+# eigenvalues iω of the skew-symmetric part come from eigh (linalg.phyk)
+# applied to the Hermitian matrix -i (S + I/2).
+#
+# dplr_hippo(n, sweeps) returns [Λ, P̃, B̃] ∈ ℂ[3, n].
+
+from utils import eye
+from linalg import conj, eigh
 
 def legs_entry(row: ℝ, col: ℝ): ℝ:
     if row > col:
@@ -28,13 +41,51 @@ def hippo_legs_A(n: ℕ): ℝ[n, n]:
 def hippo_legs_B(n: ℕ): ℝ[n, 1]:
     return for row: ℕ(n) → for one: ℕ(1) → sqrt(2.0 * row + 1.0) + 0.0 * one
 
+def hippo_legs_P(n: ℕ): ℝ[n, 1]:
+    return for row: ℕ(n) → for one: ℕ(1) → sqrt(row + 0.5) + 0.0 * one
+
+def dplr_hippo(n: ℕ, sweeps: ℕ): ℂ[3, n]:
+    P: ℝ[n, 1] = hippo_legs_P(n)
+    B: ℝ[n, 1] = hippo_legs_B(n)
+    I_n: ℝ[n, n] = eye(n)
+    S: ℝ[n, n] = hippo_legs_A(n) + P @ Pᵀ
+    DV: ℂ[2, n, n] = eigh(-1j * (S + 0.5 * I_n), sweeps)
+    V: ℂ[n, n] = DV[1]
+    ones_c: ℂ[n, 1] = I_n[:, 0:1] * 0.0 + 1.0 + 0j
+    ω: ℂ[n, 1] = (DV[0] * I_n) @ ones_c
+    Λ: ℂ[n, 1] = -0.5 + 1j * real(ω)
+    V_h: ℂ[n, n] = 2.0 * real(Vᵀ) - Vᵀ
+    P_t: ℂ[n, 1] = V_h @ (P + 0j)
+    B_t: ℂ[n, 1] = V_h @ (B + 0j)
+    return [Λ[:, 0], P_t[:, 0], B_t[:, 0]]
+
 
 # ------------------------------------------------------------
-# Self-test: the 4×4 LegS matrix
-#   [[-1,     0,     0,     0  ],
-#    [-1.73, -2,     0,     0  ],
-#    [-2.24, -3.87, -3,     0  ],
-#    [-2.65, -4.58, -5.92, -4  ]]
+# Self-test
+#   1. The 4×4 LegS matrix
+#        [[-1,     0,     0,     0  ],
+#         [-1.73, -2,     0,     0  ],
+#         [-2.24, -3.87, -3,     0  ],
+#         [-2.65, -4.58, -5.92, -4  ]]
+#   2. DPLR form for n = 8: Σ|V (Λ - P̃ P̃*) V* - A| / Σ|A| should be
+#      ~1e-6, and every Re Λ is -0.5.
 # ------------------------------------------------------------
 hippo_legs_A(4)
 hippo_legs_B(4)
+
+def dplr_error(n: ℕ, sweeps: ℕ): ℝ:
+    ΛPB: ℂ[3, n] = dplr_hippo(n, sweeps)
+    P_row: ℂ[1, n] = [ΛPB[1]]
+    P_col: ℂ[n, 1] = P_rowᵀ
+    I_n: ℝ[n, n] = eye(n)
+    A_d: ℂ[n, n] = [ΛPB[0]] * I_n - P_col @ (2.0 * real(P_row) - P_row)
+    P: ℝ[n, 1] = hippo_legs_P(n)
+    A: ℝ[n, n] = hippo_legs_A(n)
+    DV: ℂ[2, n, n] = eigh(-1j * (A + P @ Pᵀ + 0.5 * I_n), sweeps)
+    V: ℂ[n, n] = DV[1]
+    V_h: ℂ[n, n] = 2.0 * real(Vᵀ) - Vᵀ
+    return sum(abs(V @ A_d @ V_h - A)) / sum(abs(A))
+
+dplr_error(8, 8)
+ΛPB_t: ℂ[3, 8] = dplr_hippo(8, 8)
+real(ΛPB_t[0])

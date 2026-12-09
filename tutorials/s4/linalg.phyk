@@ -1,0 +1,111 @@
+# ============================================================
+# Complex linear algebra
+# ============================================================
+# conj, as_col and sum_last are small helpers for complex arrays.
+# Physika has no built-in eigensolver or complex inverse, so both are
+# written here: eigh for the S4 initialisation (hippo.phyk) and inv
+# for the recurrent view of the SSM (ssm.phyk).
+#
+# eigh finds the eigenvalues and eigenvectors of a Hermitian matrix H
+# by the cyclic Jacobi method. For each pair (p, q), a unitary rotation
+# U that acts only on rows and columns p and q zeroes H[p, q], and
+# H ← U* H U, V ← V U. A few passes over all pairs (sweeps) drive H to
+# a diagonal matrix of eigenvalues, with V holding the eigenvectors:
+# H₀ = V H V*.
+#
+# For a pair, write H[p, q] = |b| e^{iφ}. The phase e^{-iφ} on column q
+# makes the 2×2 block real, and a plane rotation by θ with
+# tan 2θ = 2|b| / (H[q, q] - H[p, p]) zeroes it. Together
+#
+#   U[p, p] = c,   U[p, q] = s,   U[q, p] = -s e^{-iφ},   U[q, q] = c e^{-iφ}
+#
+# with c = cos θ and s = sin θ.
+#
+# eigh(H, sweeps) returns [D, V] ∈ ℂ[2, n, n]: D is (nearly) diagonal
+# with the eigenvalues on its diagonal, and V the eigenvectors.
+
+from utils import eye
+
+def conj(z: ℂ[h, r, c]): ℂ[h, r, c]:
+    return 2.0 * real(z) - z
+
+# a row x ∈ ℂ[h, 1, n] as a column ℂ[h, n, 1], through diag(x) · 1
+def as_col(x: ℂ[h, 1, n]): ℂ[h, n, 1]:
+    I_n: ℝ[1, n, n] = [eye(len(x[0, 0]))]
+    ones_n: ℂ[1, n, 1] = I_n[:, :, 0:1] * 0.0 + 1.0 + 0j
+    return (x * I_n) @ ones_n
+
+# Σ over the last axis, ℂ[h, r, n] → ℂ[h, r, 1]
+def sum_last(x: ℂ[h, r, n]): ℂ[h, r, 1]:
+    I_n: ℝ[1, n, n] = [eye(len(x[0, 0]))]
+    ones_n: ℂ[1, n, 1] = I_n[:, :, 0:1] * 0.0 + 1.0 + 0j
+    return x @ ones_n
+
+def eigh(H: ℂ[n, n], sweeps: ℕ): ℂ[2, n, n]:
+    n_n: ℕ = len(H)
+    M: ℂ[n, n] = H + 0j
+    I_n: ℝ[n, n] = eye(n_n)
+    V: ℂ[n, n] = I_n + 0j
+    for sweep: ℕ(sweeps):
+        for p: ℕ(n_n):
+            for q: ℕ(p + 1, n_n):
+                b_abs: ℝ = abs(M[p, q])
+                if b_abs > 0.0000001:
+                    e: ℂ = M[p, q] / b_abs
+                    e_c: ℂ = 2.0 * real(e) - e
+                    θ: ℝ = 0.5 * atan2(2.0 * b_abs, real(M[q, q]) - real(M[p, p]))
+                    c: ℝ = cos(θ)
+                    s: ℝ = sin(θ)
+                    col_p: ℂ[n] = c * M[:, p] - s * e_c * M[:, q]
+                    col_q: ℂ[n] = s * M[:, p] + c * e_c * M[:, q]
+                    M[:, p] = col_p
+                    M[:, q] = col_q
+                    row_p: ℂ[n] = c * M[p] - s * e * M[q]
+                    row_q: ℂ[n] = s * M[p] + c * e * M[q]
+                    M[p] = row_p
+                    M[q] = row_q
+                    v_p: ℂ[n] = c * V[:, p] - s * e_c * V[:, q]
+                    v_q: ℂ[n] = s * V[:, p] + c * e_c * V[:, q]
+                    V[:, p] = v_p
+                    V[:, q] = v_q
+    return [M, V]
+
+
+# Batched inverse by Gauss–Jordan elimination, no pivoting: X[k] for
+# every k is reduced to I while the same row operations turn I into
+# X[k]⁻¹. Used on I - Ā^M, which is well conditioned for a stable SSM.
+def inv(X: ℂ[h, n, n]): ℂ[h, n, n]:
+    n_n: ℕ = len(X[0])
+    I_n: ℝ[1, n, n] = [eye(n_n)]
+    W: ℂ[h, n, n] = X + 0j
+    Y: ℂ[h, n, n] = 0.0 * X + I_n
+    for k: ℕ(n_n):
+        piv: ℂ[h, 1, 1] = W[:, k:k + 1, k:k + 1]
+        row_W: ℂ[h, 1, n] = W[:, k:k + 1, :] / piv
+        row_Y: ℂ[h, 1, n] = Y[:, k:k + 1, :] / piv
+        col: ℂ[h, n, 1] = W[:, :, k:k + 1]
+        W = W - col @ row_W
+        Y = Y - col @ row_Y
+        W[:, k:k + 1, :] = row_W
+        Y[:, k:k + 1, :] = row_Y
+    return Y
+
+
+# ------------------------------------------------------------
+# Self-test: a 4×4 Hermitian matrix. Both printed numbers should be
+# ~1e-5 or smaller: the off-diagonal part left in D, the error of
+# V D V* against H, and the error of X X⁻¹ against I for two matrices.
+# ------------------------------------------------------------
+H_re: ℝ[4, 4] = [[2.0, 1.0, 0.0, 0.5], [1.0, 3.0, 1.0, 0.0], [0.0, 1.0, 1.0, 2.0], [0.5, 0.0, 2.0, 0.0]]
+H_im: ℝ[4, 4] = [[0.0, 1.0, -0.5, 0.0], [-1.0, 0.0, 2.0, 1.0], [0.5, -2.0, 0.0, 0.5], [0.0, -1.0, -0.5, 0.0]]
+H_t: ℂ[4, 4] = H_re + 1j * H_im
+DV: ℂ[2, 4, 4] = eigh(H_t, 6)
+D_t: ℂ[4, 4] = DV[0]
+V_t: ℂ[4, 4] = DV[1]
+I_4: ℝ[4, 4] = eye(4)
+sum(abs(D_t - D_t * I_4))
+V_h: ℂ[4, 4] = 2.0 * real(V_tᵀ) - V_tᵀ
+sum(abs(V_t @ (D_t * I_4) @ V_h - H_t))
+X_t: ℂ[2, 4, 4] = [H_t + 4.0 * I_4, H_t - 6.0 * I_4]
+XX: ℂ[2, 4, 4] = X_t @ inv(X_t)
+sum(abs(XX[0] - I_4)) + sum(abs(XX[1] - I_4))
