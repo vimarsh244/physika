@@ -10,6 +10,7 @@
 #   recurrence.phyk       the same SSM run step by step
 #   ssm.phyk              one SSM layer, h channels
 #   adam.phyk             the Adam optimizer
+#   layers.phyk           Dense, LayerNorm, one-hot labels
 #   tensor_ops.phyk       array helpers
 #
 # This file stacks n_layers S4 blocks into a classifier, as the
@@ -34,8 +35,8 @@
 #
 # Exports
 #   S4Classifier, s4_classifier_init(h, n, n_layers, c)
-#   dense, layer_norm, s4_block, batch_to_time, time_to_batch
-#   one_hot, log_softmax, cross_entropy, argmax_rows, count_correct
+#   s4_block, batch_to_time, time_to_batch
+#   log_softmax, cross_entropy, argmax_rows, count_correct
 # ============================================================
 
 # Physika resolves imports one level deep, so everything the imported
@@ -47,24 +48,11 @@ from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
 from conv import ssm_kernel, causal_conv
 from ssm import ssm_kernel_of, ssm_skip, ssm_apply
 from adam import adam_m, adam_v, adam_step
+from layers import dense, layer_norm, one_hot
 
 # ------------------------------------------------------------
 # Building blocks
 # ------------------------------------------------------------
-
-# y = x W + b for each row x
-def dense(x: ℝ[r, a], W: ℝ[a, c], b: ℝ[1, c]): ℝ[r, c]:
-    return x @ W + bcast_row(b, len(x))
-
-# each row scaled to mean 0 and variance 1 (plus 10⁻⁵ in the root),
-# then y = γ ⊙ x̂ + β
-def layer_norm(x: ℝ[r, h], γ: ℝ[1, h], β: ℝ[1, h]): ℝ[r, h]:
-    n_h: ℕ = len(x[0])
-    μ: ℝ[r, 1] = row_sums(x) / n_h
-    xc: ℝ[r, h] = x - bcast_col(μ, n_h)
-    σ2: ℝ[r, 1] = row_sums(xc * xc) / n_h
-    x_hat: ℝ[r, h] = xc / bcast_col(sqrt(σ2 + 0.00001), n_h)
-    return x_hat * bcast_row(γ, len(x)) + bcast_row(β, len(x))
 
 # ℝ[b·L, h] (row bi·L + t) → ℝ[L, b·h] (column bi·h + ch)
 def batch_to_time(X: ℝ[m, h], n_b: ℕ): ℝ[L, s]:
@@ -81,13 +69,6 @@ def s4_block(X: ℝ[m, h], n_b: ℕ, γ: ℝ[1, h], β: ℝ[1, h], A: ℝ[n, n],
     U: ℝ[L, s] = batch_to_time(layer_norm(X, γ, β), n_b)
     Y: ℝ[L, s] = ssm_apply(U, A, B, C, D, log_Δ)
     return X + dense(time_to_batch(gelu(Y), n_b), W, b)
-
-# labels (class indices) → one-hot rows: entry (j, c) is
-# max(0, 1 - |label_j - c|), which is 1 when label_j = c and 0 otherwise
-def one_hot(labels: ℝ[q], n_c: ℕ): ℝ[q, c]:
-    match: ℝ[c, q] = for c: ℕ(n_c) → 1.0 - abs(labels - c)
-    hot: ℝ[c, q] = (match + abs(match)) / 2.0
-    return hotᵀ
 
 # log of softmax for each row; subtracting the row mean first changes
 # nothing mathematically and keeps exp(·) in range

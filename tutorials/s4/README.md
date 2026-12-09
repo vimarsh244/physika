@@ -17,7 +17,8 @@ adds only the MNIST loader (`mnist`, via torchvision) and two plots
 | `recurrence.phyk` | the same SSM run step by step | `scan_SSM` |
 | `ssm.phyk` | one SSM layer: h channels, learned B, C, D, Δ | `SSMLayer` |
 | `adam.phyk` | the Adam update | `optax.adam` |
-| `s4.phyk` | Dense, LayerNorm, S4 block, classifier, cross-entropy | `SequenceBlock`, `StackedModel` |
+| `layers.phyk` | Dense, LayerNorm, one-hot labels | `nn.Dense`, `nn.LayerNorm` |
+| `s4.phyk` | S4 block, classifier, cross-entropy | `SequenceBlock`, `StackedModel` |
 | `s4_mnist.phyk` | sequential MNIST training | MNIST classification |
 
 (Ā, B̄ are written `A_bar`, `B_bar` in the code: the lexer does not

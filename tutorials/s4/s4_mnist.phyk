@@ -26,7 +26,8 @@ from discretizations import bilinear_resolvent, bilinear_A, bilinear_B
 from conv import ssm_kernel, causal_conv
 from ssm import ssm_kernel_of, ssm_skip, ssm_apply
 from adam import adam_m, adam_v, adam_step
-from s4 import dense, layer_norm, batch_to_time, time_to_batch, s4_block, one_hot, cross_entropy, argmax_rows, count_correct, s4_classifier_init, S4Classifier
+from layers import dense, layer_norm, one_hot
+from s4 import batch_to_time, time_to_batch, s4_block, cross_entropy, argmax_rows, count_correct, s4_classifier_init, S4Classifier
 
 physika.seed(0)
 

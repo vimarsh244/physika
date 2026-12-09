@@ -1,0 +1,47 @@
+# ============================================================
+# layers.phyk: Dense, LayerNorm and one-hot labels
+# ============================================================
+#
+# Exports
+#   dense(x, W, b)          y = x W + b for each row x
+#   layer_norm(x, γ, β)     each row normalised, then γ ⊙ x̂ + β
+#   one_hot(labels, c)      class indices → one-hot rows ∈ ℝ[·, c]
+# ============================================================
+
+from tensor_ops import bcast_row, bcast_col, row_sums
+
+# y = x W + b for each row x
+def dense(x: ℝ[r, a], W: ℝ[a, c], b: ℝ[1, c]): ℝ[r, c]:
+    return x @ W + bcast_row(b, len(x))
+
+# each row scaled to mean 0 and variance 1 (plus 10⁻⁵ in the root),
+# then y = γ ⊙ x̂ + β
+def layer_norm(x: ℝ[r, h], γ: ℝ[1, h], β: ℝ[1, h]): ℝ[r, h]:
+    n_h: ℕ = len(x[0])
+    μ: ℝ[r, 1] = row_sums(x) / n_h
+    xc: ℝ[r, h] = x - bcast_col(μ, n_h)
+    σ2: ℝ[r, 1] = row_sums(xc * xc) / n_h
+    x_hat: ℝ[r, h] = xc / bcast_col(sqrt(σ2 + 0.00001), n_h)
+    return x_hat * bcast_row(γ, len(x)) + bcast_row(β, len(x))
+
+# labels (class indices) → one-hot rows: entry (j, c) is
+# max(0, 1 - |label_j - c|), which is 1 when label_j = c and 0 otherwise
+def one_hot(labels: ℝ[q], n_c: ℕ): ℝ[q, c]:
+    match: ℝ[c, q] = for c: ℕ(n_c) → 1.0 - abs(labels - c)
+    hot: ℝ[c, q] = (match + abs(match)) / 2.0
+    return hotᵀ
+
+
+# ------------------------------------------------------------
+# Self-test: dense gives [[4, 5]]; layer_norm gives rows ≈ (1, -1)
+# and (-1, 1); one_hot gives the identity rows 0, 2, 1.
+# ------------------------------------------------------------
+x_t: ℝ[1, 2] = [[1.0, 2.0]]
+W_t: ℝ[2, 2] = [[1.0, 0.0], [1.0, 2.0]]
+b_t: ℝ[1, 2] = [[1.0, 1.0]]
+dense(x_t, W_t, b_t)
+γ_t: ℝ[1, 2] = [[1.0, 1.0]]
+β_t: ℝ[1, 2] = [[0.0, 0.0]]
+layer_norm(W_t, γ_t, β_t)
+labels_t: ℝ[3] = [0.0, 2.0, 1.0]
+one_hot(labels_t, 3)
