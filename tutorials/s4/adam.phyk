@@ -13,8 +13,9 @@
 #
 # Every operation is element-wise. A model calls these from its
 # update_params method once per entry of this.learnable_params (see
-# S4Classifier in s4.phyk), where θ, g, m and v are arrays: entries of
-# a `list` are not shape-checked, so they pass the ℝ annotations.
+# S4Classifier in s4.phyk). There θ, g, m and v are whole parameter
+# arrays of different shapes; the ℝ annotations here are not checked
+# against them, and every operation works element-wise on any shape.
 #
 # Exports
 #   adam_m(m, g)             updated first moment

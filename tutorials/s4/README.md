@@ -86,6 +86,10 @@ downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
   the loop in a method (see `S4Classifier.fit`).
 - A `for idx:` loop can't be nested inside another loop in a method;
   give it its own method (see `S4Classifier.update_params`).
-- Class fields declared in the body (`m: list`, `t: ℝ`) are set in a
-  method; an `ℝ` field is a buffer, so assign it a tensor
+- Class fields declared in the body (`m: ℝ[P]`, `t: ℝ`) are set in a
+  method; a scalar `ℝ` field is a buffer, so assign it a tensor
   (`this.t = 0.0 * L`), not a Python float.
+- A method parameter typed `ℝ[…]` is converted with `torch.as_tensor`,
+  which fails for the gradients of parameters of different shapes. So
+  `update_params(lr, L)` takes the loss and computes
+  `g: ℝ[P] = grad(L, this.learnable_params)` itself.

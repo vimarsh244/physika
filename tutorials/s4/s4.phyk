@@ -99,9 +99,11 @@ def argmax_rows(z: ℝ[b, c]): ℝ[b]:
 # Methods
 #   λ(u)                logits ∈ ℝ[b, c] for sequences u ∈ ℝ[b, L]
 #   loss(u, y)          cross-entropy against one-hot labels y
-#   update_params(lr, g)
+#   update_params(lr, L)
 #                       one Adam step (adam.phyk) on every learnable
-#                       parameter; m, v hold the moments, t the step count
+#                       parameter, using the gradient g ∈ ℝ[P] of the
+#                       loss L (one entry per parameter array, P of
+#                       them); m, v ∈ ℝ[P] hold the moments, t the step
 #   fit(X, Y, X_test, Y_test, epochs, batch, lr, report)
 #                       minibatch training; returns H ∈ ℝ[epochs, r + 1],
 #                       r = (steps per epoch) / report: H[e, j] is the mean
@@ -110,8 +112,8 @@ def argmax_rows(z: ℝ[b, c]): ℝ[b]:
 #   accuracy(X, Y, batch)   fraction of rows classified correctly
 #   predict(X, batch)       predicted class of every row of X
 class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, h], β: ℝ[l, h], A: ℝ[n, n], B: ℝ[l, h, n, 1], C: ℝ[l, h, 1, n], D: ℝ[l, h], log_Δ: ℝ[l, h, 1, 1], W: ℝ[l, h, h], b_mix: ℝ[l, h], W_dec: ℝ[h, c], b_dec: ℝ[1, c], n_layers: ℕ):
-    m: list
-    v: list
+    m: ℝ[P]
+    v: ℝ[P]
     t: ℝ
     def λ(u: ℝ[b, L]) → ℝ[b, c]:
         n_b: ℕ = len(u)
@@ -126,7 +128,8 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, h], β: ℝ[l,
         return dense(merge_rows(X_mean), this.W_dec, this.b_dec)
     def loss(u: ℝ[b, L], y: ℝ[b, c]) → ℝ:
         return cross_entropy(this(u), y)
-    def update_params(lr: ℝ, g: list):
+    def update_params(lr: ℝ, L: ℝ):
+        g: ℝ[P] = grad(L, this.learnable_params)
         this.t = this.t + 1.0
         for idx:
             this.m[idx] = adam_m(this.m[idx], g[idx])
@@ -145,8 +148,7 @@ class S4Classifier(W_enc: ℝ[1, h], b_enc: ℝ[1, h], γ: ℝ[l, h], β: ℝ[l,
         for ep: ℕ(epochs):
             for st: ℕ(n_steps):
                 L_b = this.loss(X[st * batch:(st + 1) * batch], Y[st * batch:(st + 1) * batch])
-                g: list = grad(L_b, this.learnable_params)
-                this.update_params(lr, g)
+                this.update_params(lr, L_b)
                 L_b = detach(L_b)
                 running = running + L_b
                 if (st + 1) % report == 0:
