@@ -3,8 +3,8 @@
 A port of [The Annotated S4](https://srush.github.io/annotated-s4/) to
 Physika. The model, FFT, HiPPO matrix, discretization, kernel, loss and
 Adam are all Physika code on the stock compiler. `physika/runtime.py`
-adds only the MNIST loader (`mnist`) and two plots (`plot_training`,
-`plot_digits`). Arithmetic is real-valued; a complex array is stored as
+adds only the MNIST loader (`mnist`, via torchvision) and two plots
+(`plot_training`, `plot_digits`). Arithmetic is real-valued; a complex array is stored as
 `ℝ[2, …]` (`z[0]` real part, `z[1]` imaginary part).
 
 | File | What it does | Annotated S4 counterpart |
@@ -51,8 +51,9 @@ physika tutorials/s4/ssm.phyk        # conv view vs recurrent view
 physika tutorials/s4/s4_mnist.phyk   # sequential MNIST (writes two PNGs)
 ```
 
-`s4_mnist.phyk` uses h = 64, n = 64, 4 layers, batch 16: ~0.6 s per
-step on an RTX 4050 laptop GPU (6 GB).
+`s4_mnist.phyk` needs torchvision (`pip install torchvision`), which
+downloads MNIST to `./data`. It uses h = 64, n = 64, 4 layers, batch
+16: ~0.6 s per step on an RTX 4050 laptop GPU (6 GB).
 
 ## Physika notes
 

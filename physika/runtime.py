@@ -1066,29 +1066,18 @@ def detach_grad(x):
 def mnist(split: str, n: Union[int, float]) -> torch.Tensor:
     """
     The first ``n`` MNIST digits of ``split`` ("train" or "test") as
-    ``ℝ[n, 785]``: column 0 is the label (0-9), columns 1-784 are the
-    pixels in [0, 1], row by row. The files are downloaded once to
-    ``~/.cache/physika/mnist``.
+    ``ℝ[n, 785]``: column 0 is the label, columns 1-784 the pixels in
+    [0, 1]. Downloaded to ``./data`` by torchvision.
     """
-    import gzip
-    import urllib.request
-    from pathlib import Path
-    import numpy as np
-    folder = Path.home() / ".cache" / "physika" / "mnist"
-    folder.mkdir(parents=True, exist_ok=True)
-    prefix = "train" if split == "train" else "t10k"
-    arrays = []
-    for kind, offset in (("labels-idx1", 8), ("images-idx3", 16)):
-        path = folder / f"{prefix}-{kind}-ubyte.gz"
-        if not path.exists():
-            urllib.request.urlretrieve(
-                "https://ossci-datasets.s3.amazonaws.com/mnist/" + path.name,
-                path)
-        with gzip.open(path) as f:
-            arrays.append(np.frombuffer(f.read(), np.uint8, offset=offset))
-    labels, pixels = arrays[0][:int(n)], arrays[1].reshape(-1, 784)[:int(n)]
-    rows = np.concatenate([labels[:, None], pixels / 255.0], axis=1)
-    return torch.tensor(rows, dtype=torch.float32, device=DEVICE)
+    from torchvision import datasets, transforms
+    mnist = datasets.MNIST(root="./data",
+                           train=split == "train",
+                           download=True,
+                           transform=transforms.ToTensor())
+    return torch.stack([
+        torch.cat([torch.tensor([float(mnist[i][1])]), mnist[i][0].view(784)])
+        for i in range(int(n))
+    ]).to(DEVICE)
 
 
 def plot_training(history: torch.Tensor, path: str) -> None:
