@@ -29,7 +29,7 @@
 # Exports
 #   ssm_kernel_of(A, B, C, log_Δ, L)     K ∈ ℝ[L, h]
 #   ssm_apply(u, A, B, C, D, log_Δ)      y ∈ ℝ[L, s]
-#   SSMLayer(A, B, C, D, log_Δ)          the same as a class, plus .recurrent(u)
+#   SSMLayer(A, B, C, D, log_Δ)          the same as a class, plus .recurrent(u, L, h, n, b)
 #   ssm_layer_init(n, h, Δ_min, Δ_max)   HiPPO A, B and C ~ Normal(0, 1/n),
 #                                        D = 1, log_Δ ~ Uniform(log Δ_min, log Δ_max)
 # ============================================================
@@ -58,10 +58,10 @@ def ssm_apply(u: ℝ[L, s], A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: �
 class SSMLayer(A: ℝ[n, n], B: ℝ[h, n, 1], C: ℝ[h, 1, n], D: ℝ[1, h], log_Δ: ℝ[h, 1, 1]):
     def λ(u: ℝ[L, s]) → ℝ[L, s]:
         return ssm_apply(u, detach(this.A), this.B, this.C, this.D, this.log_Δ)
-    def recurrent(u: ℝ[L, s]) → ℝ[L, s]:
+    def recurrent(u: ℝ[L, s], L: ℕ, h: ℕ, n: ℕ, b: ℕ) → ℝ[L, s]:
         Δ: ℝ[h, 1, 1] = exp(this.log_Δ)
         Res: ℝ[h, n, n] = bilinear_resolvent(detach(this.A), Δ)
-        y: ℝ[L, s] = scan_ssm(bilinear_A(Res), bilinear_B(Res, this.B, Δ), this.C, u)
+        y: ℝ[L, s] = scan_ssm(bilinear_A(Res), bilinear_B(Res, this.B, Δ), this.C, u, L, h, n, b)
         return y + ssm_skip(u, this.D)
 
 def ssm_layer_init(n: ℕ, h: ℕ, Δ_min: ℝ, Δ_max: ℝ): SSMLayer:
@@ -81,11 +81,14 @@ def ssm_layer_init(n: ℕ, h: ℕ, Δ_min: ℝ, Δ_max: ℝ): SSMLayer:
 # ~1e-7 or smaller), 8 states, 3 channels, batch 2, length 50.
 # ------------------------------------------------------------
 physika.seed(0)
-layer: SSMLayer = ssm_layer_init(8, 3, 0.01, 0.1)
 L: ℕ = 50
-s: ℕ = 6
+h: ℕ = 3
+n: ℕ = 8
+b: ℕ = 2
+s: ℕ = b * h
+layer: SSMLayer = ssm_layer_init(n, h, 0.01, 0.1)
 μ_u: ℝ[L, s] = zeros(L, s)
 u_t: ℝ[L, s] ~ Normal(μ_u, 1.0)
 y_conv: ℝ[L, s] = layer(u_t)
-y_rec: ℝ[L, s] = layer.recurrent(u_t)
+y_rec: ℝ[L, s] = layer.recurrent(u_t, L, h, n, b)
 sum(abs(y_conv - y_rec)) / sum(abs(y_rec))
