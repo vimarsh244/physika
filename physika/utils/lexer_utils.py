@@ -11,6 +11,9 @@ _MANGLE = {
         char: suffix
         for char, (suffix, _) in POWERS.items()
     },
+    "\u0304": "_bar",  # combining macron (bar over the previous letter)
+    "\u0100": "A_bar",
+    "\u0101": "a_bar",
 }
 
 
@@ -39,6 +42,8 @@ def mangle_identifier(name: str) -> str:
     'x_sq'
     >>> mangle_identifier("∂𝘓⁄∂x")
     'partial_𝘓_over_partial_x'
+    >>> mangle_identifier("Ā"), mangle_identifier("B̄")
+    ('A_bar', 'B_bar')
     >>> mangle_identifier("alpha")
     'alpha'
     """
