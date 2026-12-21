@@ -7,7 +7,7 @@ tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
           "NEQ", "LT", "GT", "LEQ", "GEQ", "PLUSEQ", "COLON", "COMMA", "ARROW",
           "LARROW", "LPAREN", "RPAREN", "LBRACKET", "RBRACKET", "NEWLINE",
           "INDENT", "DEDENT", "DEF", "RETURN", "FOR", "IF", "ELSE", "CLASS",
-          "LAMBDA", "IMAGINARY", "SYMBOL", "FUNCTION", "EQUATION", "WALRUS", "FROM",
+          "LAMBDA", "SYMBOL", "FUNCTION", "EQUATION", "WALRUS", "FROM",
           "IMPORT", "NABLA", "SOLVE", "WHERE", "SUPERSCRIPT", "MOD",
           "SUMMATION", "PIPE")
 
@@ -93,11 +93,6 @@ def t_STRING(t):
     r"'[^']*'|\"[^\"]*\""
     # Remove quotes from string
     t.value = t.value[1:-1]
-    return t
-
-
-def t_IMAGINARY(t):
-    r"(?<![a-zA-Z0-9_])i(?![a-zA-Z0-9_])"
     return t
 
 
@@ -208,7 +203,6 @@ class IndentLexer:
         self.indent_stack = [0]  # Stack of indentation levels
         self.token_queue = []  # Queue for pending tokens
         self.pending_newline = None  # Store NEWLINE to emit before DEDENT
-        self.after_for = False  # Track if we just saw FOR keyword
         self.bracket_depth = 0  # Track nesting of brackets/parens
         self.raw_pushback = []  # Raw tokens peeked ahead, not yet processed
         self.last_type = None  # Type of the last token returned
@@ -223,7 +217,6 @@ class IndentLexer:
         self.indent_stack = [0]
         self.token_queue = []
         self.pending_newline = None
-        self.after_for = False
         self.bracket_depth = 0
         self.raw_pushback = []
         self.last_type = None
@@ -296,15 +289,6 @@ class IndentLexer:
             num_tok.lineno, num_tok.lexpos = tok.lineno, tok.lexpos
             self.token_queue.append(num_tok)
             tok.type, tok.value = "POWER", "**"
-
-        # After FOR, treat IMAGINARY as ID (allow 'i' as loop variable)
-        if tok and tok.type == "FOR":
-            self.after_for = True
-        elif tok and self.after_for:
-            if tok.type == "IMAGINARY":
-                tok.type = "ID"
-                tok.value = "i"
-            self.after_for = False
 
         # Track bracket/parenthesis nesting
         if tok and tok.type in ("LPAREN", "LBRACKET"):

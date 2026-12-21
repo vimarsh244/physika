@@ -1899,9 +1899,6 @@ def infer_reduction_bound(node: Optional[tuple], red_var: str,
             if isinstance(idx_node,
                           tuple) and idx_node and idx_node[0] == "var":
                 name = idx_node[1]
-            elif isinstance(idx_node,
-                            tuple) and idx_node and idx_node[0] == "imaginary":
-                name = "i"
             if name != red_var:
                 continue
             arr_ref = cur_env.get(arr_name)
@@ -2063,7 +2060,7 @@ def try_elaborate_index_write_loop(
     >>> # RHS is a plain literal (no arithmetic/indexing), so this needs
     >>> # no registered constants beyond the Vec/Fin/Real shape above.
     >>> loop_body = [("loop_index_assign_nd", "dst",
-    ...               [("index_item", ("imaginary",))],
+    ...               [("index_item", ("var", "i"))],
     ...               ("num", 2.0))]
     >>> name, result = try_elaborate_index_write_loop(
     ...     "i", loop_body, {"arr": arr_fv, "dst": dst_fv}, elab, [])
@@ -2089,7 +2086,7 @@ def try_elaborate_index_write_loop(
             and item[0] == "index_item"):
         return None
     idx = item[1]
-    if not (isinstance(idx, tuple) and idx and idx[0] == "imaginary"):
+    if idx != ("var", loop_var):
         return None
 
     def references(node: object, name: str) -> bool:

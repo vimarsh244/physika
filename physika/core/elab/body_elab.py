@@ -1143,15 +1143,15 @@ def elab_expr_imaginary(node: tuple, fvar_env: Dict[str, Expr], elab: ElabT,
     """
     Handle an ``imaginary`` ASTNode.
 
-    Physika's lexer emits IMAGINARY for this token everywhere except the
-    ``for i : ...``.
+    The imaginary unit has no CIC term yet. An ``i`` that names a variable is
+    a ``("var", "i")`` node, see ``resolve_imaginary``.
 
     Parameters
     ----------
     node : tuple
         ``("imaginary",)`` node.
     fvar_env : Dict[str, Expr]
-        Variable Variable names in scope.
+        Variable names in scope.
     elab : Elab
         Elaborator providing env/lctx/mctx and MVar/FVar information.
 
@@ -1160,14 +1160,12 @@ def elab_expr_imaginary(node: tuple, fvar_env: Dict[str, Expr], elab: ElabT,
     >>> from physika.core.elab.body_elab import elab_expr_imaginary
     >>> from physika.core.elab.elab import Elab
     >>> from physika.core.environment import Environment
-    >>> from physika.core.elab.dim_typespec import _REAL_CONST
+    >>> from physika.core.expr import MVar
     >>> elab = Elab(Environment())
-    >>> elab, i_fv = elab.with_local("i", _REAL_CONST)  # noqa: E501
-    >>> elab_expr_imaginary(("imaginary",), {"i": i_fv}, elab, [], None) is i_fv
+    >>> result = elab_expr_imaginary(("imaginary",), {}, elab, [], None)
+    >>> isinstance(result, MVar)
     True
     """
-    if "i" in fvar_env:
-        return fvar_env["i"]
     return elab.new_mvar("_imaginary", _TYPE_0_LEVEL)
 
 

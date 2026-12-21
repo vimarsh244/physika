@@ -3,6 +3,7 @@ from physika.lexer import tokens  # noqa: F401
 from physika.utils.ast_utils import multi_loop_ranges
 from physika.utils.lexer_utils import ASCII_TYPES
 from physika.utils.parser_utils import (find_indexed_arrays, implicit_loop_end,
+                                        resolve_imaginary,
                                         surface_action_errors)
 import sys
 from pathlib import Path
@@ -35,7 +36,7 @@ start = "program"
 # Program
 def p_program(p):
     """program : statements"""
-    p[0] = p[1]
+    p[0] = resolve_imaginary(p[1], symbol_table)
 
 
 def p_statements_multi(p):
@@ -1364,12 +1365,6 @@ def p_func_factor_array(p):
     """func_factor : LBRACKET func_elements RBRACKET"""
     # Array literal in function body: [1.0, 2.0, 3.0]
     p[0] = ("array", p[2])
-
-
-def p_func_factor_imaginary(p):
-    """func_factor : IMAGINARY"""
-    # Imaginary unit i
-    p[0] = ("imaginary", )
 
 
 def p_func_factor_for_expr_range(p):

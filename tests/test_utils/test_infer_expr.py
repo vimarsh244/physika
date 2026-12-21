@@ -242,27 +242,23 @@ class TestExprImaginary:
         t, _ = expr_imaginary(("imaginary", ), ctx)
         assert t == T_COMPLEX
 
-    def test_loop_var_over_imaginary(self):
+    def test_ignores_variables(self):
         """
-        When ``i`` is a live loop variable it shadows ℂ and resolves to ℝ.
+        The parser already decided that this ``i`` is not a variable. A
+        variable ``i`` left in the environment by an earlier loop must not
+        change the type.
         """
-        ctx = make_ctx(env={"i": T_REAL})
-        t, _ = expr_imaginary(("imaginary", ), ctx)
-        assert t == T_REAL
-
-        # loop variables named ``j``, ``k``, etc,  must not shadow ``i``.
-        ctx = make_ctx(env={"j": T_REAL, "k": T_REAL})
+        ctx = make_ctx(env={"i": T_REAL, "k": T_REAL})
         t, _ = expr_imaginary(("imaginary", ), ctx)
         assert t == T_COMPLEX
 
-    def test_loop_var_substitution_applied(self):
+    def test_loop_variable_i_is_a_variable(self):
         """
-        When ``i`` maps to a TVar that is bound, apply returns the binding.
+        ``i`` as a loop variable is an ordinary variable, whose substitution
+        is applied.
         """
-        alpha = TVar("α0")
-        s = Substitution({"α0": T_REAL})
-        ctx = make_ctx(env={"i": alpha}, s=s)
-        t, _ = expr_imaginary(("imaginary", ), ctx)
+        ctx = make_ctx(env={"i": TVar("α0")}, s=Substitution({"α0": T_REAL}))
+        t, _ = expr_var(("var", "i"), ctx)
         assert t == T_REAL
 
     def test_substitution(self):
