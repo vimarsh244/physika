@@ -850,7 +850,7 @@ def make_parser_rules():
         p[0] = ("body_field_assign", p[1], p[3], p[5])
 
     def p_for_statement_field_assign(p):
-        """for_statement : factor DOT ID EQUALS expr NEWLINE"""
+        """for_statement : func_factor DOT ID EQUALS func_expr NEWLINE"""
         # Field assignment inside a for loop
         # Example:
         #   for i:ℕ(epochs):
@@ -862,7 +862,7 @@ def make_parser_rules():
         p[0] = ("for_field_assign", p[1], p[3], p[5])
 
     def p_for_statement_method_call(p):
-        """for_statement : factor DOT ID LPAREN args RPAREN NEWLINE"""
+        """for_statement : func_factor DOT ID LPAREN func_args RPAREN NEWLINE"""
         # Method call used as a statement inside a top-level for or if body.
         # Example:
         #   for i:ℕ(epochs):

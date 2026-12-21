@@ -141,8 +141,8 @@ class TupleUnpackFeature(ELF):
         def p_for_statement_tuple_unpack(p):
             """for_statement : id_list EQUALS func_expr NEWLINE
                              | typed_id_list EQUALS func_expr NEWLINE
-                             | id_list EQUALS top_level_expr_list NEWLINE
-                             | typed_id_list EQUALS top_level_expr_list NEWLINE"""  # noqa: E501
+                             | id_list EQUALS return_expr_list NEWLINE
+                             | typed_id_list EQUALS return_expr_list NEWLINE"""  # noqa: E501
             rhs = ("expr_list", p[3]) if isinstance(p[3], list) else p[3]
             p[0] = ("stmt_tuple_unpack", p[1], rhs)
 
