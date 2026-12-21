@@ -1,15 +1,15 @@
 import ply.lex as lex
 from ply.lex import TOKEN
-from physika.utils.lexer_utils import mangle_identifier
+from physika.utils.lexer_utils import ASCII_TYPES, mangle_identifier
 
 tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
           "TIMES", "DIVIDE", "INTDIV", "MATMUL", "POWER", "EQUALS", "EQEQ",
           "NEQ", "LT", "GT", "LEQ", "GEQ", "PLUSEQ", "COLON", "COMMA", "ARROW",
           "LARROW", "LPAREN", "RPAREN", "LBRACKET", "RBRACKET", "NEWLINE",
           "INDENT", "DEDENT", "DEF", "RETURN", "FOR", "IF", "ELSE", "CLASS",
-          "LAMBDA", "TANGENT", "IMAGINARY", "SYMBOL", "FUNCTION", "EQUATION",
-          "WALRUS", "FROM", "IMPORT", "NABLA", "SOLVE", "WHERE", "SUPERSCRIPT",
-          "MOD", "SUMMATION", "PIPE")
+          "LAMBDA", "IMAGINARY", "SYMBOL", "FUNCTION", "EQUATION", "WALRUS", "FROM",
+          "IMPORT", "NABLA", "SOLVE", "WHERE", "SUPERSCRIPT", "MOD",
+          "SUMMATION", "PIPE")
 
 reserved = {
     "def": "DEF",
@@ -80,7 +80,6 @@ t_LPAREN = r"\("
 t_RPAREN = r"\)"
 t_LBRACKET = r"\["
 t_RBRACKET = r"\]"
-t_TANGENT = r"T"
 
 t_ignore = ""  # handle whitespace manually
 
@@ -104,9 +103,9 @@ def t_IMAGINARY(t):
 
 def t_TYPE(t):
     r"(ℝ|\\mathbb\{R\}|\\R|ℤ|\\mathbb\{Z\}|\\Z|ℕ|\\mathbb\{N\}|\\N|ℂ|\\mathbb\{C\})"  # noqa: E501
-    if t.value in ("ℤ", "Z", r"\mathbb{Z}", r"\Z"):
+    if t.value in ("ℤ", r"\mathbb{Z}", r"\Z"):
         t.value = "ℤ"
-    elif t.value in ("ℕ", "N", r"\mathbb{N}", r"\N"):
+    elif t.value in ("ℕ", r"\mathbb{N}", r"\N"):
         t.value = "ℕ"
     elif t.value in ("ℂ", r"\mathbb{C}"):
         t.value = "ℂ"
@@ -184,9 +183,8 @@ def t_ID(t):
         pos -= 1
     if pos and t.lexer.lexdata[pos - 1] == ".":
         t.type = "ID"
-    elif t.value in ("R", "Z", "N", "list", "string"):
+    elif t.value in ("list", "string"):
         t.type = "TYPE"
-        t.value = {"R": "ℝ", "Z": "ℤ", "N": "ℕ"}.get(t.value, t.value)
     else:
         t.type = reserved.get(t.value, "ID")
     if t.type == "ID":
@@ -270,6 +268,17 @@ class IndentLexer:
                 extra.type, extra.value = type_, value
                 extra.lineno, extra.lexpos = tok.lineno, tok.lexpos
                 self.token_queue.append(extra)
+
+        if (tok and tok.type == "ID" and self.solve_indent is not None
+                and tok.value in ASCII_TYPES and self.last_type == "COLON"
+                and self.bracket_depth == 0):
+            # `k : R = 2.0` declares a constant of a solve block, while
+            # `F : R * x == 2` is a labeled equation on a variable `R`
+            nxt = self.lexer.token()
+            if nxt is not None:
+                self.raw_pushback.append(nxt)
+                if nxt.type in ("EQUALS", "LBRACKET", "LARROW"):
+                    tok.type, tok.value = "TYPE", ASCII_TYPES[tok.value]
 
         if tok and tok.type == "SUPERSCRIPT":
             # expand `x²` / `x⁻¹` into  `x**2` / `x**-1`.

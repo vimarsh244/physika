@@ -69,7 +69,6 @@ BodyStmtTag = Literal[
 
 TypeTag = Literal[
     "func_type",  # R -> R                -> (tag, input_type, output_type)
-    "tangent",  # T_x M                -> (tag, point_id, manifold_type)
     "tensor",  # R[3,3]               -> (tag, [(dim, variance), ...])
 ]
 

@@ -2,6 +2,7 @@
 import re
 from typing import Any, Collection, Optional, Callable
 from physika.elf import ELF
+from physika.utils.lexer_utils import ASCII_TYPES
 
 
 def is_learnable(type_spec: str) -> bool:
@@ -824,7 +825,8 @@ def make_parser_rules():
         #   pos : Particle
         # Parameters:
         #   p[1] - class name used as a type annotation
-        p[0] = ("struct_type", p[1])
+        # R, Z and N are the scalar types ℝ, ℤ and ℕ.
+        p[0] = ASCII_TYPES.get(p[1], ("struct_type", p[1]))
 
     def p_func_body_stmt_method_call(p):
         """func_body_stmt : func_factor DOT ID LPAREN func_args RPAREN NEWLINE"""
