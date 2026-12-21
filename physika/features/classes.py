@@ -1148,9 +1148,45 @@ class ClassFeature(ELF):
         >>> sorted(rules.keys())
         ['field_access', 'method_call']
         """
-        from physika.utils.types import TInstance, Substitution
+        from physika.utils.types import (TInstance, TList, TScalar, TTensor,
+                                         T_COMPLEX, T_REAL, Substitution,
+                                         new_var)
         from physika.utils.type_checker_utils import from_typespec, type_to_str
         from typing import Callable, Any
+
+        def learnable_params_type(class_name: str, class_env: dict,
+                                  func_env: dict) -> TList:
+            """
+            Type of ``obj.learnable_params``: the list of parameter types.
+
+            The elements are known for a model (a class with a ``λ`` method)
+            built only from scalars and tensors. Submodules add parameters of
+            their own, so the elements are then left unknown.
+
+            Examples
+            --------
+            >>> from physika.features import ClassFeature
+            >>> from physika.utils.types import TInstance, Substitution
+            >>> check_field = ClassFeature().type_rules()["field_access"]
+            >>> func_env = {"Net": (["ℝ", ("tensor", [(3, "invariant")])], TInstance("Net"))}
+            >>> class_env = {"Net": {"fields": [], "methods": {"λ": {}}}}
+            >>> def infer(expr, env, s, *_):
+            ...     return TInstance("Net"), s
+            >>> node = ("field_access", ("var", "net"), "learnable_params")
+            >>> t, _ = check_field(node, {}, Substitution(), func_env, class_env, print, infer)
+            >>> t.elements
+            (ℝ, ℝ[3])
+            """
+            types = [
+                t if isinstance(t, (TScalar, TTensor)) else from_typespec(t)
+                for t in func_env.get(class_name, ([], None))[0]
+            ]
+            if ("λ" not in class_env[class_name].get("methods", {}) or
+                    not all(isinstance(t, (TScalar, TTensor)) for t in types)):
+                return TList(None)
+            return TList(
+                tuple(t for t in types
+                      if isinstance(t, TTensor) or t in (T_REAL, T_COMPLEX)))
 
         def check_not_constructor(
             expr: tuple,
@@ -1272,6 +1308,8 @@ class ClassFeature(ELF):
 
             obj_type, s = infer_expr(obj_expr, env, s, func_env, class_env,
                                      add_error)
+            if obj_type is not None:
+                obj_type = s.apply(obj_type)
 
             if isinstance(obj_type, TInstance):
                 # get class info (fields, methods, returm types)
@@ -1280,18 +1318,24 @@ class ClassFeature(ELF):
                     all_fields = dict(
                         info.get("class_params", []) + info.get("fields", []))
                     if field_name in all_fields:
-                        return from_typespec(all_fields[field_name]), s
-                    # params and update are defined nn.Module methods
-                    if field_name in ("learnable_params"):
-                        return None, s
+                        field_type = from_typespec(all_fields[field_name])
+                        return (field_type
+                                if field_type is not None else new_var()), s
+                    # both are defined on every generated class
+                    if field_name in ("learnable_params", "params"):
+                        return learnable_params_type(obj_type.class_name,
+                                                     class_env, func_env), s
                     add_error(
                         f"Class '{obj_type.class_name}' has no field '{field_name}'"
                     )
+                    return None, s
             elif obj_type is None:
                 # Case ClassName.field where ClassName is `var` not TInstance (error)
-                check_not_constructor(obj_expr, class_env, add_error,
-                                      f"field '{field_name}'")
-            return None, s
+                if check_not_constructor(obj_expr, class_env, add_error,
+                                         f"field '{field_name}'"):
+                    return None, s
+            # Field of a foreign object
+            return new_var(), s
 
         def check_method_call(
             node: tuple,
@@ -1352,19 +1396,23 @@ class ClassFeature(ELF):
             >>> t
             ('scalar',)
             """
-            from physika.utils.type_checker_utils import unify
+            from physika.utils.type_checker_utils import instantiate, make_tensor, unify, with_declared_dims
             _, obj_expr, method_name, args = node
 
             obj_type, s = infer_expr(obj_expr, env, s, func_env, class_env,
                                      add_error)
+            if obj_type is not None:
+                obj_type = s.apply(obj_type)
             # check proper method call ClassName.method() (classes must be first initialized)
             # this expression "ClassName.method()" would have the form of "('var', ClassName)"
             # which will infer to None
             if obj_type is None:
 
-                check_not_constructor(obj_expr, class_env, add_error,
-                                      f"method '{method_name}'")
-                return None, s
+                if check_not_constructor(obj_expr, class_env, add_error,
+                                         f"method '{method_name}'"):
+                    return None, s
+                # Foreign call such as torch.cumsum(x, 0)
+                return new_var(), s
 
             if isinstance(obj_type, TInstance):
                 info = class_env.get(obj_type.class_name)
@@ -1373,6 +1421,10 @@ class ClassFeature(ELF):
                     if method_name in methods:
                         method_info = methods[method_name]
                         expected_params = method_info.get("params", [])
+                        signature, fresh_dims = instantiate([
+                            from_typespec(spec) for _, spec in expected_params
+                        ] + [from_typespec(method_info.get("return_type"))])
+                        *expected_types, return_type = signature
 
                         # check args matches
                         if len(args) != len(expected_params):
@@ -1381,34 +1433,56 @@ class ClassFeature(ELF):
                                 f"{len(expected_params)} argument(s), got {len(args)}"
                             )
                         else:
-                            for arg, (pname, ptype_spec) in zip(
-                                    args, expected_params):
+                            for arg, (pname, _), expected_type in zip(
+                                    args, expected_params, expected_types):
                                 # Type check args
                                 arg_type, s = infer_expr(
                                     arg, env, s, func_env, class_env,
                                     add_error)
-                                expected_type = from_typespec(ptype_spec)
+                                if arg_type is not None:
+                                    arg_type = s.apply(arg_type)
 
-                                # skip if inferred type is unknown
-                                if expected_type is None:
+                                # A method converts its array parameters
+                                # with as_tensor, which accepts a list of
+                                # scalars.
+                                if (isinstance(expected_type, TTensor)
+                                        and isinstance(arg_type, TList)
+                                        and arg_type.elements
+                                        and all(t == T_REAL
+                                                for t in arg_type.elements)):
+                                    arg_type = make_tensor(
+                                        [len(arg_type.elements)])
+
+                                # skip if either type is unknown
+                                if expected_type is None or arg_type is None:
                                     continue
 
                                 # unify arg_type and expected_type
                                 try:
                                     s = unify(expected_type, arg_type, s)
-                                except TypeError:
+                                except TypeError as e:
                                     add_error(
-                                        f"Method '{obj_type.class_name}.{method_name}' "
-                                        f"parameter '{pname}': expected "
-                                        f"'{type_to_str(expected_type)}', "
-                                        f"got '{type_to_str(arg_type)}'")
+                                        with_declared_dims(
+                                            f"Method '{obj_type.class_name}.{method_name}' "
+                                            f"parameter '{pname}': expected "
+                                            f"'{type_to_str(expected_type)}', "
+                                            f"got '{type_to_str(s.apply(arg_type))}'"
+                                            f": {e}", fresh_dims))
 
-                        return from_typespec(method_info.get("return_type")), s
+                        if return_type is None:
+                            return new_var(), s
+                        if isinstance(return_type, tuple):
+                            return ("tuple_type", [
+                                s.apply(t) if t is not None else None
+                                for t in return_type[1]
+                            ]), s
+                        return s.apply(return_type), s
 
                     add_error(
                         f"Class '{obj_type.class_name}' has no method '{method_name}'"
                     )
-            return None, s
+                    return None, s
+            return new_var(), s
 
         return {
             "field_access": check_field_access,

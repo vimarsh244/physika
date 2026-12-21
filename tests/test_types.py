@@ -1130,8 +1130,7 @@ class TestCheckStatement:
             errors.append,
         )
         assert len(errors) == 1
-        assert errors[
-            0] == "Line 10: unknown is not comparable with ℝ at 'cond_gt' expression"  # noqa: E501
+        assert errors[0] == "Line 10: Undefined function 'not_defined_func'"
 
         # number args error inside if-else block
         errors = []

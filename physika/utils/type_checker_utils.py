@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, List, Tuple, Union, Optional
 from physika.utils.types import (Type, TTensor, TScalar, TFunc, TInstance,
                                  TVar, TDim, T_REAL, T_NAT, T_COMPLEX,
-                                 T_STRING, TList, Substitution)
+                                 T_STRING, TList, Substitution, new_dim,
+                                 new_var)
 
 # Type aliases used throughout this module.
 TypeSpec = Any  # "ℝ", "ℕ", ("tensor", [...]), ("func_type", ...), None
@@ -124,6 +126,21 @@ def make_tensor_type(shape: list[int] | None) -> TypeSpec:
     return ("tensor", [(d, "invariant") for d in shape])
 
 
+def is_fresh_dim(d: Any) -> bool:
+    """
+    Return ``True`` if ``d`` was made by ``new_dim``: a size that no name or
+    value in the program gives.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import is_fresh_dim
+    >>> from physika.utils.types import TDim, new_dim
+    >>> is_fresh_dim(new_dim()), is_fresh_dim(TDim("n")), is_fresh_dim(3)
+    (True, False, False)
+    """
+    return isinstance(d, TDim) and d.name.startswith("δ")
+
+
 def dims_compatible(d1: int | str, d2: int | str) -> bool:
     """Check if two dimension values are compatible.
 
@@ -158,6 +175,8 @@ def dims_compatible(d1: int | str, d2: int | str) -> bool:
     """
     if isinstance(d1, str) or isinstance(d2, str):
         return True  # at least one symbolic — accept any pairing
+    if is_fresh_dim(d1) or is_fresh_dim(d2):
+        return True  # the size is unknown
     return d1 == d2
 
 
@@ -779,7 +798,7 @@ def from_typespec(ts: Any) -> Optional[Type]:
     if ts == "string":
         return T_STRING
     if ts == "list":
-        return TList(())
+        return TList(None)
     if isinstance(ts, tuple):
         if ts[0] == "tensor":
             # Converts dimensions to TDim
@@ -841,6 +860,9 @@ def occurs_in(var: Union[TVar, TDim], t: Type) -> bool:
     if isinstance(t, TFunc):
         return any(occurs_in(var, p)
                    for p in t.params) or occurs_in(var, t.ret)
+    if isinstance(t, TList):
+        return any(
+            occurs_in(var, e) for e in t.elements or () if e is not None)
     return False
 
 
@@ -973,6 +995,13 @@ def unify(t1: Type, t2: Type, s: Substitution) -> Substitution:
     if isinstance(t1, TList) and isinstance(t2, TList):
         return s
 
+    if isinstance(t1, TTensor) and isinstance(t2, TList):
+        raise TypeError(f"Cannot unify {t1!r} with a list; "
+                        "a value holding a list must be declared `list`")
+    if isinstance(t1, TList) and isinstance(t2, TTensor):
+        raise TypeError(f"Cannot unify list with {t2!r}; "
+                        "assign the elements to a `list` variable first")
+
     raise TypeError(f"Cannot unify {type_to_str(t1)} with {type_to_str(t2)}")
 
 
@@ -1083,6 +1112,27 @@ def type_promotion(t1: TScalar, t2: TScalar) -> TScalar:
     return t1 if p1 >= p2 else t2
 
 
+def returned_type(declared: Optional[Type], actual: Optional[Type]) -> Any:
+    """
+    Type of a returned value, seen from the declared return type.
+
+    A function declared to return ``ℂ`` may return a real value, as in
+    ``return abs(z)``. Any other type is given back unchanged.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import returned_type
+    >>> from physika.utils.types import T_COMPLEX, T_REAL
+    >>> returned_type(T_COMPLEX, T_REAL)
+    ℂ
+    >>> returned_type(T_REAL, T_COMPLEX)
+    ℂ
+    """
+    if declared == T_COMPLEX and actual in (T_REAL, T_NAT):
+        return T_COMPLEX
+    return actual
+
+
 def broadcast_op(t1: Optional[Type], t2: Optional[Type]) -> Optional[Type]:
     """
     Return the result type of a broadcast operation.
@@ -1103,9 +1153,11 @@ def broadcast_op(t1: Optional[Type], t2: Optional[Type]) -> Optional[Type]:
     Returns
     -------
     Optional[Type]
-        - ``t1`` if ``t2`` is ``None`` and viceversa.
-        - ``TTensor`` operand if exactly one side is a tensor.
+        - ``TTensor`` operand if either side is a tensor.
         - ``TScalar`` when both operands are scalars.
+        - The unknown operand if the other side is real: ``ℝ`` never decides
+          the shape. A fresh ``TVar`` when nothing else is known.
+        - ``None`` if an operand is ``None``.
 
     Examples
     --------
@@ -1115,16 +1167,335 @@ def broadcast_op(t1: Optional[Type], t2: Optional[Type]) -> Optional[Type]:
     ℝ
     >>> broadcast_op(T_REAL, TTensor(((3, "invariant"),)))
     ℝ[3]
+    >>> from physika.utils.types import TVar
+    >>> broadcast_op(TVar("α9"), T_REAL)
+    α9
     """
-    if t1 is None or t2 is None:
-        return t1 or t2
     if isinstance(t1, TTensor):
         return t1
     if isinstance(t2, TTensor):
         return t2
     if isinstance(t1, TScalar) and isinstance(t2, TScalar):
         return type_promotion(t1, t2)
-    return t1
+    if t1 is None or t2 is None:
+        return None
+    # A real scalar keeps the type of the other operand. A complex one may
+    # promote it, so only the shape would carry over: give up on both.
+    if t1 in (T_REAL, T_NAT) and isinstance(t2, TVar):
+        return t2
+    if t2 in (T_REAL, T_NAT) and isinstance(t1, TVar):
+        return t1
+    return new_var()
+
+
+def is_unknown(t: Any) -> bool:
+    """
+    Return ``True`` when nothing is known about type ``t``.
+
+    An unknown type is a type variable that has not been unified with
+    anything. ``None`` marks a name that is not in scope or an expression
+    whose error was already reported, and must not cause further errors.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import is_unknown
+    >>> from physika.utils.types import T_REAL, TVar
+    >>> is_unknown(TVar("α0")), is_unknown(None), is_unknown(T_REAL)
+    (True, True, False)
+    """
+    return t is None or isinstance(t, TVar)
+
+
+def comparison_error(op: str, t1: Optional[Type],
+                     t2: Optional[Type]) -> Optional[str]:
+    """
+    Check whether two operands of a comparison are compatible.
+
+    ``elaborate_condition_bool`` in the CIC elaborator follows the same rule:
+    it inserts ``Nat.toReal``, and leaves any pair other than ``Nat`` and
+    ``Real`` to this function.
+
+    - ``ℕ``, ``ℤ`` and ``ℝ`` are compared as real numbers, so
+      ``j < 0.5`` is valid for ``j : ℕ``.
+    - ``ℂ`` can be tested for equality but has no order.
+    - Any other pair must have the same type.
+    - An unknown operand is accepted.
+
+    Parameters
+    ----------
+    op : str
+        One of the six ``cond_*`` AST tags.
+    t1, t2 : Optional[Type]
+        Types of the left and right operands.
+
+    Returns
+    -------
+    Optional[str]
+        The error message, or ``None`` when the comparison is valid.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import comparison_error
+    >>> from physika.utils.types import T_COMPLEX, T_NAT, T_REAL, T_STRING
+    >>> comparison_error("cond_lt", T_NAT, T_REAL) is None
+    True
+    >>> comparison_error("cond_lt", T_COMPLEX, T_REAL)
+    "ℂ has no order: cannot compare ℂ with ℝ at 'cond_lt' expression"
+    >>> comparison_error("cond_eq", T_STRING, T_REAL)
+    "string is not comparable with ℝ at 'cond_eq' expression"
+    """
+    ordered = op not in ("cond_eq", "cond_neq")
+    if ordered and T_COMPLEX in (t1, t2):
+        return (f"ℂ has no order: cannot compare {type_to_str(t1)} with "
+                f"{type_to_str(t2)} at '{op}' expression")
+    # A loop index over a symbolic range is typed by its dimension.
+    t1 = T_NAT if isinstance(t1, TDim) else t1
+    t2 = T_NAT if isinstance(t2, TDim) else t2
+    if is_unknown(t1) or is_unknown(t2) or t1 == t2:
+        return None
+    numeric = (T_NAT, T_REAL, T_COMPLEX)
+    if t1 in numeric and t2 in numeric:
+        return None
+    return (f"{type_to_str(t1)} is not comparable with {type_to_str(t2)} "
+            f"at '{op}' expression")
+
+
+def instantiate(signature: List[Any]) -> Tuple[List[Any], dict]:
+    """
+    Give the symbolic dimensions of a function signature fresh names.
+
+    ``n`` in ``def f(x : ℝ[n]) : ℝ[n]`` stands for a new size at every call.
+    Without fresh names the first call would fix ``n`` for the later ones, and
+    for an unrelated ``n`` of the caller.
+
+    Parameters
+    ----------
+    signature : list
+        Parameter and return types.
+
+    Returns
+    -------
+    tuple[list, dict]
+        The renamed types and the mapping from each original dimension name to
+        its fresh ``TDim``.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import instantiate
+    >>> from physika.utils.types import TDim, TTensor
+    >>> v = TTensor(((TDim("n"), "invariant"), (3, "invariant")))
+    >>> (a, b), fresh = instantiate([v, v])
+    >>> a == b, a == v, list(fresh)
+    (True, False, ['n'])
+    """
+    fresh: dict = {}
+
+    def rename(t: Any) -> Any:
+        if isinstance(t, TTensor):
+            dims = []
+            for d, variance in t.dims:
+                name = d.name if isinstance(d, TDim) else d
+                if isinstance(name, str):
+                    d = fresh.setdefault(name, None) or new_dim()
+                    fresh[name] = d
+                dims.append((d, variance))
+            return TTensor(tuple(dims))
+        if isinstance(t, TFunc):
+            return TFunc(tuple(rename(p) for p in t.params), rename(t.ret))
+        if isinstance(t, tuple) and t and t[0] == "tuple_type":
+            return ("tuple_type", [rename(e) for e in t[1]])
+        return t
+
+    return [rename(t) for t in signature], fresh
+
+
+# Functions lowered by name in ``ast_utils.ast_to_torch_expr``.  Anything else
+# must be a user definition or a name in the generated program's namespace.
+CODEGEN_FUNCTIONS = frozenset({
+    "exp", "log", "sin", "cos", "sqrt", "abs", "sum", "mean", "real", "roll",
+    "fft", "ifft", "fft2", "ifft2", "fftn", "ifftn", "rfft", "irfft", "gelu",
+    "zeros", "reshape", "concat", "grad", "subs", "diff", "lambdify",
+    "symbolic_solve"
+})
+
+
+def bound_names(stmts: Any) -> List[Tuple[str, Any]]:
+    """
+    List the names that statements bind, including in nested blocks.
+
+    Parameters
+    ----------
+    stmts : list
+        Statement AST nodes.
+
+    Returns
+    -------
+    list[tuple[str, Any]]
+        One ``(name, value)`` pair per binding. ``value`` is the assigned
+        expression, or ``None`` for bindings such as loop variables.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import bound_names
+    >>> loop = ("body_for", "k", [("loop_assign", "y", ("num", 1))], [])
+    >>> bound_names([("body_decl", "n", "ℕ", ("num", 3)), loop])
+    [('n', ('num', 3)), ('k', None), ('y', ('num', 1))]
+    """
+    names: List[Tuple[str, Any]] = []
+    for stmt in stmts:
+        if not isinstance(stmt, tuple) or len(stmt) < 2:
+            continue
+        tag, target = stmt[0], stmt[1]
+        if tag == "expr" or str(tag).endswith("call"):
+            continue
+        value = None
+        if str(tag).endswith("assign") and len(stmt) > 2:
+            value = stmt[2]
+        elif str(tag).endswith("decl") and len(stmt) > 3:
+            value = stmt[3]
+        if isinstance(target, str):
+            names.append((target, value))
+        elif isinstance(target, list):
+            for entry in target:
+                entry = entry[0] if isinstance(entry, tuple) else entry
+                if isinstance(entry, str):
+                    names.append((entry, None))
+        if tag == "dual_sample":
+            names.append((stmt[3], None))
+        for part in stmt[2:]:
+            if isinstance(part, list):
+                names.extend(bound_names(part))
+    return names
+
+
+def fixed_sizes(params: list, stmts: Any) -> dict:
+    """
+    Return the names usable as a dimension, as in ``zeros(n, n)``.
+
+    A name qualifies only if it is bound once, so that it stands for the same
+    size everywhere: an ``ℕ`` parameter is the symbolic dimension of the same
+    name, and a variable set to an integer literal is that integer.
+
+    Returns
+    -------
+    dict
+        ``("__dim__", name)`` keys, to be merged in a type environment.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import fixed_sizes
+    >>> stmts = [("body_assign", "m", ("num", 3)),
+    ...          ("body_assign", "k", ("num", 1)),
+    ...          ("body_assign", "k", ("num", 2))]
+    >>> fixed_sizes([("n", "ℕ")], stmts)
+    {('__dim__', 'n'): n, ('__dim__', 'm'): 3}
+    """
+    bindings = bound_names(stmts)
+    names = [name for name, _ in params] + [name for name, _ in bindings]
+    sizes: dict = {}
+    for name, spec in params:
+        if spec in ("ℕ", "N") and names.count(name) == 1:
+            sizes[("__dim__", name)] = TDim(name)
+    for name, value in bindings:
+        if (names.count(name) == 1 and isinstance(value, tuple)
+                and value[0] == "num" and float(value[1]).is_integer()):
+            sizes[("__dim__", name)] = int(value[1])
+    return sizes
+
+
+def is_defined_name(name: str, env: dict, func_env: dict,
+                    class_env: dict) -> bool:
+    """
+    Return ``True`` if ``name`` can be called in the generated program.
+
+    Callable names are the variables, functions and classes of the program,
+    the functions that codegen lowers, and the names of
+    ``physika.runtime``, in whose namespace the generated code runs.
+
+    Parameters
+    ----------
+    name : str
+        Called name.
+    env, func_env, class_env : dict
+        Current typing environments. ``func_env[("__globals__",)]`` holds the
+        variables bound at the top level of the program.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import is_defined_name
+    >>> is_defined_name("detach", {}, {}, {})
+    True
+    >>> is_defined_name("detahc", {}, {}, {})
+    False
+    """
+    import builtins
+    import physika.runtime
+    from physika.elf import REGISTRY
+
+    return (name in env or name in func_env or name in class_env
+            or name in func_env.get(("__globals__", ),
+                                    ()) or name in CODEGEN_FUNCTIONS
+            or f"call:{name}" in REGISTRY.forward_dispatch
+            or hasattr(physika.runtime, name) or hasattr(builtins, name))
+
+
+def with_declared_dims(message: str, fresh: dict) -> str:
+    """
+    Put the declared dimension names back in an error message.
+
+    Parameters
+    ----------
+    message : str
+        Message that may mention the names made by ``instantiate``.
+    fresh : dict
+        Mapping returned by ``instantiate``.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import with_declared_dims
+    >>> from physika.utils.types import TDim
+    >>> with_declared_dims("ℝ[δ1] vs ℝ[δ10]", {"n": TDim("δ1")})
+    'ℝ[n] vs ℝ[δ10]'
+    """
+    declared = {dim.name: name for name, dim in fresh.items()}
+    return re.sub(r"δ\d+", lambda m: declared.get(m[0], m[0]), message)
+
+
+def list_element(list_t: TList, idx_node: Any, name: str,
+                 add_error: Callable) -> Optional[Type]:
+    """
+    Return the type of ``name[idx]`` for a list.
+
+    A literal index selects the type of that element. For any other index the
+    type is known only if all elements share it. The result is unknown for a
+    list whose elements are unknown.
+
+    Examples
+    --------
+    >>> from physika.utils.type_checker_utils import list_element
+    >>> from physika.utils.types import T_COMPLEX, T_REAL, TList, TVar
+    >>> list_element(TList((T_REAL, T_COMPLEX)), ("num", 1), "x", print)
+    ℂ
+    >>> isinstance(list_element(TList(None), ("num", 1), "x", print), TVar)
+    True
+    >>> list_element(TList((T_REAL,)), ("num", 1), "x", print)
+    List index out of range for 'x' : 1
+    """
+    if list_t.elements is None:
+        return new_var()
+    if (isinstance(idx_node, tuple) and idx_node[0] == "num"
+            and isinstance(idx_node[1], (int, float))):
+        idx = int(idx_node[1])
+        if not 0 <= idx < len(list_t.elements):
+            add_error(f"List index out of range for '{name}' : {idx}")
+            return None
+        element = list_t.elements[idx]
+        return element if element is not None else new_var()
+    if list_t.elements:
+        first = list_t.elements[0]
+        if first is not None and all(e == first for e in list_t.elements):
+            return first
+    return new_var()
 
 
 def matmul_op(t1: Optional[Type], t2: Optional[Type],
@@ -1153,8 +1524,9 @@ def matmul_op(t1: Optional[Type], t2: Optional[Type],
     Returns
     -------
     Optional[Type]
-        The inferred result type, or ``None`` if an operand type is unknown
-        or the rank combination is invalid.
+        The inferred result type, a fresh ``TVar`` if an operand type is
+        unknown, or ``None`` if an operand has no type or the rank
+        combination is invalid.
 
     Examples
     --------
@@ -1177,6 +1549,8 @@ def matmul_op(t1: Optional[Type], t2: Optional[Type],
     """
     if t1 is None or t2 is None:
         return None
+    if isinstance(t1, TVar) or isinstance(t2, TVar):
+        return new_var()
     s1 = get_tensor_shape(t1)
     s2 = get_tensor_shape(t2)
     if s1 is None or s2 is None:

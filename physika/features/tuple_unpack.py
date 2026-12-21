@@ -1,4 +1,4 @@
-from typing import Callable, Tuple
+from typing import Callable, Optional, Tuple
 from physika.elf import ELF
 from physika.utils.types import Substitution
 
@@ -284,7 +284,7 @@ class TupleUnpackFeature(ELF):
         >>> "x" in env3 and "y" in env3
         True
         """
-        from physika.utils.types import TScalar
+        from physika.utils.types import T_REAL, TList, TTensor, new_var
 
         def check_tuple_return(node: tuple, env: dict, s: Substitution,
                                func_env: dict, class_env: dict,
@@ -302,68 +302,68 @@ class TupleUnpackFeature(ELF):
                 _, s = infer_expr(sub, env, s, func_env, class_env, add_error)
             return None, s
 
+        def element_types(rhs_type, count: int) -> Optional[list]:
+            """
+            Types of the values that ``rhs_type`` unpacks to, or ``None``
+            when unknown. An array yields ``count`` equal elements.
+            """
+            if isinstance(rhs_type, tuple) and rhs_type[0] == "tuple_type":
+                return list(rhs_type[1])
+            if isinstance(rhs_type, TList) and rhs_type.elements is not None:
+                return list(rhs_type.elements)
+            if isinstance(rhs_type, TTensor) and rhs_type.dims:
+                rest = rhs_type.dims[1:]
+                return [TTensor(rest) if rest else T_REAL] * count
+            return None
+
         def check_tuple_unpack(node: tuple, env: dict, s: Substitution,
                                func_env: dict, class_env: dict,
                                add_error: Callable, infer_expr: Callable):
-            from physika.utils.type_checker_utils import from_typespec, type_to_str  # noqa: E501
+            from physika.utils.type_checker_utils import from_typespec, type_to_str, unify  # noqa: E501
             _, names, expr = node
 
+            actuals: Optional[list]
+            got = "got"
             if isinstance(expr, tuple) and expr[0] == "expr_list":
                 # RHS is a literal comma list: `a, b = 1.0, 2.0`
                 # Infer the type of each RHS element independently
-                rhs_exprs = expr[1]
-                rhs_types = []
-                for e in rhs_exprs:
+                actuals = []
+                for e in expr[1]:
                     t, s = infer_expr(e, env, s, func_env, class_env,
                                       add_error)
-                    rhs_types.append(t)
-
-                for i, entry in enumerate(names):
-                    # Pair each LHS name with its corresponding RHS type
-                    # Falls back to None if the lists are unequal length
-
-                    actual = rhs_types[i] if i < len(rhs_types) else None
-
-                    if isinstance(entry, tuple):
-                        # check declared type matches inferred.
-                        name, type_spec = entry
-                        declared = from_typespec(type_spec)
-                        if actual is not None and declared != actual:
-                            add_error(
-                                f"Type mismatch in tuple unpack: '{name}' declared "  # noqa: E501
-                                f"as {type_to_str(declared)} but got "
-                                f"{type_to_str(actual)}")
-                            # Register the actual type so later statements
-                            env[name] = actual
-                        else:
-                            # Use declared type when inferred is None,
-                            # otherwise trust the inferred type.
-                            env[name] = declared if actual is None else actual
-                    else:
-                        # Untyped LHS register inferred type, default ℝ.
-                        env[entry] = actual if actual is not None else TScalar(
-                            "ℝ")
+                    actuals.append(t)
             else:
-                # when rhs is a single expression: `a, b = f()` (function or
-                # method call).
-                _, s = infer_expr(expr, env, s, func_env, class_env, add_error)
-                element_type = TScalar("ℝ")
-                for entry in names:
-                    if isinstance(entry, tuple):
-                        # flag a mismatch if declared type isn't ℝ.
-                        name, type_spec = entry
-                        declared = from_typespec(type_spec)
-                        if declared != element_type:
-                            add_error(
-                                f"Type mismatch in tuple unpack: '{name}' declared "  # noqa: E501
-                                f"as {type_to_str(declared)} but element type is "  # noqa: E501
-                                f"{type_to_str(element_type)}")
-                            env[name] = element_type
-                        else:
-                            env[name] = declared
-                    else:
-                        # Untyped LHS register as ℝ.
-                        env[entry] = element_type
+                # RHS is a single expression: `a, b = f()` (function or
+                # method call). The declared return type gives the elements.
+                t, s = infer_expr(expr, env, s, func_env, class_env, add_error)
+                actuals = element_types(
+                    s.apply(t) if t is not None else None, len(names))
+                got = "element type is"
+
+            if actuals is not None and len(actuals) != len(names):
+                add_error(f"Cannot unpack {len(actuals)} value(s) into "
+                          f"{len(names)} name(s)")
+                actuals = None
+
+            for i, entry in enumerate(names):
+                name, type_spec = (entry if isinstance(entry, tuple) else
+                                   (entry, None))
+                declared = from_typespec(type_spec)
+                actual = actuals[i] if actuals is not None else None
+                if actual is None:
+                    actual = new_var()
+                if declared is not None:
+                    try:
+                        s = unify(declared, actual, s)
+                        actual = declared
+                    except TypeError:
+                        # Keep the actual type so later statements are
+                        # checked against the real value.
+                        add_error(
+                            f"Type mismatch in tuple unpack: '{name}' "
+                            f"declared as {type_to_str(declared)} but {got} "
+                            f"{type_to_str(s.apply(actual))}")
+                env[name] = s.apply(actual)
             return None, s
 
         return {

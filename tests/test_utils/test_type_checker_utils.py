@@ -52,7 +52,8 @@ class TestFromTypespec:
 
         assert from_typespec("string") == T_STRING
 
-        assert from_typespec("list") == TList(())
+        # elements unknown, not the empty list
+        assert from_typespec("list") == TList(None)
 
         result = from_typespec(("tensor", [(3, "invariant")]))
         assert result == TTensor(((3, "invariant"), ))
@@ -503,17 +504,16 @@ class TestBroadcast:
 
     def test_none_returns(self):
         """
-        Unknown left operand should return propagate t2.
-        Unknown right operand should return t1.
-        Both unknown should return None.
+        An operand without a type next to a tensor gives the tensor.
+        Next to a scalar the result has no known type either: the operand
+        may be a tensor.
         """
         t = TTensor(((5, "invariant"), ))
         assert broadcast_op(None, t) == t
-        assert broadcast_op(None, T_REAL) == T_REAL
-
-        t = TTensor(((5, "invariant"), ))
         assert broadcast_op(t, None) == t
-        assert broadcast_op(T_REAL, None) == T_REAL
+
+        assert broadcast_op(None, T_REAL) is None
+        assert broadcast_op(T_REAL, None) is None
 
         assert broadcast_op(None, None) is None
 

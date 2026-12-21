@@ -1436,11 +1436,13 @@ class TestExprCall:
         assert len(errors) == 1
         assert "expects 2 args, got 1" in errors[0]
 
-    def test_unknown_function_returns_none(self):
-        """Unrecognised function returns None without raising."""
-        ctx = make_ctx()
+    def test_undefined_function_is_reported(self):
+        """An undefined function is an error; its result is unknown."""
+        errors = []
+        ctx = make_ctx(errors=errors)
         t, _ = expr_call(("call", "unknown_fn", [("num", 1.0)]), ctx)
-        assert t is None
+        assert isinstance(t, TVar)
+        assert errors == ["Undefined function 'unknown_fn'"]
 
 
 class TestExprForExpr:
