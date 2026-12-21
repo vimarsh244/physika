@@ -1,3 +1,5 @@
+import pytest
+
 from physika.core.expr import (
     App,
     BinderInfo,
@@ -19,8 +21,9 @@ from physika.core.level import LParam, LSucc, LZero
 from physika.core.local_context import LocalContext
 from physika.core.metavar import MetaVarContext
 from physika.core.environment import ConstantInfo, Environment, InductiveInfo
-from physika.core.inductive import Constructor, InductiveDecl
-from physika.core.kernel import KernelException, check, infer_type, proj_field_type  # noqa: E501
+from physika.core.inductive import Constructor, InductiveDecl, mk_builtin_env
+from physika.core.kernel import (KernelException, UnresolvedMVar, check,
+                                 infer_type, proj_field_type)
 
 NAT = Const("Nat", ())
 
@@ -383,3 +386,19 @@ class TestCheck:
             assert False, "expected KernelException"
         except KernelException:
             pass
+
+    def test_mismatch_before_a_placeholder_is_not_a_deferral(self):
+        """
+        A type error found before an unassigned mvar is reported as such.
+        """
+        env = mk_builtin_env()
+        mctx = MetaVarContext()
+        real = Const("Real", ())
+        hole = mctx.mk_mvar("_h", LocalContext(), real)
+        add = Const("Real.add", ())
+        with pytest.raises(UnresolvedMVar):
+            check(App(App(add, Lit(1.0)), hole), real, env, LocalContext(),
+                  mctx)
+        with pytest.raises(KernelException) as caught:
+            check(App(App(add, real), hole), real, env, LocalContext(), mctx)
+        assert not isinstance(caught.value, UnresolvedMVar)

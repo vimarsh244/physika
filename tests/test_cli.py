@@ -66,3 +66,14 @@ def test_bad_arguments_are_usage_errors(program, tmp_path):
         assert message in result.stderr
         assert "Traceback" not in result.stderr
         assert result.stdout == ""
+
+
+def test_verbose_lists_deferred_constructs(tmp_path):
+    path = tmp_path / "deferred.phyk"
+    path.write_text("def f(x: ℝ): ℝ:\n    return real(x)\nf(2.0)\n",
+                    encoding="utf-8")
+    note = "In function 'f': call to 'real'"
+    quiet = _physika(path)
+    assert "CIC" not in quiet.stdout
+    assert "MVar" not in quiet.stdout
+    assert note in _physika(path, "--verbose").stdout

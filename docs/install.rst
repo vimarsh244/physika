@@ -37,3 +37,8 @@ Flags
 ``--no-run``
     Type check and generate code, but do not run the program. Combine it with
     the flags above to only print.
+
+``--verbose``
+    Also list the functions, methods and statements whose constructs the CIC
+    checker does not support yet. The Hindley-Milner type checker covers those,
+    so this is not an error report.
