@@ -5,6 +5,9 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def ke_wrt_vel(vel):
@@ -12,7 +15,7 @@ def ke_wrt_vel(vel):
     return particle2d.kinetic_energy()
 
 def ke_vy(vy):
-    p = Particle2d(pos0, torch.stack([torch.as_tensor(1.0), torch.as_tensor(vy)]), 2.0)
+    p = Particle2d(pos0, phyk_stack([1.0, vy]), 2.0)
     return p.kinetic_energy()
 
 def norm_sq_wrt_x(x):
@@ -31,7 +34,7 @@ class ExampleClass(nn.Module):
 class ScalarClass(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
+        self.x = phyk_tensor(x).to(torch.get_default_dtype())
 
     def return_member_variable(self):
         this = self
@@ -40,8 +43,8 @@ class ScalarClass(nn.Module):
 class Vec(nn.Module):
     def __init__(self, x, y):
         super().__init__()
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
-        self.y = torch.as_tensor(y).to(torch.get_default_dtype())
+        self.x = phyk_tensor(x).to(torch.get_default_dtype())
+        self.y = phyk_tensor(y).to(torch.get_default_dtype())
 
     def dot(self, other):
         this = self
@@ -59,13 +62,13 @@ class Vec(nn.Module):
 class Particle2d(nn.Module):
     def __init__(self, pos, vel, mass):
         super().__init__()
-        self.pos = torch.as_tensor(pos).to(torch.get_default_dtype())
-        self.vel = torch.as_tensor(vel).to(torch.get_default_dtype())
-        self.mass = torch.as_tensor(mass).to(torch.get_default_dtype())
+        self.pos = phyk_tensor(pos).to(torch.get_default_dtype())
+        self.vel = phyk_tensor(vel).to(torch.get_default_dtype())
+        self.mass = phyk_tensor(mass).to(torch.get_default_dtype())
 
     def kinetic_energy(self):
         this = self
-        return ((0.5 * self.mass) * torch.sum((self.vel * self.vel) if isinstance((self.vel * self.vel), torch.Tensor) else torch.tensor(float((self.vel * self.vel)))))
+        return ((0.5 * self.mass) * torch.sum(phyk_math_arg((self.vel * self.vel))))
 
     def step(self, force, dt):
         this = self
@@ -79,7 +82,7 @@ class Particle2d(nn.Module):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
+        self.x = phyk_tensor(x).to(torch.get_default_dtype())
 
 class B(nn.Module):
     def __init__(self, objA):
@@ -121,21 +124,21 @@ p1 = p.step(gravity, 0.5)
 print(p1.pos)
 p2 = p1.step(gravity, 0.5)
 print(p2.pos)
-v = torch.as_tensor(torch.tensor([2.0, 3.4], device=DEVICE)).requires_grad_(True).to(DEVICE)
+v = phyk_tensor(torch.tensor([2.0, 3.4], device=DEVICE)).requires_grad_(True)
 ke0_v = ke_wrt_vel(v)
 print(ke0_v)
 dKE_dv = compute_grad(lambda _dv: ke_wrt_vel(_dv), v)
 print(dKE_dv)
-vy0 = torch.tensor(3.0, requires_grad=True)
+vy0 = torch.tensor(3.0, device=DEVICE, requires_grad=True)
 print(ke_vy(vy0))
 print(compute_grad(lambda _dvy0: ke_vy(_dvy0), vy0))
-x0 = torch.tensor(3.0, requires_grad=True)
+x0 = torch.tensor(3.0, device=DEVICE, requires_grad=True)
 print(norm_sq_wrt_x(x0))
 print(compute_grad(lambda _dx0: norm_sq_wrt_x(_dx0), x0))
-x1 = torch.tensor(5.0, requires_grad=True)
+x1 = torch.tensor(5.0, device=DEVICE, requires_grad=True)
 vec = Vec(x1, 4.0).to(DEVICE)
 print(compute_grad(vec.norm_sq(), x1))
-x1 = torch.tensor(5.0, requires_grad=True)
+x1 = torch.tensor(5.0, device=DEVICE, requires_grad=True)
 vec = Vec(x1, 4.0).to(DEVICE)
 print(compute_grad(vec.x, x1))
 obj_A = A(1.0).to(DEVICE)

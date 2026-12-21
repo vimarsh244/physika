@@ -5,16 +5,19 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import simulate
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def spring_pendulum(x):
-    return torch.stack([torch.as_tensor(x[int(2)]), torch.as_tensor(x[int(3)]), torch.as_tensor(((((x[int(0)] * x[int(3)]) * x[int(3)]) - (9.81 * torch.cos(x[int(1)] if isinstance(x[int(1)], torch.Tensor) else torch.tensor(float(x[int(1)]))))) - (50.0 * (x[int(0)] - 1.0)))), torch.as_tensor((((0.0 - ((2.0 * x[int(2)]) * x[int(3)])) - (9.81 * torch.sin(x[int(1)] if isinstance(x[int(1)], torch.Tensor) else torch.tensor(float(x[int(1)]))))) / x[int(0)]))])
+    return phyk_stack([x[int(2)], x[int(3)], ((((x[int(0)] * x[int(3)]) * x[int(3)]) - (9.81 * torch.cos(phyk_math_arg(x[int(1)])))) - (50.0 * (x[int(0)] - 1.0))), (((0.0 - ((2.0 * x[int(2)]) * x[int(3)])) - (9.81 * torch.sin(phyk_math_arg(x[int(1)])))) / x[int(0)])])
 
 # === Classes ===
 class RK4(nn.Module):
     def __init__(self, dt):
         super().__init__()
-        self.dt = nn.Parameter(torch.as_tensor(dt))
+        self.dt = nn.Parameter(phyk_tensor(dt))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):

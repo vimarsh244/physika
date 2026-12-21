@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_math_arg
 
 # === Functions ===
 def get_2d_array_num_rows(x):
@@ -24,7 +25,7 @@ def lu_decomposition(A, b):
     for j in range(int(0), int(n_size)):
         max_row = j
         for i in range(int((j + 1)), int(n_size)):
-            if torch.abs(A[int(i), int(j)] if isinstance(A[int(i), int(j)], torch.Tensor) else torch.tensor(float(A[int(i), int(j)]))) > torch.abs(A[int(max_row), int(j)] if isinstance(A[int(max_row), int(j)], torch.Tensor) else torch.tensor(float(A[int(max_row), int(j)]))):
+            if torch.abs(phyk_math_arg(A[int(i), int(j)])) > torch.abs(phyk_math_arg(A[int(max_row), int(j)])):
                 max_row = i
         A_next = torch.zeros(int(n_size), int(n_size), device=DEVICE)
         L_next = torch.zeros(int(n_size), int(n_size), device=DEVICE)

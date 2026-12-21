@@ -5,6 +5,10 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_params
 
 # === Functions ===
 def hamiltonian(x):
@@ -21,7 +25,7 @@ def get_1d_array_length(x):
     return total
 
 def tanh(x):
-    return ((torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) - torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))) / (torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) + torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))))
+    return ((torch.exp(phyk_math_arg(x)) - torch.exp(phyk_math_arg((0.0 - x)))) / (torch.exp(phyk_math_arg(x)) + torch.exp(phyk_math_arg((0.0 - x)))))
 
 def loss(pred, true, N=None):
     if N is None:
@@ -29,16 +33,16 @@ def loss(pred, true, N=None):
     return (((pred[int(0)] - true[int(0)]) ** 2.0) + ((pred[int(1)] - true[int(1)]) ** 2.0))
 
 def rand_array(n, m, μ):
-    return torch.stack([torch.stack([(μ * torch.distributions.Normal(0.0, 1.0).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return torch.stack([torch.stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 # === Classes ===
 class HamiltonianNet(nn.Module):
     def __init__(self, W1, b1, W2, b2):
         super().__init__()
-        self.W1 = nn.Parameter(torch.as_tensor(W1))
-        self.b1 = nn.Parameter(torch.as_tensor(b1))
-        self.W2 = nn.Parameter(torch.as_tensor(W2))
-        self.b2 = nn.Parameter(torch.as_tensor(b2))
+        self.W1 = nn.Parameter(phyk_tensor(W1))
+        self.b1 = nn.Parameter(phyk_tensor(b1))
+        self.W2 = nn.Parameter(phyk_tensor(W2))
+        self.b2 = nn.Parameter(phyk_tensor(b2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
@@ -48,7 +52,7 @@ class HamiltonianNet(nn.Module):
         partial_H_over_partial_x = compute_grad(H, x)
         partial_h_over_partial_q = partial_H_over_partial_x[int(0), int(0)]
         partial_h_over_partial_p = partial_H_over_partial_x[int(1), int(0)]
-        return torch.stack([torch.as_tensor(partial_h_over_partial_p), torch.as_tensor((-partial_h_over_partial_q))])
+        return phyk_stack([partial_h_over_partial_p, (-partial_h_over_partial_q)])
 
     def train(self, train_X, train_y, epochs, lr):
         this = self
@@ -85,7 +89,7 @@ class HamiltonianNet(nn.Module):
                 self.learnable_params[int(idx)].copy_((self.learnable_params[int(idx)] - (lr * learnable_grads[int(idx)])))
 
 # === Program ===
-x = torch.as_tensor(torch.tensor([1, 0.5], device=DEVICE)).requires_grad_(True).to(DEVICE)
+x = phyk_tensor(torch.tensor([1, 0.5], device=DEVICE)).requires_grad_(True)
 H = hamiltonian(x)
 partial_H_over_partial_x = compute_grad(H, x)
 partial_H_over_partial_q = partial_H_over_partial_x[int(0)]

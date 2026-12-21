@@ -5,6 +5,7 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
 
 # === Functions ===
 def f(x):
@@ -38,7 +39,7 @@ def classify(x):
 class PiecewiseNet(nn.Module):
     def __init__(self, threshold):
         super().__init__()
-        self.threshold = nn.Parameter(torch.as_tensor(threshold))
+        self.threshold = nn.Parameter(phyk_tensor(threshold))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
@@ -57,8 +58,8 @@ class PiecewiseNet(nn.Module):
         return ((pred - target) ** 2)
 
 # === Program ===
-a = torch.tensor(2.0, requires_grad=True)
-b = torch.tensor((-1.5), requires_grad=True)
+a = torch.tensor(2.0, device=DEVICE, requires_grad=True)
+b = torch.tensor((-1.5), device=DEVICE, requires_grad=True)
 print(f(a))
 print(compute_grad(lambda _da: f(_da), a))
 print(f(b))
@@ -70,10 +71,10 @@ print(classify(2))
 print(classify(0))
 print(classify((-1)))
 net = PiecewiseNet(0.0)
-a = torch.tensor(2.0, requires_grad=True)
+a = torch.tensor(2.0, device=DEVICE, requires_grad=True)
 print(net(a))
 print(compute_grad(lambda _da: net(_da), a))
-b = torch.tensor((-1.5), requires_grad=True)
+b = torch.tensor((-1.5), device=DEVICE, requires_grad=True)
 print(net(b))
 print(compute_grad(lambda _db: net(_db), b))
 x = 0.3

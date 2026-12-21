@@ -5,6 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
 
 # === Functions ===
 def return_diff_list(x):
@@ -17,7 +19,7 @@ def f_scalar(x):
     return (x ** 2)
 
 def f_tensor(x):
-    return torch.sum((x ** 2) if isinstance((x ** 2), torch.Tensor) else torch.tensor(float((x ** 2))))
+    return torch.sum(phyk_math_arg((x ** 2)))
 
 def get_1d_list_length(x):
     total = 0
@@ -40,7 +42,7 @@ def f_return_list(x, y, z):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.ModuleList(x) if any(isinstance(i, nn.Module) for i in x) else torch.as_tensor(x).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in x) else list(x)
+        self.x = nn.ModuleList(x) if any(isinstance(i, nn.Module) for i in x) else phyk_tensor(x).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in x) else list(x)
 
     def get_list(self):
         this = self
@@ -56,7 +58,7 @@ class A(nn.Module):
 # === Program ===
 x = torch.tensor([1.0, 2.0, 3.0], device=DEVICE)
 y = torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE)
-complex_list = torch.tensor([1j, 2j, 3j], dtype=torch.tensor(1j).dtype)
+complex_list = torch.tensor([1j, 2j, 3j], dtype=torch.tensor(1j).dtype, device=DEVICE)
 simple_nested_list = [x, y]
 nested_list = [1, 2, x, [x, y]]
 mixed_list = [1, x, complex_list, [y, complex_list]]
@@ -67,7 +69,7 @@ print(simple_nested_list)
 print(nested_list)
 print(mixed_list)
 simple_index_x = x[int(0)]
-simple_complex_index = torch.tensor(complex_list[int(1)], dtype=torch.tensor(1j).dtype)
+simple_complex_index = torch.tensor(complex_list[int(1)], dtype=torch.tensor(1j).dtype, device=DEVICE)
 index_simple_nested_list = simple_nested_list[int(0)]
 index_nested_list = nested_list[int(3)]
 index_mixed_list = mixed_list[int(3)]

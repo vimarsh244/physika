@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def zero_1d_array(len):
@@ -38,7 +39,7 @@ def f(state, θ):
     Iext = θ[int(3)]
     dv = (((v - ((v ** 3) / 3.0)) - w) + Iext)
     dw = (eps * ((v + a) - (b * w)))
-    return torch.stack([torch.as_tensor(dv), torch.as_tensor(dw)])
+    return phyk_stack([dv, dw])
 
 def rk4_step(state, θ):
     k1 = f(state, θ)
@@ -61,26 +62,26 @@ def solver(θ):
         v_array = append(v_array, v)
         w_array = append(w_array, w)
         state = results
-    return torch.stack([torch.as_tensor(v_array), torch.as_tensor(w_array)])
+    return phyk_stack([v_array, w_array])
 
 def adjoint_grad(θ):
     states = solver(θ)
     v_array = states[int(0)]
     w_array = states[int(1)]
     m = get_1d_array_length(v_array)
-    s = torch.stack([torch.as_tensor(((v_array[int((m - 1))] - true_v[int((m - 1))]) / m)), torch.as_tensor(((w_array[int((m - 1))] - true_w[int((m - 1))]) / m))])
+    s = phyk_stack([((v_array[int((m - 1))] - true_v[int((m - 1))]) / m), ((w_array[int((m - 1))] - true_w[int((m - 1))]) / m)])
     L = zero_1d_array(4)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 2) - i)
         v = v_array[int(idx)]
         w = w_array[int(idx)]
-        state = torch.stack([torch.as_tensor(v), torch.as_tensor(w)])
+        state = phyk_stack([v, w])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
         L = L + (s @ J_theta)
         rv = ((v_array[int(idx)] - true_v[int(idx)]) / m)
         rw = ((w_array[int(idx)] - true_w[int(idx)]) / m)
-        residual = torch.stack([torch.as_tensor(rv), torch.as_tensor(rw)])
+        residual = phyk_stack([rv, rw])
         s = (residual + (s @ J_state))
     return L
 

@@ -1,7 +1,7 @@
 import re
 import copy
 import inspect
-from typing import Any, Sequence, Union, Callable, cast
+from typing import Any, Iterable, Optional, Sequence, Union, Callable, cast
 
 import torch
 import torch.nn as nn
@@ -13,20 +13,153 @@ import builtins
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 
+def phyk_tensor(x: Any, dtype: Optional[torch.dtype] = None) -> torch.Tensor:
+    """
+    Return ``x`` as a tensor on ``DEVICE``.
+
+    Every tensor that generated code builds from Python values goes through
+    this function (or one of the ``phyk_*`` helpers based on it), so that it
+    can be combined with other Physika tensors on a GPU.
+
+    Parameters
+    ----------
+    x : Any
+        Tensor, Python number or (nested) sequence of numbers.
+    dtype : torch.dtype, optional
+        Requested dtype. By default the dtype ``torch.as_tensor`` infers,
+        so tensors keep theirs and Python integers stay integers.
+
+    Returns
+    -------
+    torch.Tensor
+        ``x`` itself when it already is a tensor with that dtype on
+        ``DEVICE``. Moving a tensor keeps it differentiable.
+
+    Examples
+    --------
+    >>> from physika.runtime import phyk_tensor
+    >>> phyk_tensor(2).dtype
+    torch.int64
+    >>> phyk_tensor([1.0, 2.0]).shape
+    torch.Size([2])
+    """
+    return torch.as_tensor(x, dtype=dtype, device=DEVICE)
+
+
+def phyk_math_arg(x: Any) -> torch.Tensor:
+    """
+    Return ``x`` as a tensor on ``DEVICE`` that math functions accept.
+
+    Same as ``phyk_tensor`` except that real Python numbers become the
+    default floating point dtype. Complex numbers stay complex.
+
+    Parameters
+    ----------
+    x : Any
+        Tensor (dtype unchanged), sequence, or anything that converts to
+        ``float`` or ``complex``.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor on ``DEVICE``.
+
+    Examples
+    --------
+    >>> from physika.runtime import phyk_math_arg
+    >>> phyk_math_arg(2).dtype
+    torch.float32
+    >>> phyk_math_arg(2j).dtype
+    torch.complex64
+    """
+    if isinstance(x, (torch.Tensor, list, tuple)):
+        return phyk_tensor(x)
+    value: Union[float, complex]
+    try:
+        value = float(x)
+    except TypeError:
+        value = complex(x)
+    return phyk_tensor(value)
+
+
+def phyk_stack(elements: Iterable[Any],
+               dtype: Optional[torch.dtype] = None) -> torch.Tensor:
+    """
+    Stack numbers and tensors into one differentiable tensor on ``DEVICE``.
+
+    Parameters
+    ----------
+    elements : Iterable[Any]
+        Numbers or tensors of equal shape.
+    dtype : torch.dtype, optional
+        Dtype the elements are converted to before stacking.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor with a new leading axis.
+
+    Examples
+    --------
+    >>> import torch
+    >>> from physika.runtime import phyk_stack
+    >>> phyk_stack([1.0, torch.tensor(2.0)]).tolist()
+    [1.0, 2.0]
+    """
+    return torch.stack([phyk_tensor(e, dtype) for e in elements])
+
+
+def phyk_params(*params: Any) -> tuple[torch.Tensor, ...]:
+    """
+    Convert distribution parameters to tensors on ``DEVICE``.
+
+    ``torch.distributions`` samples on the device of its parameters, and
+    on the CPU when they are Python numbers.
+
+    Parameters
+    ----------
+    *params : Any
+        Numbers or tensors. Numbers take the dtype of the floating point
+        tensors they are combined with, or the default dtype.
+
+    Returns
+    -------
+    tuple[torch.Tensor, ...]
+        One tensor per parameter. Gradients flow to tensor parameters.
+
+    Examples
+    --------
+    >>> from physika.runtime import phyk_params
+    >>> mu, sigma = phyk_params(0.0, 1)
+    >>> mu.dtype, sigma.dtype
+    (torch.float32, torch.float32)
+    """
+    dtypes = [
+        p.dtype for p in params
+        if isinstance(p, torch.Tensor) and p.is_floating_point()
+    ]
+    dtype = dtypes[0] if dtypes else torch.get_default_dtype()
+    for other in dtypes[1:]:
+        dtype = torch.promote_types(dtype, other)
+    return tuple(
+        phyk_tensor(p, None if isinstance(p, torch.Tensor) else dtype)
+        for p in params)
+
+
 def tanh(x: Any) -> torch.Tensor:
     """Return the hyperbolic tangent of a scalar or tensor."""
-    return torch.tanh(torch.as_tensor(x))
+    return torch.tanh(phyk_tensor(x))
 
 
 def imag(x: Any) -> torch.Tensor:
     """Return the imaginary component, including zero for real inputs."""
-    value = torch.as_tensor(x)
+    value = phyk_tensor(x)
     return value.imag if value.is_complex() else torch.zeros_like(value)
 
 
 def atan2(y: Any, x: Any) -> torch.Tensor:
     """Return the quadrant-aware angle in radians for scalars or tensors."""
-    return torch.atan2(torch.as_tensor(y), torch.as_tensor(x))
+    return torch.atan2(phyk_tensor(y), phyk_tensor(x))
 
 
 def print(value: Any, unit_str: str = "") -> None:
@@ -119,8 +252,8 @@ def solve(*equations: str, **known_vars: float) -> tuple[torch.Tensor, ...]:
 
     dtype = torch.tensor(
         1j).dtype if use_complex else torch.get_default_dtype()
-    A = torch.zeros((n, n), dtype=dtype)
-    b = torch.zeros(n, dtype=dtype)
+    A = torch.zeros((n, n), dtype=dtype, device=DEVICE)
+    b = torch.zeros(n, dtype=dtype, device=DEVICE)
 
     for i, (lhs, rhs) in enumerate(parsed):
         b[i] = known_vars[lhs]
@@ -217,7 +350,7 @@ def train(
     epochs = int(epochs)
     for epoch in range(epochs):
         optimizer.zero_grad()
-        total_loss = torch.tensor(0.0, requires_grad=True)
+        total_loss = torch.tensor(0.0, device=DEVICE, requires_grad=True)
 
         for i in range(X.shape[0]):
             x_i = X[i].clone().requires_grad_(True)
@@ -343,7 +476,7 @@ def compute_grad(
         if isinstance(f, torch.Tensor):
             out = f
         else:
-            out = torch.tensor(float(f))
+            out = phyk_math_arg(f)
         grads = torch.autograd.grad(out,
                                     x,
                                     create_graph=False,
@@ -360,14 +493,14 @@ def compute_grad(
     if callable(f):
         # Evaluate f on a fresh leaf so the tape is always clean.
         if isinstance(x, torch.Tensor) and x.dim() > 0:
-            x_leaf = x.detach().clone().to(
+            x_leaf = phyk_tensor(x.detach().clone()).to(
                 torch.get_default_dtype()).requires_grad_(True)
         else:
-            x_val = x.item() if isinstance(x, torch.Tensor) else float(x)
-            x_leaf = torch.tensor(x_val, requires_grad=True)
+            x_val = x.item() if isinstance(x, torch.Tensor) else x
+            x_leaf = phyk_math_arg(x_val).requires_grad_(True)
         out = f(x_leaf)
         if not isinstance(out, torch.Tensor):
-            out = torch.tensor(float(out))
+            out = phyk_math_arg(out)
         if out.dim() == 0 or out.numel() == 1:
             # Scalar output
             (grad, ) = torch.autograd.grad(out, x_leaf)
@@ -385,7 +518,7 @@ def compute_grad(
         # Call autograd.grad directly on the pre-built graph.
         out = f
         if not isinstance(out, torch.Tensor):
-            out = torch.tensor(float(out))
+            out = phyk_math_arg(out)
         if out.dim() == 0 or out.numel() == 1:
             # Scalar output
             (grad, ) = torch.autograd.grad(out,
@@ -441,7 +574,7 @@ def simulate(
     >>> simulate(pendulum_model, [0.5, 0.0], 1000, 0.01)
     """
     import matplotlib.pyplot as plt
-    x = torch.as_tensor(x0).to(torch.get_default_dtype())
+    x = phyk_tensor(x0).to(torch.get_default_dtype())
     nsteps = int(nsteps)
     dt_val = float(dt) if isinstance(dt, torch.Tensor) else float(dt)
     trajectory = [x.detach().clone()]
@@ -449,7 +582,7 @@ def simulate(
         for i in range(nsteps):
             x = model(x)
             trajectory.append(x.detach().clone())
-    states = torch.stack(trajectory)
+    states = torch.stack(trajectory).cpu()  # matplotlib needs CPU arrays
     t = torch.arange(states.shape[0]).to(torch.get_default_dtype()) * dt_val
     if states.dim() == 1 or states.shape[-1] == 1:
         plt.figure(figsize=(10, 6))
@@ -779,13 +912,13 @@ def animate(func: Any, *args: Any) -> None:
             if isinstance(a, torch.Tensor):
                 call_args.append(a)
             else:
-                call_args.append(torch.tensor(float(a), requires_grad=True))
-        call_args.append(torch.tensor(float(t), requires_grad=True))
+                call_args.append(phyk_math_arg(a).requires_grad_(True))
+        call_args.append(phyk_math_arg(t).requires_grad_(True))
         for a in fixed_args[2:]:
             if isinstance(a, torch.Tensor):
                 call_args.append(a)
             else:
-                call_args.append(torch.tensor(float(a), requires_grad=True))
+                call_args.append(phyk_math_arg(a).requires_grad_(True))
 
         result = func(*call_args)
 
@@ -984,8 +1117,8 @@ def random_complex(*shape, scale=0.1):
     >>> x.dtype
     torch.complex64
     """
-    real = torch.randn(*shape) * scale
-    imag = torch.randn(*shape) * scale
+    real = torch.randn(*shape, device=DEVICE) * scale
+    imag = torch.randn(*shape, device=DEVICE) * scale
     return torch.complex(real, imag)
 
 

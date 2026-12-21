@@ -14,9 +14,9 @@ def f(x):
         return (-x)
 
 # === Program ===
-a = torch.tensor(3.0, requires_grad=True)
+a = torch.tensor(3.0, device=DEVICE, requires_grad=True)
 print(f(a))
 print(compute_grad(lambda _da: f(_da), a))
-b = torch.tensor((-2.0), requires_grad=True)
+b = torch.tensor((-2.0), device=DEVICE, requires_grad=True)
 print(f(b))
 print(compute_grad(lambda _db: f(_db), b))

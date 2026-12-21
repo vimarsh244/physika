@@ -5,6 +5,7 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 import sympy as sp
+from physika.runtime import phyk_math_arg
 
 # === Program ===
 x = sp.Symbol('x')
@@ -19,7 +20,7 @@ print(f.subs([(x, 3.0), (y, 4.0)]))
 f = (((x ** 3) + (2 * (x ** 2))) + x)
 print(sp.diff(f, x))
 expr = ((x ** 2) + (y ** 2))
-f = (lambda *args: sp.lambdify([x, y], expr, modules='torch')(*[torch.as_tensor(a).to(torch.get_default_dtype()) if not isinstance(a, torch.Tensor) else a for a in args]))
+f = (lambda *args: sp.lambdify([x, y], expr, modules='torch')(*[phyk_math_arg(a) for a in args]))
 print(f(3.0, 4.0))
 eq = sp.Eq(((2.0 * x) + 3.0), 7.0)
 print(sp.solve(eq, x))

@@ -5,6 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def zero_1d_array(len):
@@ -81,16 +83,16 @@ def solver(ρ):
         p = solve_pressure(p, rhs)
         u = apply_u_bc((u_tent - ((time_step_length / ρ) * central_difference_x(p))))
         v = apply_v_bc((v_tent - ((time_step_length / ρ) * central_difference_y(p))))
-    return torch.stack([torch.as_tensor(u), torch.as_tensor(v), torch.as_tensor(p)])
+    return phyk_stack([u, v, p])
 
 def calculate_loss(ρ):
     predictions = solver(ρ)
     pred_u = predictions[int(0)]
     pred_v = predictions[int(1)]
     pred_p = predictions[int(2)]
-    loss_u = torch.mean(((pred_u - true_u) ** 2) if isinstance(((pred_u - true_u) ** 2), torch.Tensor) else torch.tensor(float(((pred_u - true_u) ** 2))))
-    loss_v = torch.mean(((pred_v - true_v) ** 2) if isinstance(((pred_v - true_v) ** 2), torch.Tensor) else torch.tensor(float(((pred_v - true_v) ** 2))))
-    loss_p = torch.mean(((pred_p - true_p) ** 2) if isinstance(((pred_p - true_p) ** 2), torch.Tensor) else torch.tensor(float(((pred_p - true_p) ** 2))))
+    loss_u = torch.mean(phyk_math_arg(((pred_u - true_u) ** 2)))
+    loss_v = torch.mean(phyk_math_arg(((pred_v - true_v) ** 2)))
+    loss_p = torch.mean(phyk_math_arg(((pred_p - true_p) ** 2)))
     loss = ((loss_u + loss_v) + loss_p)
     return loss
 
@@ -102,8 +104,8 @@ def adam(ρ, g, m, v, t, lr):
     v_new = ((β2 * v) + ((1.0 - β2) * (g ** 2)))
     m_hat = (m_new / (1.0 - (β1 ** t)))
     v_hat = (v_new / (1.0 - (β2 ** t)))
-    ρ_new = (ρ - ((lr * m_hat) / (torch.sqrt(v_hat if isinstance(v_hat, torch.Tensor) else torch.tensor(float(v_hat))) + ε)))
-    return torch.stack([torch.as_tensor(ρ_new), torch.as_tensor(m_new), torch.as_tensor(v_new), torch.as_tensor((t + 1.0))])
+    ρ_new = (ρ - ((lr * m_hat) / (torch.sqrt(phyk_math_arg(v_hat)) + ε)))
+    return phyk_stack([ρ_new, m_new, v_new, (t + 1.0)])
 
 # === Program ===
 n_points = 21
@@ -129,7 +131,7 @@ true_solution = solver(true_ρ)
 true_u = true_solution[int(0)]
 true_v = true_solution[int(1)]
 true_p = true_solution[int(2)]
-ρ = torch.tensor(3.0, requires_grad=True)
+ρ = torch.tensor(3.0, device=DEVICE, requires_grad=True)
 m_adam, v_adam, t_adam, lr = 0.0, 0.0, 1.0, 0.01
 epochs = 1
 for i in range(int(0), int(epochs)):

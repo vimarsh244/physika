@@ -5,16 +5,19 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import simulate
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def pendulum(x):
-    return torch.stack([torch.as_tensor(x[int(1)]), torch.as_tensor((0.0 - ((9.81 / 1.0) * torch.sin(x[int(0)] if isinstance(x[int(0)], torch.Tensor) else torch.tensor(float(x[int(0)]))))))])
+    return phyk_stack([x[int(1)], (0.0 - ((9.81 / 1.0) * torch.sin(phyk_math_arg(x[int(0)]))))])
 
 # === Classes ===
 class RK4(nn.Module):
     def __init__(self, dt):
         super().__init__()
-        self.dt = nn.Parameter(torch.as_tensor(dt))
+        self.dt = nn.Parameter(phyk_tensor(dt))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
