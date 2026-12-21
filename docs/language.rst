@@ -69,6 +69,10 @@ list
    simple_nested_list: list = [x, y]
    nested_list: list = [1, 2, x, [x, y]]
 
+A parameter that receives a list must be declared ``list``. This includes
+``∇(L, params)`` for a list of parameters: the result is a list with one
+gradient per parameter.
+
 string
 ~~~~~~
 
@@ -185,6 +189,10 @@ Output::
 Output::
 
    2.0 ∈ ℝ
+
+``ℕ``, ``ℤ`` and ``ℝ`` values are compared as real numbers, so ``j < 0.5`` is
+valid for ``j : ℕ`` and holds for ``j = 0`` only. ``ℂ`` values can be compared
+with ``==`` and ``!=`` but have no order.
 
 
 Gradients
@@ -341,7 +349,9 @@ Type Representations
 Every expression is assigned one of these types:
 
 - ``TScalar`` — A scalar ground type: ``ℝ``, ``ℕ``, ``ℂ``, or ``string``.
-- ``TVar`` — An unknown type variable used during unification, (``α0``, ``α1``, etc).
+- ``TVar`` — An unknown type variable used during unification, (``α0``, ``α1``, etc). It is also the type of a result
+  that the checker cannot know, such as ``torch.cumsum(x, 0)``. Arithmetic, indexing and calls on an unknown value give an
+  unknown value, never ``ℝ`` by default.
 - ``TDim`` — An unknown dimension resolved at unification step (``δ0``, ``δ1``, etc).
 - ``TTensor`` — A tensor type ``ℝ[d0, d1, ...]`` whose dimensions are one of:
 
@@ -697,14 +707,17 @@ The result type equals the operand type::
 
 Resolution order:
 
-1. **Built-in elementwise** (``exp``, ``sin``, ``cos``, ``sqrt``, ``abs``,
-   ``tanh``, ``log``, ``real``, ``imag``): preserve the shape of their
-   first argument.
+1. **Built-in functions**: ``exp``, ``sin``, ``cos``, ``sqrt``, ``tanh`` and
+   ``log`` keep the type of their first argument. ``abs``, ``real`` and
+   ``imag`` also turn ``ℂ`` into ``ℝ``. ``zeros(n, m)`` is ``ℝ[n, m]``,
+   ``reshape(x, m)`` is ``ℝ[m]`` and ``len`` is ``ℕ``.
 2. **Built-in reduction** (``sum``): ``ℝ``.
-3. **grad(f, x)**: same type as ``x``.
+3. **grad(f, x)**: same type as ``x``. For a list, the list of the element types.
 4. **User-defined functions** in ``func_env``: each argument is unified against its declared parameter type and
    the declared return type is returned. The number of arguments received and declared are also checked.
-5. Unknown call target returns ``(None, s)``.
+5. A name that the generated code can call (runtime helpers, Python built-ins, values of the program) but whose type is not
+   known returns a fresh ``TVar``.
+6. Any other name is an error: ``Undefined function 'name'``.
 
 ::
 
@@ -756,7 +769,8 @@ introduced instead:
 Handles six comparison operators: ``cond_eq`` (``==``), ``cond_neq`` (``!=``),
 ``cond_lt`` (``<``), ``cond_gt`` (``>``), ``cond_leq`` (``<=``), ``cond_geq`` (``>=``).
 
-Both operands are inferred and their resolved types are unified (type error reported if unification fails).
+Both operands are inferred and checked by ``comparison_error``: ``ℕ`` and ``ℝ`` are comparable, ``ℂ`` only with ``==`` and
+``!=``, an unknown operand is accepted, and any other pair must have the same type.
 The return type is the inferred left operand type. If this is ``None`` the right operand type is used. Finally, if both are ``None`` the
 fallback is ``ℝ``::
 
