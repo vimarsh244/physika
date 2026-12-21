@@ -134,6 +134,16 @@ Output::
 
    9.0 ∈ ℝ
 
+A function can return several values, separated by commas in both the return
+type and the ``return`` statement:
+
+.. code-block:: text
+
+   def bounds(x : ℝ, dx : ℝ): ℝ, ℝ:
+       return x - dx, x + dx
+
+   lo, hi = bounds(2.0, 0.5)
+
 Symbolic expression
 -------------------
 

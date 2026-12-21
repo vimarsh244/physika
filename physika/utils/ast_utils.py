@@ -1389,7 +1389,9 @@ def emit_body_stmts(
             cond_code = condition_to_expr(cond)
             then_code = ast_to_torch_expr(then_expr)
             else_code = ast_to_torch_expr(else_expr)
-            if scalar_only:
+            is_tuple = isinstance(then_expr,
+                                  tuple) and then_expr[0] == "tuple_return"
+            if scalar_only or is_tuple:
                 # Scalar functions: use Python if/else so recursion works
                 lines.append(f"{prefix}if {cond_code}:")
                 lines.append(f"{prefix}    return {then_code}")

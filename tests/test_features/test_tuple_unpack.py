@@ -86,7 +86,8 @@ class TestTupleUnpack:
         """
         rules = TupleUnpackFeature().forward_rules()
         assert set(rules.keys()) == {
-            "expr_list", "loop_tuple_unpack", "stmt_tuple_unpack"
+            "expr_list", "tuple_return", "loop_tuple_unpack",
+            "stmt_tuple_unpack"
         }
         assert callable(rules["loop_tuple_unpack"])
         assert callable(rules["stmt_tuple_unpack"])

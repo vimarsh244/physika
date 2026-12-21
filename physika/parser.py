@@ -300,7 +300,7 @@ def p_import_list_multiple(p):
 
 # Statements
 def p_statement_function(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     name, params, return_type, body = p[2], p[4], p[7], p[12]
 
     func_def = {
@@ -316,7 +316,7 @@ def p_statement_function(p):
 
 
 def p_statement_function_with_body(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT func_body_stmts RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     # def funcname(params): return_type:
     #     stmt1
     #     stmt2
@@ -340,7 +340,7 @@ def p_statement_function_with_body(p):
 
 
 def p_statement_function_body_only(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT func_body_stmts DEDENT"""  # noqa: E501
     # Function with return statements that live inside if/else branches.
     # Used when every code path ends with a return inside a conditional
     # Example:
@@ -375,6 +375,23 @@ def p_statement_function_body_only(p):
 
     symbol_table[name] = {"type": "function", "value": func_def}
     p[0] = ("func_def", name)
+
+
+def p_return_value_single(p):
+    """return_value : func_expr"""
+    # return expr
+    p[0] = p[1]
+
+
+def p_return_value_tuple(p):
+    """return_value : return_expr_list"""
+    # Several returned values, as in class methods.
+    # Example:
+    #   def f(x: ℝ): ℝ, ℝ:
+    #       return x, 2.0 * x
+    # Returns:
+    #   ("tuple_return", expr1, expr2, ...)
+    p[0] = ("tuple_return", *p[1])
 
 
 def p_func_body_stmts_single(p):
@@ -427,7 +444,7 @@ def p_func_body_stmt_call(p):
 
 
 def p_func_body_stmt_if_return(p):
-    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     # Early-return, no else branch.
     # if cond:
     #   return expr
@@ -441,7 +458,7 @@ def p_func_body_stmt_if_return(p):
 
 
 def p_func_body_stmt_if_else_return(p):
-    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT ELSE COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT ELSE COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     # Both branches return immediately.
 
     # Parameters:
@@ -658,7 +675,7 @@ def p_condition_geq(p):
 
 
 def p_statement_function_with_loop(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_init FOR ID COLON NEWLINE INDENT func_loop_body DEDENT NEWLINE RETURN func_expr DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT func_init FOR ID COLON NEWLINE INDENT func_loop_body DEDENT NEWLINE RETURN func_expr DEDENT"""  # noqa: E501
     # def funcname(params): return_type:
     #     init_stmts
     #     for i:
