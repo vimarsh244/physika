@@ -4,8 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -25,7 +27,7 @@ def neighbor_search(positions, cutoff):
     for sender in range(int(0), int(num_atoms)):
         for receiver in range(int(0), int(num_atoms)):
             vector = (positions[int(receiver)] - positions[int(sender)])
-            distance = torch.sqrt(_math_tensor(torch.sum(_math_tensor((vector * vector)))))
+            distance = torch.sqrt(phyk_math_arg(torch.sum(phyk_math_arg((vector * vector)))))
             if distance > 0.0:
                 if distance < cutoff:
                     num_edges = num_edges + 1
@@ -34,15 +36,15 @@ def neighbor_search(positions, cutoff):
     for sender in range(int(0), int(num_atoms)):
         for receiver in range(int(0), int(num_atoms)):
             vector = (positions[int(receiver)] - positions[int(sender)])
-            distance = torch.sqrt(_math_tensor(torch.sum(_math_tensor((vector * vector)))))
+            distance = torch.sqrt(phyk_math_arg(torch.sum(phyk_math_arg((vector * vector)))))
             if distance > 0.0:
                 if distance < cutoff:
-                    edge_index[:, _physika_index(edge)] = torch.stack([torch.as_tensor(sender), torch.as_tensor(receiver)])
+                    edge_index[:, _physika_index(edge)] = phyk_stack([sender, receiver])
                     edge = edge + 1
     return edge_index
 
 def node_embedding(node_attrs, w):
-    return ((node_attrs @ w) / torch.sqrt(_math_tensor(num_elements)))
+    return ((node_attrs @ w) / torch.sqrt(phyk_math_arg(num_elements)))
 
 def edge_vectors(positions, edge_index):
     num_edges = len(edge_index[int(0)])
@@ -54,7 +56,7 @@ def edge_vectors(positions, edge_index):
 
 def edge_lengths(vectors):
     x, y, z = vectors[:, int(0)], vectors[:, int(1)], vectors[:, int(2)]
-    return torch.sqrt(_math_tensor((((x * x) + (y * y)) + (z * z))))
+    return torch.sqrt(phyk_math_arg((((x * x) + (y * y)) + (z * z))))
 
 def radial_embedding(lengths):
     num_edges = len(lengths)
@@ -62,7 +64,7 @@ def radial_embedding(lengths):
     x = (lengths / r_cut)
     f_cut = (((1.0 - ((((p_env + 1.0) * (p_env + 2.0)) / 2.0) * (x ** p_env))) + ((p_env * (p_env + 2.0)) * (x ** (p_env + 1.0)))) - (((p_env * (p_env + 1.0)) / 2.0) * (x ** (p_env + 2.0))))
     for n in range(int(0), int(num_bessel)):
-        edge_feats[:, int(n)] = (((torch.sqrt(_math_tensor((2.0 / r_cut))) * torch.sin(_math_tensor(((((n + 1.0) * π) * lengths) / r_cut)))) / lengths) * f_cut)
+        edge_feats[:, int(n)] = (((torch.sqrt(phyk_math_arg((2.0 / r_cut))) * torch.sin(phyk_math_arg(((((n + 1.0) * π) * lengths) / r_cut)))) / lengths) * f_cut)
     return edge_feats
 
 def Y0(vectors, lengths):
@@ -73,31 +75,31 @@ def Y0(vectors, lengths):
 def Y1(vectors, lengths):
     results = torch.zeros(int(len(lengths)), int(3), device=DEVICE)
     x, y, z = (vectors[:, int(0)] / lengths), (vectors[:, int(1)] / lengths), (vectors[:, int(2)] / lengths)
-    results[:, int(0)] = (torch.sqrt(_math_tensor(3.0)) * x)
-    results[:, int(1)] = (torch.sqrt(_math_tensor(3.0)) * y)
-    results[:, int(2)] = (torch.sqrt(_math_tensor(3.0)) * z)
+    results[:, int(0)] = (torch.sqrt(phyk_math_arg(3.0)) * x)
+    results[:, int(1)] = (torch.sqrt(phyk_math_arg(3.0)) * y)
+    results[:, int(2)] = (torch.sqrt(phyk_math_arg(3.0)) * z)
     return results
 
 def Y2(vectors, lengths):
     results = torch.zeros(int(len(lengths)), int(5), device=DEVICE)
     x, y, z = (vectors[:, int(0)] / lengths), (vectors[:, int(1)] / lengths), (vectors[:, int(2)] / lengths)
-    results[:, int(0)] = ((torch.sqrt(_math_tensor(15.0)) * x) * z)
-    results[:, int(1)] = ((torch.sqrt(_math_tensor(15.0)) * x) * y)
-    results[:, int(2)] = (torch.sqrt(_math_tensor(5.0)) * ((y * y) - (0.5 * ((x * x) + (z * z)))))
-    results[:, int(3)] = ((torch.sqrt(_math_tensor(15.0)) * y) * z)
-    results[:, int(4)] = ((torch.sqrt(_math_tensor(15.0)) / 2.0) * ((z * z) - (x * x)))
+    results[:, int(0)] = ((torch.sqrt(phyk_math_arg(15.0)) * x) * z)
+    results[:, int(1)] = ((torch.sqrt(phyk_math_arg(15.0)) * x) * y)
+    results[:, int(2)] = (torch.sqrt(phyk_math_arg(5.0)) * ((y * y) - (0.5 * ((x * x) + (z * z)))))
+    results[:, int(3)] = ((torch.sqrt(phyk_math_arg(15.0)) * y) * z)
+    results[:, int(4)] = ((torch.sqrt(phyk_math_arg(15.0)) / 2.0) * ((z * z) - (x * x)))
     return results
 
 def Y3(vectors, lengths):
     results = torch.zeros(int(len(lengths)), int(7), device=DEVICE)
     x, y, z = (vectors[:, int(0)] / lengths), (vectors[:, int(1)] / lengths), (vectors[:, int(2)] / lengths)
-    results[:, int(0)] = (torch.sqrt(_math_tensor((35.0 / 8.0))) * ((((3.0 * x) * z) * z) - ((x * x) * x)))
-    results[:, int(1)] = (((torch.sqrt(_math_tensor(105.0)) * x) * y) * z)
-    results[:, int(2)] = ((torch.sqrt(_math_tensor((21.0 / 8.0))) * x) * ((((4.0 * y) * y) - (x * x)) - (z * z)))
-    results[:, int(3)] = (((torch.sqrt(_math_tensor(7.0)) / 2.0) * y) * ((((2.0 * y) * y) - ((3.0 * x) * x)) - ((3.0 * z) * z)))
-    results[:, int(4)] = ((torch.sqrt(_math_tensor((21.0 / 8.0))) * z) * ((((4.0 * y) * y) - (x * x)) - (z * z)))
-    results[:, int(5)] = (((torch.sqrt(_math_tensor(105.0)) / 2.0) * y) * ((z * z) - (x * x)))
-    results[:, int(6)] = (torch.sqrt(_math_tensor((35.0 / 8.0))) * (((z * z) * z) - (((3.0 * x) * x) * z)))
+    results[:, int(0)] = (torch.sqrt(phyk_math_arg((35.0 / 8.0))) * ((((3.0 * x) * z) * z) - ((x * x) * x)))
+    results[:, int(1)] = (((torch.sqrt(phyk_math_arg(105.0)) * x) * y) * z)
+    results[:, int(2)] = ((torch.sqrt(phyk_math_arg((21.0 / 8.0))) * x) * ((((4.0 * y) * y) - (x * x)) - (z * z)))
+    results[:, int(3)] = (((torch.sqrt(phyk_math_arg(7.0)) / 2.0) * y) * ((((2.0 * y) * y) - ((3.0 * x) * x)) - ((3.0 * z) * z)))
+    results[:, int(4)] = ((torch.sqrt(phyk_math_arg((21.0 / 8.0))) * z) * ((((4.0 * y) * y) - (x * x)) - (z * z)))
+    results[:, int(5)] = (((torch.sqrt(phyk_math_arg(105.0)) / 2.0) * y) * ((z * z) - (x * x)))
+    results[:, int(6)] = (torch.sqrt(phyk_math_arg((35.0 / 8.0))) * (((z * z) * z) - (((3.0 * x) * x) * z)))
     return results
 
 def spherical_harmonics(vectors, lengths):
@@ -110,16 +112,16 @@ def spherical_harmonics(vectors, lengths):
     return edge_attrs
 
 def linear_up(node_feats, w):
-    return ((node_feats @ w) / torch.sqrt(_math_tensor(num_channels)))
+    return ((node_feats @ w) / torch.sqrt(phyk_math_arg(num_channels)))
 
 def silu(x):
-    return ((silu_norm * x) / (1.0 + torch.exp(_math_tensor((-x)))))
+    return ((silu_norm * x) / (1.0 + torch.exp(phyk_math_arg((-x)))))
 
 def radial_mlp(edge_feats, w1, w2, w3, w4):
-    h1 = silu(((edge_feats @ w1) / torch.sqrt(_math_tensor(num_bessel))))
-    h2 = silu(((h1 @ w2) / torch.sqrt(_math_tensor(radial_hidden))))
-    h3 = silu(((h2 @ w3) / torch.sqrt(_math_tensor(radial_hidden))))
-    return ((h3 @ w4) / torch.sqrt(_math_tensor(radial_hidden)))
+    h1 = silu(((edge_feats @ w1) / torch.sqrt(phyk_math_arg(num_bessel))))
+    h2 = silu(((h1 @ w2) / torch.sqrt(phyk_math_arg(radial_hidden))))
+    h3 = silu(((h2 @ w3) / torch.sqrt(phyk_math_arg(radial_hidden))))
+    return ((h3 @ w4) / torch.sqrt(phyk_math_arg(radial_hidden)))
 
 def conv_tp(node_feats_up, edge_attrs, tp_weights, edge_index):
     num_edges = len(edge_attrs)
@@ -148,10 +150,10 @@ def neighbor_sum(mji, edge_index, num_atoms):
 def linear(message, w0, w1, w2, w3):
     num_atoms = len(message)
     out = torch.zeros(int(num_atoms), int(num_channels), int(16), device=DEVICE)
-    out[:, :, int(0):int(1)] = ((w0 @ message[:, :, int(0):int(1)]) / torch.sqrt(_math_tensor(num_channels)))
-    out[:, :, int(1):int(4)] = ((w1 @ message[:, :, int(1):int(4)]) / torch.sqrt(_math_tensor(num_channels)))
-    out[:, :, int(4):int(9)] = ((w2 @ message[:, :, int(4):int(9)]) / torch.sqrt(_math_tensor(num_channels)))
-    out[:, :, int(9):int(16)] = ((w3 @ message[:, :, int(9):int(16)]) / torch.sqrt(_math_tensor(num_channels)))
+    out[:, :, int(0):int(1)] = ((w0 @ message[:, :, int(0):int(1)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(1):int(4)] = ((w1 @ message[:, :, int(1):int(4)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(4):int(9)] = ((w2 @ message[:, :, int(4):int(9)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(9):int(16)] = ((w3 @ message[:, :, int(9):int(16)]) / torch.sqrt(phyk_math_arg(num_channels)))
     return (out / avg_num_neighbors)
 
 def B_features_1(A, U):
@@ -212,27 +214,27 @@ def skip_tp(node_feats, node_attrs, w):
     for atom in range(int(0), int(num_atoms)):
         for z in range(int(0), int(num_elements)):
             if node_attrs[int(atom), int(z)] == 1.0:
-                sc[int(atom)] = ((node_feats[int(atom)] @ w[:, int(z), :]) / torch.sqrt(_math_tensor((num_channels * num_elements))))
+                sc[int(atom)] = ((node_feats[int(atom)] @ w[:, int(z), :]) / torch.sqrt(phyk_math_arg((num_channels * num_elements))))
     return sc
 
 def node_update(m, sc, wp):
-    return (((m @ wp) / torch.sqrt(_math_tensor(num_channels))) + sc)
+    return (((m @ wp) / torch.sqrt(phyk_math_arg(num_channels))) + sc)
 
 def node_update_vectors(mv, wp):
     num_atoms = len(mv)
     out = torch.zeros(int(num_atoms), int(num_channels), int(3), device=DEVICE)
     for atom in range(int(0), int(num_atoms)):
-        out[int(atom)] = ((wp @ mv[int(atom)]) / torch.sqrt(_math_tensor(num_channels)))
+        out[int(atom)] = ((wp @ mv[int(atom)]) / torch.sqrt(phyk_math_arg(num_channels)))
     return out
 
 def readout(node_feats, w):
-    return ((node_feats @ w) / torch.sqrt(_math_tensor(num_channels)))
+    return ((node_feats @ w) / torch.sqrt(phyk_math_arg(num_channels)))
 
 def linear_up_vectors(node_vecs, w):
     num_atoms = len(node_vecs)
     out = torch.zeros(int(num_atoms), int(num_channels), int(3), device=DEVICE)
     for atom in range(int(0), int(num_atoms)):
-        out[int(atom)] = ((w @ node_vecs[int(atom)]) / torch.sqrt(_math_tensor(num_channels)))
+        out[int(atom)] = ((w @ node_vecs[int(atom)]) / torch.sqrt(phyk_math_arg(num_channels)))
     return out
 
 def neighbor_sum_second(mji, edge_index, num_atoms):
@@ -257,36 +259,36 @@ def conv_tp_second(up, up_vecs, edge_attrs, tp_weights, edge_index):
         y3[:, int(0)] = edge_attrs[int(edge), int(9):int(16)]
         d = (v @ y1)
         mji[int(edge), :, int(0)] = ((tp_weights[int(edge), int(0):int(128)] * s) * edge_attrs[int(edge), int(0)])
-        mji[int(edge), :, int(1)] = ((tp_weights[int(edge), int(128):int(256)] * d[:, int(0)]) / torch.sqrt(_math_tensor(3.0)))
+        mji[int(edge), :, int(1)] = ((tp_weights[int(edge), int(128):int(256)] * d[:, int(0)]) / torch.sqrt(phyk_math_arg(3.0)))
         for m in range(int(0), int(3)):
             a = (v @ (cg_121[:, :, int(m)] @ y2))
             mji[int(edge), :, _physika_index((2 + m))] = ((tp_weights[int(edge), int(256):int(384)] * s) * y1[int(m), int(0)])
             mji[int(edge), :, _physika_index((5 + m))] = ((tp_weights[int(edge), int(384):int(512)] * v[:, int(m)]) * edge_attrs[int(edge), int(0)])
-            mji[int(edge), :, _physika_index((8 + m))] = ((tp_weights[int(edge), int(512):int(640)] * torch.sqrt(_math_tensor(3.0))) * a[:, int(0)])
+            mji[int(edge), :, _physika_index((8 + m))] = ((tp_weights[int(edge), int(512):int(640)] * torch.sqrt(phyk_math_arg(3.0))) * a[:, int(0)])
         for m in range(int(0), int(5)):
             b = (v @ (cg_112[:, :, int(m)] @ y1))
             c = (v @ (cg_132[:, :, int(m)] @ y3))
             mji[int(edge), :, _physika_index((11 + m))] = ((tp_weights[int(edge), int(640):int(768)] * s) * y2[int(m), int(0)])
-            mji[int(edge), :, _physika_index((16 + m))] = ((tp_weights[int(edge), int(768):int(896)] * torch.sqrt(_math_tensor(5.0))) * b[:, int(0)])
-            mji[int(edge), :, _physika_index((21 + m))] = ((tp_weights[int(edge), int(896):int(1024)] * torch.sqrt(_math_tensor(5.0))) * c[:, int(0)])
+            mji[int(edge), :, _physika_index((16 + m))] = ((tp_weights[int(edge), int(768):int(896)] * torch.sqrt(phyk_math_arg(5.0))) * b[:, int(0)])
+            mji[int(edge), :, _physika_index((21 + m))] = ((tp_weights[int(edge), int(896):int(1024)] * torch.sqrt(phyk_math_arg(5.0))) * c[:, int(0)])
         for m in range(int(0), int(7)):
             d3 = (v @ (cg_123[:, :, int(m)] @ y2))
             mji[int(edge), :, _physika_index((26 + m))] = ((tp_weights[int(edge), int(1024):int(1152)] * s) * y3[int(m), int(0)])
-            mji[int(edge), :, _physika_index((33 + m))] = ((tp_weights[int(edge), int(1152):int(1280)] * torch.sqrt(_math_tensor(7.0))) * d3[:, int(0)])
+            mji[int(edge), :, _physika_index((33 + m))] = ((tp_weights[int(edge), int(1152):int(1280)] * torch.sqrt(phyk_math_arg(7.0))) * d3[:, int(0)])
     return mji
 
 def linear_second(message, w0, w1, w2, w3, w4, w5, w6, w7, w8, w9):
     num_atoms = len(message)
     out = torch.zeros(int(num_atoms), int(num_channels), int(16), device=DEVICE)
-    out[:, :, int(0):int(1)] = (((w0 @ message[:, :, int(0):int(1)]) + (w1 @ message[:, :, int(1):int(2)])) / torch.sqrt(_math_tensor(256.0)))
-    out[:, :, int(1):int(4)] = ((((w2 @ message[:, :, int(2):int(5)]) + (w3 @ message[:, :, int(5):int(8)])) + (w4 @ message[:, :, int(8):int(11)])) / torch.sqrt(_math_tensor(384.0)))
-    out[:, :, int(4):int(9)] = ((((w5 @ message[:, :, int(11):int(16)]) + (w6 @ message[:, :, int(16):int(21)])) + (w7 @ message[:, :, int(21):int(26)])) / torch.sqrt(_math_tensor(384.0)))
-    out[:, :, int(9):int(16)] = (((w8 @ message[:, :, int(26):int(33)]) + (w9 @ message[:, :, int(33):int(40)])) / torch.sqrt(_math_tensor(256.0)))
+    out[:, :, int(0):int(1)] = (((w0 @ message[:, :, int(0):int(1)]) + (w1 @ message[:, :, int(1):int(2)])) / torch.sqrt(phyk_math_arg(256.0)))
+    out[:, :, int(1):int(4)] = ((((w2 @ message[:, :, int(2):int(5)]) + (w3 @ message[:, :, int(5):int(8)])) + (w4 @ message[:, :, int(8):int(11)])) / torch.sqrt(phyk_math_arg(384.0)))
+    out[:, :, int(4):int(9)] = ((((w5 @ message[:, :, int(11):int(16)]) + (w6 @ message[:, :, int(16):int(21)])) + (w7 @ message[:, :, int(21):int(26)])) / torch.sqrt(phyk_math_arg(384.0)))
+    out[:, :, int(9):int(16)] = (((w8 @ message[:, :, int(26):int(33)]) + (w9 @ message[:, :, int(33):int(40)])) / torch.sqrt(phyk_math_arg(256.0)))
     return (out / avg_num_neighbors)
 
 def readout2(node_feats, w1, w2):
-    hidden = silu(((node_feats @ w1) / torch.sqrt(_math_tensor(num_channels))))
-    return ((hidden @ w2) / torch.sqrt(_math_tensor(16.0)))
+    hidden = silu(((node_feats @ w1) / torch.sqrt(phyk_math_arg(num_channels))))
+    return ((hidden @ w2) / torch.sqrt(phyk_math_arg(16.0)))
 
 def mace_energy(positions, numbers):
     num_atoms = len(positions)
@@ -313,11 +315,11 @@ def mace_energy(positions, numbers):
     node_feats2 = node_update(weighted_sum(B_features_1(message2, U1), B_features_2(message2, U2), B_features_3(message2, U3), node_attrs, w2_prod1, w2_prod2, w2_prod3), sc2, w2_p)
     node_energies2 = readout2(node_feats2, w2_ro1, w2_ro2)
     atom_energies = (node_attrs @ atomic_energies)
-    energy = ((torch.sum(_math_tensor(atom_energies)) + (scale * (torch.sum(_math_tensor(node_energies)) + torch.sum(_math_tensor(node_energies2))))) + (shift * num_atoms))
+    energy = ((torch.sum(phyk_math_arg(atom_energies)) + (scale * (torch.sum(phyk_math_arg(node_energies)) + torch.sum(phyk_math_arg(node_energies2))))) + (shift * num_atoms))
     return energy
 
 # === Program ===
-water_positions = torch.as_tensor(torch.tensor([[0.0, 0.0, 0.0], [1.3035, 0.121, (-0.0361)], [0.0387, 1.0143, (-0.0409)]], device=DEVICE)).requires_grad_(True).to(DEVICE)
+water_positions = phyk_tensor(torch.tensor([[0.0, 0.0, 0.0], [1.3035, 0.121, (-0.0361)], [0.0387, 1.0143, (-0.0409)]], device=DEVICE)).requires_grad_(True)
 water_numbers = torch.tensor([8.0, 1.0, 1.0], device=DEVICE)
 methane_positions = torch.tensor([[0.0, 0.0, 0.0], [0.629, 0.629, 0.629], [(-0.629), (-0.629), 0.629], [(-0.629), 0.629, (-0.629)], [0.629, (-0.629), (-0.629)]], device=DEVICE)
 methane_numbers = torch.tensor([6.0, 1.0, 1.0, 1.0, 1.0], device=DEVICE)
@@ -333,7 +335,7 @@ edge_index = neighbor_search(positions, r_cut)
 print(print(positions))
 print(print(edge_index))
 num_elements, num_channels = 89, 128
-w_embed = (torch.exp(_math_tensor(torch.zeros(int(89), int(128), device=DEVICE))) / 128.0)
+w_embed = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(128), device=DEVICE))) / 128.0)
 π, num_bessel, p_env = 3.141592653589793, 10, 5.0
 vectors = edge_vectors(positions, edge_index)
 lengths = edge_lengths(vectors)
@@ -341,66 +343,66 @@ edge_feats = radial_embedding(lengths)
 edge_attrs = spherical_harmonics(vectors, lengths)
 print(print(edge_feats))
 print(print(edge_attrs))
-w_up = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w_up = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
 silu_norm = 1.679176792
 radial_hidden = 64
-w_r1 = (torch.exp(_math_tensor(torch.zeros(int(10), int(64), device=DEVICE))) / 128.0)
-w_r2 = (torch.exp(_math_tensor(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
-w_r3 = (torch.exp(_math_tensor(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
-w_r4 = (torch.exp(_math_tensor(torch.zeros(int(64), int(512), device=DEVICE))) / 128.0)
+w_r1 = (torch.exp(phyk_math_arg(torch.zeros(int(10), int(64), device=DEVICE))) / 128.0)
+w_r2 = (torch.exp(phyk_math_arg(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
+w_r3 = (torch.exp(phyk_math_arg(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
+w_r4 = (torch.exp(phyk_math_arg(torch.zeros(int(64), int(512), device=DEVICE))) / 128.0)
 avg_num_neighbors = 61.964672446250916
-w_0 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w_1 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w_2 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w_3 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-U1 = (torch.exp(_math_tensor(torch.zeros(int(16), int(1), device=DEVICE))) / 128.0)
-U2 = (torch.exp(_math_tensor(torch.zeros(int(16), int(16), int(4), device=DEVICE))) / 128.0)
-U3 = (torch.exp(_math_tensor(torch.zeros(int(16), int(16), int(16), int(23), device=DEVICE))) / 128.0)
-U1v = (torch.exp(_math_tensor(torch.zeros(int(3), int(16), int(1), device=DEVICE))) / 128.0)
-U2v = (torch.exp(_math_tensor(torch.zeros(int(3), int(16), int(16), int(6), device=DEVICE))) / 128.0)
-U3v = (torch.exp(_math_tensor(torch.zeros(int(3), int(16), int(16), int(16), int(51), device=DEVICE))) / 128.0)
-w_prod1 = (torch.exp(_math_tensor(torch.zeros(int(89), int(1), int(128), device=DEVICE))) / 128.0)
-w_prod2 = (torch.exp(_math_tensor(torch.zeros(int(89), int(4), int(128), device=DEVICE))) / 128.0)
-w_prod3 = (torch.exp(_math_tensor(torch.zeros(int(89), int(23), int(128), device=DEVICE))) / 128.0)
-w_prod1v = (torch.exp(_math_tensor(torch.zeros(int(89), int(1), int(128), device=DEVICE))) / 128.0)
-w_prod2v = (torch.exp(_math_tensor(torch.zeros(int(89), int(6), int(128), device=DEVICE))) / 128.0)
-w_prod3v = (torch.exp(_math_tensor(torch.zeros(int(89), int(51), int(128), device=DEVICE))) / 128.0)
-w_sc = (torch.exp(_math_tensor(torch.zeros(int(128), int(89), int(128), device=DEVICE))) / 128.0)
-w_p = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w_pv = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w_readout = (torch.exp(_math_tensor(torch.zeros(int(128), int(1), device=DEVICE))) / 128.0)
-w2_up = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_up_v = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_r1 = (torch.exp(_math_tensor(torch.zeros(int(10), int(64), device=DEVICE))) / 128.0)
-w2_r2 = (torch.exp(_math_tensor(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
-w2_r3 = (torch.exp(_math_tensor(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
-w2_r4 = (torch.exp(_math_tensor(torch.zeros(int(64), int(1280), device=DEVICE))) / 128.0)
-cg_121 = (torch.exp(_math_tensor(torch.zeros(int(3), int(5), int(3), device=DEVICE))) / 128.0)
-cg_112 = (torch.exp(_math_tensor(torch.zeros(int(3), int(3), int(5), device=DEVICE))) / 128.0)
-cg_132 = (torch.exp(_math_tensor(torch.zeros(int(3), int(7), int(5), device=DEVICE))) / 128.0)
-cg_123 = (torch.exp(_math_tensor(torch.zeros(int(3), int(5), int(7), device=DEVICE))) / 128.0)
-w2_0 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_1 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_2 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_3 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_4 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_5 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_6 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_7 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_8 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_9 = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_prod1 = (torch.exp(_math_tensor(torch.zeros(int(89), int(1), int(128), device=DEVICE))) / 128.0)
-w2_prod2 = (torch.exp(_math_tensor(torch.zeros(int(89), int(4), int(128), device=DEVICE))) / 128.0)
-w2_prod3 = (torch.exp(_math_tensor(torch.zeros(int(89), int(23), int(128), device=DEVICE))) / 128.0)
-w2_sc = (torch.exp(_math_tensor(torch.zeros(int(128), int(89), int(128), device=DEVICE))) / 128.0)
-w2_p = (torch.exp(_math_tensor(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
-w2_ro1 = (torch.exp(_math_tensor(torch.zeros(int(128), int(16), device=DEVICE))) / 128.0)
-w2_ro2 = (torch.exp(_math_tensor(torch.zeros(int(16), int(1), device=DEVICE))) / 128.0)
-atomic_energies = (torch.exp(_math_tensor(torch.zeros(int(89), int(1), device=DEVICE))) / 128.0)
+w_0 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w_1 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w_2 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w_3 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+U1 = (torch.exp(phyk_math_arg(torch.zeros(int(16), int(1), device=DEVICE))) / 128.0)
+U2 = (torch.exp(phyk_math_arg(torch.zeros(int(16), int(16), int(4), device=DEVICE))) / 128.0)
+U3 = (torch.exp(phyk_math_arg(torch.zeros(int(16), int(16), int(16), int(23), device=DEVICE))) / 128.0)
+U1v = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(16), int(1), device=DEVICE))) / 128.0)
+U2v = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(16), int(16), int(6), device=DEVICE))) / 128.0)
+U3v = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(16), int(16), int(16), int(51), device=DEVICE))) / 128.0)
+w_prod1 = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(1), int(128), device=DEVICE))) / 128.0)
+w_prod2 = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(4), int(128), device=DEVICE))) / 128.0)
+w_prod3 = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(23), int(128), device=DEVICE))) / 128.0)
+w_prod1v = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(1), int(128), device=DEVICE))) / 128.0)
+w_prod2v = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(6), int(128), device=DEVICE))) / 128.0)
+w_prod3v = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(51), int(128), device=DEVICE))) / 128.0)
+w_sc = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(89), int(128), device=DEVICE))) / 128.0)
+w_p = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w_pv = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w_readout = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(1), device=DEVICE))) / 128.0)
+w2_up = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_up_v = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_r1 = (torch.exp(phyk_math_arg(torch.zeros(int(10), int(64), device=DEVICE))) / 128.0)
+w2_r2 = (torch.exp(phyk_math_arg(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
+w2_r3 = (torch.exp(phyk_math_arg(torch.zeros(int(64), int(64), device=DEVICE))) / 128.0)
+w2_r4 = (torch.exp(phyk_math_arg(torch.zeros(int(64), int(1280), device=DEVICE))) / 128.0)
+cg_121 = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(5), int(3), device=DEVICE))) / 128.0)
+cg_112 = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(3), int(5), device=DEVICE))) / 128.0)
+cg_132 = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(7), int(5), device=DEVICE))) / 128.0)
+cg_123 = (torch.exp(phyk_math_arg(torch.zeros(int(3), int(5), int(7), device=DEVICE))) / 128.0)
+w2_0 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_1 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_2 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_3 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_4 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_5 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_6 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_7 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_8 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_9 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_prod1 = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(1), int(128), device=DEVICE))) / 128.0)
+w2_prod2 = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(4), int(128), device=DEVICE))) / 128.0)
+w2_prod3 = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(23), int(128), device=DEVICE))) / 128.0)
+w2_sc = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(89), int(128), device=DEVICE))) / 128.0)
+w2_p = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(128), device=DEVICE))) / 128.0)
+w2_ro1 = (torch.exp(phyk_math_arg(torch.zeros(int(128), int(16), device=DEVICE))) / 128.0)
+w2_ro2 = (torch.exp(phyk_math_arg(torch.zeros(int(16), int(1), device=DEVICE))) / 128.0)
+atomic_energies = (torch.exp(phyk_math_arg(torch.zeros(int(89), int(1), device=DEVICE))) / 128.0)
 water_energy = mace_energy(water_positions, water_numbers)
 methane_energy = mace_energy(methane_positions, methane_numbers)
 formaldehyde_energy = mace_energy(formaldehyde_positions, formaldehyde_numbers)
-predictions = torch.stack([torch.as_tensor(water_energy), torch.as_tensor(methane_energy), torch.as_tensor(formaldehyde_energy)])
+predictions = phyk_stack([water_energy, methane_energy, formaldehyde_energy])
 print(print(predictions))
 print(print(reference_energies))
 print(print((predictions - reference_energies)))

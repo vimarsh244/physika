@@ -4,8 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -37,7 +37,7 @@ class UndirectedGraph(nn.Module):
         u = torch.as_tensor(u, device=DEVICE).to(torch.get_default_dtype())
         m = self.adjacency
         r = m[_physika_index(u)]
-        return torch.sum(_math_tensor(r))
+        return torch.sum(phyk_math_arg(r))
 
     def sq_degree_sum(self, s):
         this = self
@@ -101,6 +101,6 @@ print(g.degree(3.0))
 wg = empty_graph(3)
 print(wg.add_weighted_edge(0, 1, 2.0))
 print(wg.add_weighted_edge(1, 2, 3.0))
-s0 = torch.tensor(1.0, requires_grad=True)
+s0 = torch.tensor(1.0, device=DEVICE, requires_grad=True)
 print(wg.sq_degree_sum(s0))
 print(compute_grad(wg.sq_degree_sum(s0), s0))

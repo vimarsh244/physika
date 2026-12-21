@@ -4,7 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -28,23 +29,23 @@ def zero_2d_array(rows, cols):
     return results
 
 def σ(x):
-    return (1.0 / (1.0 + torch.exp(_math_tensor(x))))
+    return (1.0 / (1.0 + torch.exp(phyk_math_arg(x))))
 
 def σ1d(x):
     len_x = get_1d_array_length(x)
     results = torch.zeros(int(len_x), device=DEVICE)
     for i in range(int(0), int(len_x)):
-        results[int(i)] = (1.0 / (1.0 + torch.exp(_math_tensor(x[int(i)]))))
+        results[int(i)] = (1.0 / (1.0 + torch.exp(phyk_math_arg(x[int(i)]))))
     return results
 
 # === Classes ===
 class OneLayerNet(nn.Module):
     def __init__(self, W0, b0, W1, b1):
         super().__init__()
-        self.W0 = nn.Parameter(torch.as_tensor(W0))
-        self.b0 = nn.Parameter(torch.as_tensor(b0))
-        self.W1 = nn.Parameter(torch.as_tensor(W1))
-        self.b1 = nn.Parameter(torch.as_tensor(b1))
+        self.W0 = nn.Parameter(phyk_tensor(W0))
+        self.b0 = nn.Parameter(phyk_tensor(b0))
+        self.W1 = nn.Parameter(phyk_tensor(W1))
+        self.b1 = nn.Parameter(phyk_tensor(b1))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
@@ -61,10 +62,10 @@ class OneLayerNet(nn.Module):
 class FullyConnectedNetwork(nn.Module):
     def __init__(self, W, B, w, b):
         super().__init__()
-        self.W = nn.Parameter(torch.as_tensor(W))
-        self.B = nn.Parameter(torch.as_tensor(B))
-        self.w = nn.Parameter(torch.as_tensor(w))
-        self.b = nn.Parameter(torch.as_tensor(b))
+        self.W = nn.Parameter(phyk_tensor(W))
+        self.B = nn.Parameter(phyk_tensor(B))
+        self.w = nn.Parameter(phyk_tensor(w))
+        self.b = nn.Parameter(phyk_tensor(b))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):

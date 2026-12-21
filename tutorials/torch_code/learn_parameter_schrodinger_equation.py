@@ -4,8 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -62,7 +63,7 @@ def make_potential(V_value):
     V = zero_1d_array(Nx)
     x = linspace((-200), 200, Nx)
     for i in range(int(0), int(Nx)):
-        if torch.abs(_math_tensor(x[int(i)])) < 15:
+        if torch.abs(phyk_math_arg(x[int(i)])) < 15:
             V[int(i)] = V_value
     return V
 
@@ -76,8 +77,8 @@ def RK4_step(ψ, dt, V, Δx, ℏ, mass):
 
 def solver(V):
     x = linspace((-200), 200, Nx)
-    ψ0 = ((((1 / (σ * torch.sqrt(_math_tensor(3.14)))) ** 0.5) * torch.exp(_math_tensor(((1j * k0) * x)))) * torch.exp(_math_tensor(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
-    history = torch.stack([torch.as_tensor(ψ0)])
+    ψ0 = ((((1 / (σ * torch.sqrt(phyk_math_arg(3.14)))) ** 0.5) * torch.exp(phyk_math_arg(((1j * k0) * x)))) * torch.exp(phyk_math_arg(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
+    history = phyk_stack([ψ0])
     counter = 0
     ψ = ψ0
     for i in range(int(0), int(Nt)):
@@ -91,7 +92,7 @@ def solver(V):
 def calculate_loss(barrier_height):
     V_current = make_potential(barrier_height)
     pred = solver(V_current)
-    loss = torch.mean(_math_tensor((torch.abs(_math_tensor((pred - true_values))) ** 2)))
+    loss = torch.mean(phyk_math_arg((torch.abs(phyk_math_arg((pred - true_values))) ** 2)))
     return loss
 
 def adam(bh, g, m, v, t, lr):
@@ -102,8 +103,8 @@ def adam(bh, g, m, v, t, lr):
     v_new = ((β2 * v) + ((1.0 - β2) * (g ** 2)))
     m_hat = (m_new / (1.0 - (β1 ** t)))
     v_hat = (v_new / (1.0 - (β2 ** t)))
-    bh_new = (bh - ((lr * m_hat) / (torch.sqrt(_math_tensor(v_hat)) + ε)))
-    return torch.stack([torch.as_tensor(bh_new), torch.as_tensor(m_new), torch.as_tensor(v_new), torch.as_tensor((t + 1.0))])
+    bh_new = (bh - ((lr * m_hat) / (torch.sqrt(phyk_math_arg(v_hat)) + ε)))
+    return phyk_stack([bh_new, m_new, v_new, (t + 1.0)])
 
 # === Program ===
 Nx = 102
@@ -118,10 +119,10 @@ t_final = 100.0
 x0 = (-50.0)
 k0 = 2.0
 σ = 10.0
-ψ0 = ((((1 / (σ * torch.sqrt(_math_tensor(3.14)))) ** 0.5) * torch.exp(_math_tensor(((1j * k0) * x)))) * torch.exp(_math_tensor(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
+ψ0 = ((((1 / (σ * torch.sqrt(phyk_math_arg(3.14)))) ** 0.5) * torch.exp(phyk_math_arg(((1j * k0) * x)))) * torch.exp(phyk_math_arg(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
 V = make_potential(1.8)
 true_values = solver(V)
-guess_barrier_height = torch.tensor(6.0, requires_grad=True)
+guess_barrier_height = torch.tensor(6.0, device=DEVICE, requires_grad=True)
 guess_V = make_potential(guess_barrier_height)
 guess_values = solver(guess_V)
 m_adam = 0.0

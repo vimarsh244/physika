@@ -4,7 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -52,13 +54,13 @@ def tensor_contraction(A, B, C):
     return T
 
 def sum_or_sum_sq(arr, sq):
-    return torch.where(torch.as_tensor(sq > 0.0), torch.sum(_math_tensor(torch.stack([(arr[int(i)] ** 2) for _fi_i in range(int(len(arr))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))), torch.sum(_math_tensor(torch.stack([arr[int(i)] for _fi_i in range(int(len(arr))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))))
+    return torch.where(phyk_tensor(sq > 0.0), torch.sum(phyk_math_arg(torch.stack([(arr[int(i)] ** 2) for _fi_i in range(int(len(arr))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))), torch.sum(phyk_math_arg(torch.stack([arr[int(i)] for _fi_i in range(int(len(arr))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))))
 
 def abs_sum(arr):
     total = 0.0
     for i in range(len(arr)):
         total = total + arr[int(i)]
-    return torch.where(torch.as_tensor(total > 0.0), total, (0.0 - total))
+    return torch.where(phyk_tensor(total > 0.0), total, (0.0 - total))
 
 def sum_positive(arr):
     total = 0.0
@@ -186,7 +188,7 @@ for i in range(int(0), int(n)):
 print(total)
 a = torch.stack([(i * 1) for _fi_i in range(int(5)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 print(a)
-cos_wave = torch.stack([torch.cos(_math_tensor((i * 0.5))) for _fi_i in range(int(6)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+cos_wave = torch.stack([torch.cos(phyk_math_arg((i * 0.5))) for _fi_i in range(int(6)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 print(cos_wave)
 add = torch.stack([torch.stack([(i + j) for _fi_j in range(int(4)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 print(add)
@@ -208,7 +210,7 @@ q = torch.tensor([10, 20, 30, 40], device=DEVICE)
 print(outer_product(p, q))
 x = torch.tensor([1, 0, 0, 0], device=DEVICE)
 y = torch.tensor([0, 1, 0, 0], device=DEVICE)
-dot = torch.sum(_math_tensor(torch.stack([(x[int(i)] * y[int(i)]) for _fi_i in range(int(len(x))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
+dot = torch.sum(phyk_math_arg(torch.stack([(x[int(i)] * y[int(i)]) for _fi_i in range(int(len(x))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
 print(dot)
 vals = torch.tensor([3, 1, 4, 1, 5], device=DEVICE)
 print(get_last(vals))
@@ -228,10 +230,10 @@ w = torch.tensor([1.0, 2.0, 3.0, 4.0], device=DEVICE)
 print(sum_or_sum_sq(w, 1.0))
 print(sum_or_sum_sq(w, (0.0 - 1.0)))
 pos = torch.tensor([1.0, 2.0, 3.0, 4.0], device=DEVICE)
-neg = torch.stack([torch.as_tensor((0.0 - 1.0)), torch.as_tensor((0.0 - 2.0)), torch.as_tensor((0.0 - 3.0)), torch.as_tensor((0.0 - 4.0))])
+neg = phyk_stack([(0.0 - 1.0), (0.0 - 2.0), (0.0 - 3.0), (0.0 - 4.0)])
 print(abs_sum(pos))
 print(abs_sum(neg))
-mixed = torch.stack([torch.as_tensor(1.0), torch.as_tensor((0.0 - 2.0)), torch.as_tensor(3.0), torch.as_tensor((0.0 - 4.0)), torch.as_tensor(5.0)])
+mixed = phyk_stack([1.0, (0.0 - 2.0), 3.0, (0.0 - 4.0), 5.0])
 print(sum_positive(mixed))
 print(sum_abs(mixed))
 data = torch.tensor([1, 5, 2, 8, 3, 7], device=DEVICE)
@@ -292,7 +294,7 @@ if flag > 0:
 else:
     res = torch.stack([vals[int(i)] for _fi_i in range(int(5)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 print(res)
-total_c = torch.sum(_math_tensor(torch.stack([res[int(i)] for _fi_i in range(int(len(res))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
+total_c = torch.sum(phyk_math_arg(torch.stack([res[int(i)] for _fi_i in range(int(len(res))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
 print(total_c)
 scale = 2
 W = torch.stack([torch.stack([(i + j) for _fi_j in range(int(4)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
@@ -303,7 +305,7 @@ else:
 print(W)
 u2 = torch.tensor([1, 2, 3], device=DEVICE)
 v2 = torch.tensor([4, 5, 6], device=DEVICE)
-row_sums = torch.stack([torch.sum(_math_tensor(torch.stack([(u2[int(i)] * v2[int(j)]) for _fi_j in range(int(len(v2))) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]))) for _fi_i in range(int(len(u2))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+row_sums = torch.stack([torch.sum(phyk_math_arg(torch.stack([(u2[int(i)] * v2[int(j)]) for _fi_j in range(int(len(v2))) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]))) for _fi_i in range(int(len(u2))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 print(row_sums)
 x = torch.tensor([1, 2, 3, 4], device=DEVICE)
 y = torch.tensor([0, 5, 6, 7], device=DEVICE)

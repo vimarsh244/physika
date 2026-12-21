@@ -14,6 +14,7 @@ from physika.core.expr import (
     NatLit,
     Proj,
 )
+from physika.runtime import phyk_tensor
 from physika.core.environment import ConstantInfo, Environment
 from physika.core.torch_lowering import (
     apply_dim_rename,
@@ -206,12 +207,10 @@ class TestStackElems:
 
     def test_wraps_each_element(self):
         """Each element is wrapped as a tensor under torch.stack."""
-        assert stack_elems([
-            "a", "1.0"
-        ]) == ("torch.stack([torch.as_tensor(a), torch.as_tensor(1.0)])")
+        assert stack_elems(["a", "1.0"]) == "phyk_stack([a, 1.0])"
 
         # an empty list should return an empty tensor
-        assert stack_elems([]) == "torch.tensor([])"
+        assert stack_elems([]) == "torch.tensor([], device=DEVICE)"
 
 
 class TestFoldGen:
@@ -262,9 +261,8 @@ class TestLowerVecLiteral:
         vec_real = app(c("Vec"), REAL)
         row = real_vec_literal(1.0, 2.0)
         mat = vec_cons(vec_real, Lit(0), row, App(c("Vec.nil"), vec_real))
-        assert lower_vec_literal(mat, {}, Environment(), ()) == [
-            "torch.stack([torch.as_tensor(1.0), torch.as_tensor(2.0)])"
-        ]
+        assert lower_vec_literal(mat, {}, Environment(),
+                                 ()) == ["phyk_stack([1.0, 2.0])"]
 
         # An expression that is not a ``Vec.cons``/``Vec.nil`` chain should
         # return ``None``
@@ -298,9 +296,15 @@ class TestLowerVecLiteral:
         src = lower(
             app(c("Vec.set"), REAL, Lit(NatLit(3)), fv("x"), fv("i"), fv("v")),
             names, Environment(), ())
-        x = torch.tensor([1.0, 2.0, 3.0])
-        v = torch.tensor(5.0, requires_grad=True)
-        out = eval(src, {"torch": torch, "x": x, "i": 1, "v": v})
+        x = phyk_tensor([1.0, 2.0, 3.0])
+        v = phyk_tensor(5.0).requires_grad_(True)
+        out = eval(src, {
+            "torch": torch,
+            "phyk_tensor": phyk_tensor,
+            "x": x,
+            "i": 1,
+            "v": v
+        })
         assert out.tolist() == [1.0, 5.0, 3.0]
         assert x.tolist() == [1.0, 2.0, 3.0]
         out.sum().backward()
@@ -359,8 +363,7 @@ class TestLower:
     def test_array_literal_stacks(self):
         """A ``Vec.cons`` chain lowers to a single ``torch.stack``."""
         expr = real_vec_literal(1.0, 2.0)
-        assert lower(expr, {}, Environment(), ()) == (
-            "torch.stack([torch.as_tensor(1.0), torch.as_tensor(2.0)])")
+        assert lower(expr, {}, Environment(), ()) == ("phyk_stack([1.0, 2.0])")
 
     def test_tabulate(self):
         """
@@ -370,7 +373,7 @@ class TestLower:
         expr = app(c("Vec.tabulate"), REAL, Lit(3), Lam("i", NAT, body))
         assert lower(
             expr, {}, Environment(),
-            ()) == ("torch.stack([torch.as_tensor((2.0 * 1.0)) "
+            ()) == ("torch.stack([phyk_tensor((2.0 * 1.0)) "
                     "for i in range(int(3))]).to(torch.get_default_dtype())")
 
     def test_foldl_emits_a_fold(self):
@@ -389,14 +392,14 @@ class TestLower:
         ``sin`` lowers to ``torch.sin`` with the operand coerced to a tensor
         """
         x = fv("x0")
-        assert lower(app(c("sin"), x), {x.id: "x"}, Environment(), ()) == (
-            "torch.sin(torch.as_tensor(x).to(torch.get_default_dtype()))")
+        assert lower(app(c("sin"), x), {x.id: "x"}, Environment(),
+                     ()) == ("torch.sin(phyk_math_arg(x))")
 
     def test_abs_does_not_float(self):
         """``abs`` keeps its dtype so a complex tensor is not truncated."""
         x = fv("x0")
         assert lower(app(c("abs"), x), {x.id: "x"}, Environment(),
-                     ()) == ("torch.abs(torch.as_tensor(x))")
+                     ()) == "torch.abs(phyk_tensor(x))"
 
     def test_grad(self):
         """A ``grad`` elaborated term uses ``grad_gen`` to ``compute_grad``."""

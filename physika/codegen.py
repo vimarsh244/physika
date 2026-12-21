@@ -1,3 +1,4 @@
+import re
 from typing import Dict, Optional, Set, Any
 from physika.core.torch_lowering import (lower, lower_expr,
                                          body_mutates_in_place)
@@ -13,6 +14,10 @@ from physika.utils.ast_utils import (ast_uses_solve, ast_uses_func,
 from physika.features.classes import generate_class
 from physika.elf import REGISTRY
 from physika.units import update_unit_env
+
+# Runtime helpers that generated code imports when used
+DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params",
+                  "_physika_index")
 
 # fallback to ast codegen
 AST_CODEGEN_STMT_TAGS = ("body_for", "body_for_range", "body_for_accum",
@@ -228,11 +233,11 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
     from physika.runtime import DEVICE
     <BLANKLINE>
     from physika.runtime import print
-    from physika.runtime import _math_tensor
+    from physika.runtime import phyk_math_arg
     <BLANKLINE>
     # === Functions ===
     def f(x):
-        return torch.exp(_math_tensor(x))
+        return torch.exp(phyk_math_arg(x))
     <BLANKLINE>
     # === Program ===
     print(f(1.0))
@@ -300,8 +305,6 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
 
     # Import helpers from runtime.py
     imports = ["from physika.runtime import print"]
-    if any(ast_uses_func(unified_ast, name) for name in UNARY_MATH):
-        imports.append("from physika.runtime import _math_tensor")
     for name in ("tanh", "imag", "atan2"):
         if name not in unified_ast["functions"] and ast_uses_func(
                 unified_ast, name):
@@ -320,8 +323,7 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
         imports.append("from physika.runtime import animate")
     if needs_sympy:
         imports.append("import sympy as sp")
-    import_line = len(code_lines)
-    code_lines.append("\n".join(imports))
+    imports_at = len(code_lines)
     code_lines.append("")
 
     func_dim_lets = solved_dim_lets(unified_ast, resolved_bodies, cic_env)
@@ -450,11 +452,13 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
             code_lines.append(stmt_code)
         update_unit_env(stmt, unit_env, func_sigs)
 
-    for helper in ("_math_tensor", "_physika_index"):
-        statement = f"from physika.runtime import {helper}"
-        if statement not in imports and any(f"{helper}(" in line
-                                            for line in code_lines):
-            code_lines[import_line] += "\n" + statement
+    # Which device helpers are needed is only known from the emitted code
+    emitted = "\n".join(code_lines)
+    imports += [
+        f"from physika.runtime import {name}" for name in DEVICE_HELPERS
+        if re.search(rf"\b{name}\(", emitted)
+    ]
+    code_lines.insert(imports_at, "\n".join(imports))
 
     # Join all code
     generated_code = "\n".join(code_lines)

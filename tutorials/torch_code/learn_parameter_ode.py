@@ -5,18 +5,19 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def append(u, v, n=None):
     if n is None:
         n = int(u.shape[0])
-    return torch.cat([u, torch.stack([torch.as_tensor(v)])])
+    return torch.cat([u, phyk_stack([v])])
 
 def f(y, θ):
     return ((-θ) * y)
 
 def solver(θ, y0, timesteps, Δt):
-    y_array = torch.stack([torch.as_tensor(y0)])
+    y_array = phyk_stack([y0])
     y = y0
     for i in range(int(0), int(timesteps)):
         dy = f(y, θ)
@@ -36,7 +37,7 @@ timesteps = 10
 Δt, y0 = 0.1, 1.0
 true_θ = 2.0
 y_true = solver(true_θ, y0, timesteps, Δt)
-θ = torch.tensor(1.0, requires_grad=True)
+θ = torch.tensor(1.0, device=DEVICE, requires_grad=True)
 lr = 0.1
 epochs = 1
 for i in range(int(0), int(epochs)):

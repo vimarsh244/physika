@@ -1,3 +1,4 @@
+from physika.runtime import DEVICE
 from physika.features.classes import (is_learnable, replace_class_params,
                                       unwrap_return, build_class, emit_method,
                                       generate_class, make_parser_rules,
@@ -321,7 +322,7 @@ class TestGenerateClass:
         assert "class Particle(nn.Module):" in code
 
         # mass field should be learnable
-        assert "torch.as_tensor(mass).to(torch.get_default_dtype())" in code
+        assert "phyk_tensor(mass).to(torch.get_default_dtype())" in code
         assert "nn.Parameter" not in code
 
         # check method
@@ -338,7 +339,7 @@ class TestGenerateClass:
         # equovalent to:
         # class Linear(w: ℝ):
         #   def λ(x: ℝ) → ℝ:
-        assert "nn.Parameter(torch.as_tensor(w))" in code
+        assert "nn.Parameter(phyk_tensor(w))" in code
 
 
 class TestMakeParserRules:
@@ -692,7 +693,7 @@ class TestClassForwardRules:
         code = emit(("class_def", "Particle", class_def))
         assert "class Particle(nn.Module):" in code
         assert "def __init__(self, mass):" in code
-        assert "torch.as_tensor(mass).to(torch.get_default_dtype())" in code
+        assert "phyk_tensor(mass).to(torch.get_default_dtype())" in code
 
 
 class TestPhysikaClass:
@@ -731,17 +732,17 @@ class TestPhysikaClass:
         # c = a.scale(4) in examples returns a new Vec
         # with both components multiplied by 4.
         c = ns()["c"]
-        assert float(c.x) == pytest.approx(a.x * 4)
-        assert float(c.y) == pytest.approx(a.y * 4)
+        assert float(c.x) == pytest.approx(float(a.x) * 4)
+        assert float(c.y) == pytest.approx(float(a.y) * 4)
         # kinetic energy method call
         assert float(ns()["ke0"]) == pytest.approx(0.5 * 9 * (sum([1, 0]))**2)
 
         assert torch.allclose(ns()["p1"].pos.float(),
-                              torch.tensor([0.5, 10.0]),
+                              torch.tensor([0.5, 10.0], device=DEVICE),
                               atol=1e-4)
         # takes correct gradient
         assert torch.allclose(ns()["dKE_dv"].float(),
-                              torch.tensor([2.0, 3.4]),
+                              torch.tensor([2.0, 3.4], device=DEVICE),
                               atol=1e-4)
 
         result_access = ns()["obj_B"].access_member()
@@ -784,10 +785,12 @@ class TestDependentMethods:
         exec(
             from_ast_to_torch(parse_source_to_ast(dependent_class_src),
                               print_code=False), ns_dep)
-        assert torch.equal(ns_dep["rows"], torch.tensor([6.0, 15.0]))
+        assert torch.equal(ns_dep["rows"],
+                           torch.tensor([6.0, 15.0], device=DEVICE))
         assert float(ns_dep["size"]) == 6.0
         assert float(ns_dep["d"]) == 6.0
-        assert torch.equal(ns_dep["sc"], torch.tensor([3.0, 6.0]))
+        assert torch.equal(ns_dep["sc"], torch.tensor([3.0, 6.0],
+                                                      device=DEVICE))
 
     def test_wrong_shapes_are_rejected(self):
         """The class's ``n`` (3 here) is the length a method takes, and
@@ -847,7 +850,7 @@ class TestnnModuleList:
         expected = (
             "self.layers = nn.ModuleList(layers) "
             "if any(isinstance(i, nn.Module) for i in layers) "
-            "else torch.as_tensor(layers).to(torch.get_default_dtype()) "
+            "else phyk_tensor(layers).to(torch.get_default_dtype()) "
             "if all(isinstance(i, (int, float, torch.Tensor)) for i in layers) "  # noqa
             "else list(layers)")
         assert expected in pytorch_code
