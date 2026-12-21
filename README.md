@@ -24,13 +24,12 @@ unchanged. [PHY-10 through PHY-15](PHYSIKA_BUGS.md) are open findings.
 
 ### Verify the bundled patches
 
-From the root of a full Git clone of this fork on `dev`, install the CLI
-and verify that the complete patch series applies and reverses cleanly.
+From the root of a full Git clone of this fork on `dev`, verify that the
+complete patch series applies and reverses cleanly. The first `uv run`
+creates `.venv` and installs Physika with its dependencies.
 
 ```bash
-uv venv --python 3.12
-uv pip install .
-uv run --no-project physika-patch verify upstream+all
+uv run physika-patch verify upstream+all
 ```
 
 Look for `"ok": true` in the JSON response. If Git reports a missing commit
@@ -46,8 +45,8 @@ network access.
 ```bash
 workdir=$(mktemp -d)
 echo '2*3**2' > "$workdir/example.phyk"
-uv run --no-project physika-patch run upstream "$workdir/example.phyk" --f64 >> "$workdir/runs.jsonl"
-uv run --no-project physika-patch run upstream+all "$workdir/example.phyk" --f64 >> "$workdir/runs.jsonl"
+uv run physika-patch run upstream "$workdir/example.phyk" --f64 >> "$workdir/runs.jsonl"
+uv run physika-patch run upstream+all "$workdir/example.phyk" --f64 >> "$workdir/runs.jsonl"
 cat "$workdir/runs.jsonl"
 ```
 
@@ -87,7 +86,14 @@ example.phyk → Lexer (PLY) → Parser → AST → Type Checker → Runtime Exe
 physika examples/example_arrays.phyk
 ```
 
+| Flag | Effect |
+|---|---|
+| `--print-ast` | Also print the parsed syntax tree |
+| `--print-code` | Also print the generated PyTorch code |
+| `--no-run` | Type check and generate code, but do not run the program |
 
+`--print-ast` and `--print-code` still run the program. Add `--no-run` to
+only print. Unknown flags and unreadable files exit with status 2.
 
 ## Physika Program Description
 
@@ -111,10 +117,10 @@ Output:
 ```
 
 
-To inspect the generated AST structure run:
+To inspect the generated AST structure without running the program:
 
 ```bash
-physika examples/example_arrays.phyk --print-ast
+physika examples/example_arrays.phyk --print-ast --no-run
 ```
 
 The associated AST:
@@ -212,11 +218,11 @@ Program:
   )
 ```
 
-Finally, to print the Pytorch code equivalent for the given Physika program run:
+Finally, to print the equivalent Pytorch code without running it:
 
 
 ```bash
-physika examples/example_arrays.phyk --print-code
+physika examples/example_arrays.phyk --print-code --no-run
 ```
 
 ```
