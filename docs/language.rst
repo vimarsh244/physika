@@ -282,6 +282,11 @@ Output::
 
    10.0 ∈ ℝ
 
+The number of iterations is the length of the axis that the loop variable
+indexes: ``a[i]``, ``A[0, i]``, or a class field as in ``this.w[i]``. If no
+array is indexed by the loop variable the range cannot be inferred, which is a
+syntax error; give it explicitly, as in ``for i : ℕ(n):``.
+
 Multi-index loop (for i j k:)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

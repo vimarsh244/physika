@@ -1833,8 +1833,8 @@ def emit_for_stmts(
             elf_line = REGISTRY.dispatch_forward(
                 body_op,
                 s,
-                to_expr=lambda n: ast_to_torch_expr(n,
-                                                    current_loop_var=loop_var),
+                to_expr=lambda n, **_: ast_to_torch_expr(
+                    n, current_loop_var=loop_var),
                 indent=indent,
             )
             if elf_line is not None:

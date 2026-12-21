@@ -1,6 +1,7 @@
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
-from physika.utils.parser_utils import find_indexed_arrays
+from physika.utils.parser_utils import (find_indexed_arrays,
+                                        implicit_loop_end)
 import sys
 from pathlib import Path
 from physika.elf import REGISTRY
@@ -617,7 +618,11 @@ def p_func_body_stmt_for(p):
     for stmt in loop_body:
         if stmt:
             indexed_arrays.extend(find_indexed_arrays(stmt, loop_var))
-    p[0] = ("body_for", loop_var, loop_body, indexed_arrays)
+    if indexed_arrays:
+        p[0] = ("body_for", loop_var, loop_body, indexed_arrays)
+    else:
+        p[0] = ("body_for_range", loop_var, ("num", 0),
+                implicit_loop_end(loop_body, loop_var), loop_body)
 
 
 def p_condition_eq(p):
@@ -846,6 +851,23 @@ def p_func_loop_stmt_for_range(p):
         p[0] = ("loop_for_range", p[2], p[6], p[8], p[13])
 
 
+def p_func_loop_stmt_for(p):
+    """func_loop_stmt : FOR ID COLON NEWLINE INDENT func_loop_body DEDENT"""
+    # Implicit-range for loop nested inside a loop body.
+    # The range is inferred from an array indexed by the loop variable.
+    # Example:
+    #   for i:
+    #       for j:
+    #           total += A[i] * B[j]
+    # Parameters:
+    # p[2] — loop variable name
+    # p[6] — func_loop_body statements
+    # Returns:
+    #   ("loop_for_range", var, start_expr, end_expr, loop_body)
+    p[0] = ("loop_for_range", p[2], ("num", 0), implicit_loop_end(p[6],
+                                                                  p[2]), p[6])
+
+
 def p_func_loop_stmt_empty(p):
     """func_loop_stmt : NEWLINE"""
     p[0] = None
@@ -1049,7 +1071,13 @@ def p_statement_for(p):
 
     # Return AST node - iteration count will be determined during evaluation
     # Include line number for error reporting
-    p[0] = ("for_loop", loop_var, body_statements, indexed_arrays, p.lineno(1))
+    if indexed_arrays:
+        p[0] = ("for_loop", loop_var, body_statements, indexed_arrays,
+                p.lineno(1))
+    else:
+        p[0] = ("for_loop_range", loop_var, ("num", 0),
+                implicit_loop_end(body_statements,
+                                  loop_var), body_statements, p.lineno(1))
 
 
 def p_for_body_empty(p):
@@ -1181,7 +1209,12 @@ def p_for_statement_for(p):
             if stmt[0] == "for_index_assign":
                 indexed_arrays.append(stmt[1])
             indexed_arrays.extend(find_indexed_arrays(stmt, loop_var))
-    p[0] = ("for_loop", loop_var, body_stmts, indexed_arrays, p.lineno(1))
+    if indexed_arrays:
+        p[0] = ("for_loop", loop_var, body_stmts, indexed_arrays, p.lineno(1))
+    else:
+        p[0] = ("for_loop_range", loop_var, ("num", 0),
+                implicit_loop_end(body_stmts,
+                                  loop_var), body_stmts, p.lineno(1))
 
 
 def p_for_statement_empty(p):
@@ -1364,13 +1397,8 @@ def p_func_factor_for_expr_auto(p):
     #   for i -> arr[i] * 2.0
     loop_var = p[2]
     body_expr = p[4]
-    indexed = find_indexed_arrays(body_expr, loop_var)
-    if not indexed:
-        raise SyntaxError(
-            f"'for {loop_var} ->' body has no '{loop_var}'-indexed array to infer size from"  # noqa: E501
-        )
-    p[0] = ("for_expr", loop_var, ("call", "len", [("var", indexed[0])]),
-            body_expr)
+    size = implicit_loop_end(body_expr, loop_var)
+    p[0] = ("for_expr", loop_var, size, body_expr)
 
 
 def p_func_elements_single(p):
@@ -1538,13 +1566,8 @@ def p_factor_for_expr_auto(p):
     #   for i -> arr[i] * 2.0
     loop_var = p[2]
     body_expr = p[4]
-    indexed = find_indexed_arrays(body_expr, loop_var)
-    if not indexed:
-        raise SyntaxError(
-            f"'for {loop_var} ->' body has no '{loop_var}'-indexed array to infer size from"  # noqa: E501
-        )
-    p[0] = ("for_expr", loop_var, ("call", "len", [("var", indexed[0])]),
-            body_expr)
+    size = implicit_loop_end(body_expr, loop_var)
+    p[0] = ("for_expr", loop_var, size, body_expr)
 
 
 def p_elements_single(p):
