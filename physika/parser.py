@@ -21,7 +21,7 @@ precedence = (
     ("left", "MATMUL"),
     ("right", "POWER"),
     (
-        "left", "LBRACKET", "DOT"
+        "left", "LBRACKET", "DOT", "TRANSPOSE"
     ),  # parse [ before doing arithmetic operations for multiple iter indexing
     ("right", "EQUALS"),
 )
@@ -932,7 +932,9 @@ def p_unit_term_pow_neg(p):
 
 
 def p_statement_assign(p):
-    """statement : ID EQUALS expr"""
+    """statement : ID EQUALS expr NEWLINE"""
+    # NEWLINE ends the statement, so leftover tokens on the line are an error
+    # instead of a second statement.
     name = p[1]
     expr_ast = p[3]  # This is now an AST
 
@@ -942,7 +944,7 @@ def p_statement_assign(p):
 
 
 def p_statement_expr(p):
-    """statement : expr"""
+    """statement : expr NEWLINE"""
     # Return AST node for standalone expression (evaluation happens later)
     # Include line number for error reporting
     p[0] = ("expr", p[1], p.lineno(1))
@@ -1266,15 +1268,34 @@ def p_func_factor_call(p):
 
 
 def p_func_factor_call_index(p):
-    """func_factor : ID LPAREN func_args RPAREN LBRACKET func_expr RBRACKET"""
-    # Indexing a function call result: grad(H, x)[0]
-    p[0] = ("call_index", p[1], p[3], p[6])
+    """func_factor : ID LPAREN func_args RPAREN LBRACKET multi_index_list RBRACKET"""  # noqa: E501
+    # Indexing a function call result: grad(H, x)[0], f(x)[0, 1:]
+    items = p[6]
+    if len(items) == 1 and items[0][0] == "index_item":
+        p[0] = ("call_index", p[1], p[3], items[0][1])
+    else:
+        p[0] = ("chain_indexN", ("call", p[1], p[3]), items)
 
 
-def p_func_factor_chain_index(p):
-    """func_factor : func_factor LBRACKET func_expr RBRACKET"""
-    # Chain indexing: A[i][k], B[k][j], etc.
-    p[0] = ("chain_index", p[1], p[3])
+def p_chain_index(p):
+    """factor      : factor LBRACKET multi_index_list RBRACKET
+       func_factor : func_factor LBRACKET multi_index_list RBRACKET"""
+    # Subscript of any expression that is not a plain name (names have their
+    # own rules, shared with the indexed assignments).
+    # Example:
+    #   A[i][k]
+    #   (A @ B)[0, 1:]
+    # Parameters:
+    # p[1] — indexed expression
+    # p[3] — list of index and slice items
+    # Returns:
+    #   ("chain_index", base, idx_expr) for one index
+    #   ("chain_indexN", base, [items]) for slices or several indices
+    items = p[3]
+    if len(items) == 1 and items[0][0] == "index_item":
+        p[0] = ("chain_index", p[1], items[0][1])
+    else:
+        p[0] = ("chain_indexN", p[1], items)
 
 
 def p_func_factor_array(p):
@@ -1388,11 +1409,6 @@ def p_term_binop(p):
 def p_factor_power(p):
     """factor : factor POWER factor"""
     p[0] = ("pow", p[1], p[3])
-
-
-def p_factor_call_index(p):
-    """factor : ID LPAREN args RPAREN LBRACKET expr RBRACKET"""
-    p[0] = ("chain_index", ("call", p[1], p[3]), p[6])
 
 
 # Factors

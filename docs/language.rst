@@ -1439,8 +1439,8 @@ Modifier letters
 ----------------
 
 Physika supports modifier letter ``ᵀ`` as postfix operator which is used
-to get transpose of matrix. It is written after the variable name in mathematical
-notation.
+to get transpose of matrix. It is written after the matrix, which can be a variable
+or any other expression: ``Aᵀ``, ``M[0]ᵀ``, ``(A @ B)ᵀ``.
 
 .. list-table::
    :header-rows: 1

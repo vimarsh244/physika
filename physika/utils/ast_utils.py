@@ -723,6 +723,17 @@ def ast_to_torch_expr(node: ASTNode,
         idx = ast_to_torch_expr(node[2], indent, current_loop_var)
         return f"{obj}[int({idx})]"
 
+    elif op == "chain_indexN":
+        # f(x)[0, 1:]: indexN with an expression in place of the array name
+        obj = ast_to_torch_expr(node[1], indent, current_loop_var)
+        code = REGISTRY.dispatch_forward(
+            "indexN",
+            ("indexN", obj, node[2]),
+            to_expr=lambda n: ast_to_torch_expr(n, indent, current_loop_var),
+        )
+        assert code is not None
+        return code
+
     elif op == "call":
         func_name = node[1]
         args = node[2]

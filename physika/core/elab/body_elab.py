@@ -2101,6 +2101,7 @@ EXPR_TAG_HANDLERS = {
     "index": elab_expr_index,
     "chain_index": elab_expr_index,
     "indexN": elab_expr_indexn,
+    "chain_indexN": elab_expr_indexn,
     "index_update": elab_expr_index_update,
     "field_update": elab_expr_field_update,
     "call": elab_expr_call,
