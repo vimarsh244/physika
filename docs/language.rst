@@ -1480,7 +1480,8 @@ Import statements
 Physika provides module import support to enable code reuse across files.
 
 Import statements are resolved during AST construction. Imported modules
-are parsed, and only the requested symbols are injected into the current program AST.
+are parsed, and only the requested symbols, with the definitions they use, are
+injected into the current program AST.
 
 .. code-block:: text
 
@@ -1495,6 +1496,35 @@ are parsed, and only the requested symbols are injected into the current program
 
    f(1.0)
    torch_funcs_with_scalar_R(1.0)
+
+An imported function or class brings the functions, classes and top-level
+declarations it uses, from its own module and from the modules that module
+imports. They do not have to be imported by name. No other statement of an
+imported module runs, so a declaration keeps the value it was declared with
+even if the module changes its elements later.
+
+.. code-block:: text
+
+   # circle.phyk
+   π: ℝ = 3.141592653589793
+
+   def area(r: ℝ): ℝ:
+       return π * r**2
+
+   # main.phyk
+   from circle import area
+
+   area(1.0)
+
+A function always uses the definitions of its own module. If the program, or
+another module, has a different definition with the same name, the one that was
+not imported by name appears as ``<module>__<name>`` (such as ``circle__π``) in
+the generated code and in error messages.
+
+An ``ImportError`` is raised when an imported function or class is also defined
+in the importing file, when one name is imported from two different definitions,
+and when modules import each other and a declared value is needed before it is
+defined. Functions of modules that import each other can call each other.
 
 Print statements
 ----------------
