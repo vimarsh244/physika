@@ -1,8 +1,8 @@
 from physika.elf import ELF
 from typing import Callable, Optional, Tuple
 from physika.utils.types import (Substitution, Type, TVar, TDim, T_REAL, T_NAT,
-                                 TTensor, TList, T_STRING)
-from physika.utils.type_checker_utils import get_tensor_shape, unify_dim, make_tensor  # noqa
+                                 TTensor, TList, T_STRING, new_var)
+from physika.utils.type_checker_utils import get_tensor_shape, is_unknown, list_element, unify_dim, make_tensor  # noqa
 
 
 def make_parser_rules():
@@ -514,42 +514,7 @@ class IndexingandSlicing(ELF):
             # x[0]
             # AST node -> ('index', 'x', ('num', 0))
             if isinstance(arr_t, TList):
-                idx_node = node[2]
-
-                # Constant integer index : x[2]
-                if (isinstance(idx_node, tuple) and idx_node[0] == "num"
-                        and isinstance(idx_node[1], (int, float))):
-                    idx = int(idx_node[1])
-
-                    if 0 <= idx < len(arr_t.elements):
-                        elem_t = arr_t.elements[idx]
-
-                        if elem_t is None:
-                            return None, s
-
-                        return s.apply(elem_t), s
-
-                    add_error(
-                        f"List index out of range for '{arr_name}' : {idx}")
-                    return None, s
-
-                # Dynamic index : x[idx]
-                elem_types = [
-                    s.apply(t) for t in arr_t.elements if t is not None
-                ]
-
-                if not elem_types:
-                    return None, s
-
-                # If the list is homogeneous, which means all the
-                # types are same, in this case we know the index type
-                first_type = elem_types[0]
-                if all(t == first_type for t in elem_types[1:]):
-                    return first_type, s
-
-                # If the list is heterogeneous, which means it can have
-                # multiple types, e.g - z: list = [1j, 2, x, [x, y]]
-                return None, s
+                return list_element(arr_t, node[2], arr_name, add_error), s
 
             # Indexing for ``String`` dtype
             if arr_t == T_STRING:
@@ -571,7 +536,7 @@ class IndexingandSlicing(ELF):
                                       add_error)
 
                 # allow only ``T_NAT`` type
-                if idx_t == T_NAT:
+                if idx_t == T_NAT or is_unknown(idx_t):
                     return T_STRING, s
 
                 if idx_t == T_REAL:
@@ -582,10 +547,11 @@ class IndexingandSlicing(ELF):
                 add_error("String index must be an integer.")
                 return T_STRING, s
 
+            if isinstance(arr_t, TVar):
+                return new_var(), s
+
             if shape is None:
-                # Only report an error when arr_t is a non-tensor type.
-                # TVar / TDim means the type is still unknown.
-                if arr_t is not None and not isinstance(arr_t, (TVar, TDim)):
+                if arr_t is not None and not isinstance(arr_t, TDim):
                     add_error(f"Cannot index scalar '{arr_name}'")
                 return None, s
 
@@ -599,7 +565,7 @@ class IndexingandSlicing(ELF):
                 return None, s
             # Unify the index against the leading dimension to bind
             # symbolic dims.
-            if isinstance(idx_t, (TVar, TDim, str, int)) and shape:
+            if isinstance(idx_t, (TDim, str, int)) and shape:
                 try:
                     s = unify_dim(idx_t, shape[0], s)
                 except TypeError as e:
@@ -716,7 +682,7 @@ class IndexingandSlicing(ELF):
                                           class_env, add_error)
                     if dynamic_selector(idx_t, idx_node):
                         return None, s
-                    if isinstance(idx_t, (TVar, TDim, str, int)):
+                    if isinstance(idx_t, (TDim, str, int)):
                         try:
                             s = unify_dim(idx_t, dim, s)
                         except TypeError as e:
@@ -738,7 +704,7 @@ class IndexingandSlicing(ELF):
 
                         idx_t, s = infer_expr(start_idx, env, s, func_env,
                                               class_env, add_error)
-                        if isinstance(idx_t, (TVar, TDim, str, int)):
+                        if isinstance(idx_t, (TDim, str, int)):
                             try:
                                 s = unify_dim(idx_t, dim, s)
                             except TypeError as e:
@@ -756,7 +722,7 @@ class IndexingandSlicing(ELF):
 
                         idx_t, s = infer_expr(end_idx, env, s, func_env,
                                               class_env, add_error)
-                        if isinstance(idx_t, (TVar, TDim, str, int)):
+                        if isinstance(idx_t, (TDim, str, int)):
                             try:
                                 s = unify_dim(idx_t, dim, s)
                             except TypeError as e:
@@ -766,6 +732,9 @@ class IndexingandSlicing(ELF):
 
             if arr_t == T_STRING:
                 return T_STRING, s
+
+            if isinstance(arr_t, TVar):
+                return new_var(), s
 
             n_idx = len(idx_exprs)
             # arr is scalar (catched by expr_index as well)
@@ -965,7 +934,7 @@ class IndexingandSlicing(ELF):
                             idx_t, s = infer_expr(idx_expr[1], env, s,
                                                   func_env, class_env,
                                                   add_error)
-                            if isinstance(idx_t, (TVar, TDim, str, int)):
+                            if isinstance(idx_t, (TDim, str, int)):
                                 try:
                                     s = unify_dim(idx_t, dim, s)
                                 except TypeError as e:
@@ -977,7 +946,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[1], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -988,7 +957,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[2], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -1084,7 +1053,7 @@ class IndexingandSlicing(ELF):
                             idx_t, s = infer_expr(idx_expr[1], env, s,
                                                   func_env, class_env,
                                                   add_error)
-                            if isinstance(idx_t, (TVar, TDim, str, int)):
+                            if isinstance(idx_t, (TDim, str, int)):
                                 try:
                                     s = unify_dim(idx_t, dim, s)
                                 except TypeError as e:
@@ -1096,7 +1065,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[1], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -1107,7 +1076,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[2], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
