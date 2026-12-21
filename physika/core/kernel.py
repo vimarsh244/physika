@@ -36,6 +36,15 @@ class KernelException(Exception):
     """Raised when the kernel rejects a term as bad typed term."""
 
 
+class UnresolvedMVar(KernelException):
+    """
+    Raised when a term still holds an unassigned metavariable.
+
+    The term is incomplete, not badly typed: the elaborator left a
+    placeholder for a construct it does not support.
+    """
+
+
 def proj_field_type(type_name: str, idx: int, struct_expr: Expr,
                     env: Environment, lctx: LocalContext,
                     mctx: MetaVarContext) -> Expr:
@@ -200,8 +209,8 @@ def infer_type(expr: Expr, env: Environment, lctx: LocalContext,
         assigned = mctx.expr_assignments.get(expr.id.id)
         if assigned is not None:
             return infer_type(assigned, env, lctx, mctx)
-        raise KernelException(
-            f"Unresolved MVar '{expr.id.id}'"
+        raise UnresolvedMVar(
+            f"Unresolved MVar '{expr.id.id}': "
             "term must be fully elaborated before kernel checking")
 
     if isinstance(expr, FVar):
