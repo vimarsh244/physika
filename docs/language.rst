@@ -1410,7 +1410,7 @@ Mathematical Alphanumeric Symbols
      - Mathematical Sans-Serif Italic Capital L
    * - 𝜕
      - U+1D715
-     - Mathematical Italic Partial Differential
+     - Mathematical Italic Partial Differential (renamed to ``partial_``)
 
 
 Additional Identifier Characters
@@ -1418,21 +1418,59 @@ Additional Identifier Characters
 
 .. list-table::
    :header-rows: 1
-   :widths: 10 15 30
+   :widths: 10 15 30 20
 
    * - Symbol
      - Unicode
      - Name
+     - Renamed To
    * - ᵢ
      - U+1D62
      - Latin Subscript Small Letter I
+     -
+   * - ◌̄
+     - U+0304
+     - Combining Macron (bar, e.g - x̄)
+     - ``_bar``
+   * - ◌̂
+     - U+0302
+     - Combining Circumflex Accent (hat, e.g - m̂)
+     - ``_hat``
    * - ◌̇
      - U+0307
      - Combining Dot Above (e.g - q̇)
+     -
    * - ◌̈
      - U+0308
      - Combining Diaeresis (e.g - q̈)
+     -
 
+A letter that Unicode also has with the mark built in, such as Ā (U+0100) or
+ê (U+00EA), can be written either way: both are the same name.
+
+.. code-block:: text
+
+   x̄ : ℝ = 2.0          # x_bar in the generated code
+   m̂ : ℝ = x̄ / 0.9      # m_hat
+
+Names with the same renamed form
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``x²`` and ``x_sq`` both become ``x_sq`` in the generated Python code, and
+``𝘓`` and ``L`` are one identifier to Python. A program that uses two such
+spellings is rejected:
+
+.. code-block:: text
+
+   x² : ℝ = 1.0
+   x_sq : ℝ = 2.0
+   # SyntaxError: 'x²' (line 1) and 'x_sq' (line 2) are both compiled to
+   # 'x_sq'; use one spelling or rename one of them
+
+The check covers the whole file, even if the two names are in different
+functions, and the definitions that its imports bring in. Names used only
+inside an imported function are not compared with the names of the file. Names
+after a dot (``p.x²``) are compared only with each other.
 
 
 Modifier letters
