@@ -1,4 +1,5 @@
 import pytest
+from physika.runtime import DEVICE
 from tests.conftest import exec_phyk, run_phyk
 import torch
 
@@ -32,7 +33,7 @@ class TestGreekLetters:
         assert float(numeric_ns["σ"]) == 5.6704e-8
         assert float(numeric_ns["ψ"]) == float(0.5)
         assert torch.equal(numeric_ns["greek_letters_array"],
-                           torch.tensor([1.0, 2.0]))
+                           torch.tensor([1.0, 2.0], device=DEVICE))
 
     def test_numeric_operations(self, numeric_ns):
         # Test greek letters operations

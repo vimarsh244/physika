@@ -1,4 +1,5 @@
 import pytest
+from physika.runtime import DEVICE
 from tests.conftest import exec_phyk
 import torch
 
@@ -27,19 +28,27 @@ class TestLists:
         assert x.tolist() == [1.0, 2.0, 3.0]
         assert y.tolist() == [9.0, 3.0, 5.0, 1.0, 4.0]
         assert complex_list.tolist() == [1j, 2j, 3j]
-        assert torch.equal(simple_nested_list[0], torch.tensor([1.0, 2.0,
-                                                                3.0]))
-        assert torch.equal(simple_nested_list[1],
-                           torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0]))
-        assert torch.equal(nested_list[2], torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.equal(nested_list[3][0], torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.equal(nested_list[3][1],
-                           torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0]))
-        assert torch.equal(mixed_list[1], torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.equal(mixed_list[2], torch.tensor([1j, 2j, 3j]))
-        assert torch.equal(mixed_list[3][0],
-                           torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0]))
-        assert torch.equal(mixed_list[3][1], torch.tensor([1j, 2j, 3j]))
+        assert torch.equal(simple_nested_list[0],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.equal(
+            simple_nested_list[1],
+            torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE))
+        assert torch.equal(nested_list[2],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.equal(nested_list[3][0],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.equal(
+            nested_list[3][1],
+            torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE))
+        assert torch.equal(mixed_list[1],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.equal(mixed_list[2],
+                           torch.tensor([1j, 2j, 3j], device=DEVICE))
+        assert torch.equal(
+            mixed_list[3][0],
+            torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE))
+        assert torch.equal(mixed_list[3][1],
+                           torch.tensor([1j, 2j, 3j], device=DEVICE))
 
     def test_lists_indexing(self, lists_ns):
         # Tests for lists indexing.
@@ -54,18 +63,23 @@ class TestLists:
         assert simple_index_x == 1.0
         assert simple_complex_index == 2j
         assert torch.equal(index_simple_nested_list,
-                           torch.tensor([1.0, 2.0, 3.0]))
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
         assert len(index_nested_list) == 2
-        assert torch.equal(index_nested_list[0], torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.equal(index_nested_list[1],
-                           torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0]))
+        assert torch.equal(index_nested_list[0],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.equal(
+            index_nested_list[1],
+            torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE))
         assert len(index_mixed_list) == 2
-        assert torch.equal(index_mixed_list[0],
-                           torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0]))
-        assert torch.equal(index_mixed_list[1], torch.tensor([1j, 2j, 3j]))
-        assert torch.equal(diff_list_first_index, torch.tensor([[1, 2], [3,
-                                                                         4]]))
-        assert torch.equal(diff_list_second_index, torch.tensor([5, 6]))
+        assert torch.equal(
+            index_mixed_list[0],
+            torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE))
+        assert torch.equal(index_mixed_list[1],
+                           torch.tensor([1j, 2j, 3j], device=DEVICE))
+        assert torch.equal(diff_list_first_index,
+                           torch.tensor([[1, 2], [3, 4]], device=DEVICE))
+        assert torch.equal(diff_list_second_index,
+                           torch.tensor([5, 6], device=DEVICE))
 
     def test_lists_differentiation(self, lists_ns):
         # Tests for lists differentiability
@@ -89,11 +103,14 @@ class TestLists:
         # Tests for using lists in Physika classes.
         obj_list = lists_ns["obj_list"]
 
-        assert torch.equal(obj_list[2], torch.tensor([1.0, 2.0, 3.0]))
+        assert torch.equal(obj_list[2],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
         assert len(obj_list[3]) == 2
-        assert torch.equal(obj_list[3][0], torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.equal(obj_list[3][1],
-                           torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0]))
+        assert torch.equal(obj_list[3][0],
+                           torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.equal(
+            obj_list[3][1],
+            torch.tensor([9.0, 3.0, 5.0, 1.0, 4.0], device=DEVICE))
 
         obj_value_results = lists_ns["obj_value_results"]
         assert obj_value_results == [1, 2]
