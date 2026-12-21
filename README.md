@@ -91,6 +91,7 @@ physika examples/example_arrays.phyk
 | `--print-ast` | Also print the parsed syntax tree |
 | `--print-code` | Also print the generated PyTorch code |
 | `--no-run` | Type check and generate code, but do not run the program |
+| `--verbose` | Also list what the CIC checker left to the fallback type checker |
 
 `--print-ast` and `--print-code` still run the program. Add `--no-run` to
 only print. Unknown flags and unreadable files exit with status 2.

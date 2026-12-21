@@ -42,6 +42,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     cli.add_argument("--no-run",
                      action="store_true",
                      help="type check and generate code, but do not run it")
+    cli.add_argument("--verbose",
+                     action="store_true",
+                     help="also list what the CIC checker left to the "
+                     "fallback type checker")
     args = cli.parse_args(argv)
 
     source_file_path = args.file.resolve()
@@ -100,6 +104,14 @@ def main(argv: Optional[List[str]] = None) -> None:
                   "for those)")
             for e in cic_errors:
                 print(f"    - {e}")
+
+        deferred = cic_result.get("deferred", [])
+        if args.verbose and deferred:
+            print(f"(CIC: {len(deferred)} definition(s) or statement(s) use "
+                  "constructs it does not support yet; checked by the HM type "
+                  "checker instead)")
+            for note in deferred:
+                print(f"    - {note}")
 
         # 2. Fall back to the Hindley-Milner for terms that failed elaboration.
         type_status = TypeChecker(
