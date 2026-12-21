@@ -1,6 +1,7 @@
 import ply.lex as lex
 from ply.lex import TOKEN
-from physika.utils.lexer_utils import mangle_identifier
+from physika.utils.lexer_utils import (NameTable, mangle_identifier,
+                                       precomposed_letters)
 
 tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
           "TIMES", "DIVIDE", "INTDIV", "MATMUL", "POWER", "EQUALS", "EQEQ",
@@ -97,8 +98,12 @@ def t_STRING(t):
     return t
 
 
+# combining macron, circumflex, dot above and diaeresis: x̄ x̂ ẋ ẍ
+MARKS = "\u0302\u0304\u0307\u0308"
+
+
+@TOKEN(rf"(?<![a-zA-Z0-9_])i(?![a-zA-Z0-9_{MARKS}])")
 def t_IMAGINARY(t):
-    r"(?<![a-zA-Z0-9_])i(?![a-zA-Z0-9_])"
     return t
 
 
@@ -170,8 +175,10 @@ GREEK = r"\u0391-\u03A9\u03B1-\u03C9"
 MATH = r"\U0001D40B\U0001D613\U0001D715"
 SPECIAL = r"\u210F\u2202"
 
-ID_START = LETTERS + GREEK + MATH + SPECIAL
-ID_CONT = ID_START + r"0-9\u0302\u0304\u0307\u0308\u00B2\u2044\u1D62"
+PRECOMPOSED = precomposed_letters(MARKS)  # Ā, ê, ẋ, ... as one character
+
+ID_START = LETTERS + GREEK + MATH + SPECIAL + PRECOMPOSED
+ID_CONT = ID_START + MARKS + r"0-9\u00B2\u2044\u1D62"
 
 
 @TOKEN(rf"[{ID_START}][{ID_CONT}]*")
@@ -214,12 +221,15 @@ class IndentLexer:
         self.last_type = None  # Type of the last token returned
         # indentation of the `solve` statement being lexed, None outside one
         self.solve_indent = None
+        self.names = NameTable()  # spellings of the names of this program
+        self.attributes = NameTable()  # and of the names after a `.`
 
     def input(self, data):
         # Ensure file ends with newline for proper DEDENT handling
         if not data.endswith('\n'):
             data += '\n'
         self.lexer.input(data)
+        self.lexer.lineno = 1
         self.indent_stack = [0]
         self.token_queue = []
         self.pending_newline = None
@@ -228,9 +238,16 @@ class IndentLexer:
         self.raw_pushback = []
         self.last_type = None
         self.solve_indent = None
+        self.names = NameTable()
+        self.attributes = NameTable()
 
     def token(self):
         tok = self._token()
+        # module names (after `from`) are file names, not variables
+        if tok and tok.type == "ID" and self.last_type != "FROM":
+            table = (self.attributes
+                     if self.last_type == "DOT" else self.names)
+            table.add(getattr(tok, "raw", tok.value), f"line {tok.lineno}")
         self.last_type = tok.type if tok else None
         return tok
 
@@ -262,7 +279,8 @@ class IndentLexer:
                 and len(tok.raw) > 1):
             # inside a solve statement a trailing `²` is an exponent,
             # `x²` = `x**2`; elsewhere `x²` is a name (`x_sq`)
-            tok.value = mangle_identifier(tok.raw[:-1])
+            tok.raw = tok.raw[:-1]
+            tok.value = mangle_identifier(tok.raw)
             for type_, value in (("POWER", "**"), ("NUMBER", 2)):
                 extra = lex.LexToken()
                 extra.type, extra.value = type_, value

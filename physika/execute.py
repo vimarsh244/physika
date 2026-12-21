@@ -27,7 +27,8 @@ def main():
 
     # Parse tokens to AST
     local_program_ast = parser.parse(source, lexer=lexer)
-    local_program_ast = resolve_imports(local_program_ast, source_file_path)
+    local_program_ast = resolve_imports(local_program_ast, source_file_path,
+                                        lexer.names)
 
     physika_nodes = [s for s in local_program_ast]
 
