@@ -1,7 +1,7 @@
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
-from physika.utils.parser_utils import (find_indexed_arrays,
-                                        implicit_loop_end)
+from physika.utils.parser_utils import (find_indexed_arrays, implicit_loop_end,
+                                        surface_action_errors)
 import sys
 from pathlib import Path
 from physika.elf import REGISTRY
@@ -570,6 +570,10 @@ def p_func_body_stmt_for_implicit(p):
                      for stmt in loop_body)
     has_assign = any(stmt and stmt[0] == "loop_index_assign_nd"
                      for stmt in loop_body)
+    if not (has_pluseq or has_assign):
+        raise SyntaxError(
+            f"'for {' '.join(loop_vars)}:' body has no indexed `+=` or `=` "
+            "statement to run over the loop variables")
     if has_pluseq:
         p[0] = ("body_for_accum", loop_vars, loop_body)
     if has_assign:
@@ -1787,3 +1791,4 @@ if REGISTRY.features != []:
     parser = yacc.yacc(outputdir=str(Path(__file__).parent))
 else:
     parser = yacc.yacc()
+surface_action_errors(parser)

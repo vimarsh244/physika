@@ -195,3 +195,59 @@ def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
     raise SyntaxError(
         f"cannot infer the range of loop variable '{loop_var}': no array is "
         f"indexed by it, give a range as in `for {loop_var} : ℕ(n)`")
+
+
+class GrammarActionError(Exception):
+    """Carries a ``SyntaxError`` raised by a grammar action through PLY."""
+
+
+def surface_action_errors(parser: Any) -> None:
+    """
+    Make ``parser.parse`` raise the ``SyntaxError`` of a grammar action.
+
+    PLY takes a ``SyntaxError`` raised by an action as a request to start
+    error recovery. The tokens read so far are dropped without a message, and
+    the rest of the program runs without them.
+
+    Parameters
+    ----------
+    parser : ply.yacc.LRParser
+        Parser to modify in place.
+
+    Examples
+    --------
+    >>> from physika.lexer import lexer
+    >>> from physika.parser import parser
+    >>> src = "def f(x: ℝ): ℝ:\\n    y = for k → x\\n    return x\\n"
+    >>> lexer.lexer.lineno = 1
+    >>> parser.parse(src, lexer=lexer)
+    Traceback (most recent call last):
+        ...
+    SyntaxError: Line 2: cannot infer the range of loop variable 'k': no array is indexed by it, give a range as in `for k : ℕ(n)`
+    """  # noqa: E501
+
+    def guard(action):
+
+        def run(p):
+            try:
+                action(p)
+            except SyntaxError as e:
+                line = p.lineno(1)
+                prefix = f"Line {line}: " if line else ""
+                raise GrammarActionError(f"{prefix}{e}") from e
+
+        return run
+
+    for production in parser.productions:
+        if production.callable is not None:
+            production.callable = guard(production.callable)
+
+    ply_parse = parser.parse
+
+    def parse(*args, **kwargs):
+        try:
+            return ply_parse(*args, **kwargs)
+        except GrammarActionError as e:
+            raise SyntaxError(e.args[0]) from None
+
+    parser.parse = parse
