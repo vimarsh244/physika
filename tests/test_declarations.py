@@ -2,6 +2,7 @@ import pytest
 import torch
 from tests.conftest import exec_phyk
 from physika.lexer import lexer
+from physika.runtime import DEVICE
 
 
 def first_type_value(src):
@@ -59,9 +60,10 @@ class TestRealDeclarations:
 
     def test_real_arrays(self, decl_ns):
         assert torch.allclose(decl_ns["r_vector"],
-                              torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.allclose(decl_ns["r_matrix"],
-                              torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+                              torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.allclose(
+            decl_ns["r_matrix"],
+            torch.tensor([[1.0, 2.0], [3.0, 4.0]], device=DEVICE))
 
 
 class TestIntegerDeclarations:
@@ -75,7 +77,7 @@ class TestIntegerDeclarations:
 
     def test_integer_array(self, decl_ns):
         assert torch.allclose(decl_ns["z_vector"].float(),
-                              torch.tensor([1.0, 2.0, 3.0]))
+                              torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
 
 
 class TestNaturalDeclarations:
@@ -88,8 +90,9 @@ class TestNaturalDeclarations:
         assert float(decl_ns["n_ascii"]) == 1.0
 
     def test_natural_array(self, decl_ns):
-        assert torch.allclose(decl_ns["n_vector"].float(),
-                              torch.tensor([0.0, 1.0, 2.0, 3.0]))
+        assert torch.allclose(
+            decl_ns["n_vector"].float(),
+            torch.tensor([0.0, 1.0, 2.0, 3.0], device=DEVICE))
 
 
 class TestComplexDeclarations:
@@ -101,4 +104,4 @@ class TestComplexDeclarations:
 
     def test_complex_array(self, decl_ns):
         assert torch.allclose(decl_ns["c_vector"],
-                              torch.tensor([1 + 2j, 3 + 4j]))
+                              torch.tensor([1 + 2j, 3 + 4j], device=DEVICE))

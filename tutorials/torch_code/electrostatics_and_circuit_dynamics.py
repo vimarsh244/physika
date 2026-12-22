@@ -5,6 +5,9 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_params
 
 # === Functions ===
 def dist_3d(p1, p2):
@@ -26,11 +29,11 @@ def E_n(q, x, x2):
     return total
 
 def sample_normal1D(x):
-    t = torch.distributions.Normal(0, 1).rsample((int(x),))
+    t = torch.distributions.Normal(*phyk_params(0, 1)).rsample((int(x),))
     return t
 
 def sample_normal3D(x):
-    t = torch.stack([torch.distributions.Normal(0, 1).rsample((int(3),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    t = torch.stack([torch.distributions.Normal(*phyk_params(0, 1)).rsample((int(3),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
     return t
 
 def dV_dt(V, Capa, Ress):
@@ -60,7 +63,7 @@ coulomb_e = E(2, torch.tensor([0, 0, 0], device=DEVICE), torch.tensor([1, 1, 1],
 print(print(coulomb_e))
 q1 = 2.0
 x1 = torch.tensor([0.0, 0.0, 0.0], device=DEVICE)
-x2 = torch.as_tensor(torch.tensor([1.0, 1.0, 1.0], device=DEVICE)).requires_grad_(True).to(DEVICE)
+x2 = phyk_tensor(torch.tensor([1.0, 1.0, 1.0], device=DEVICE)).requires_grad_(True)
 coulomb_e = E(q1, x1, x2)
 dE_dx2 = compute_grad(lambda _dx2: E(q1, x1, _dx2), x2)
 print(print(coulomb_e))
@@ -77,5 +80,5 @@ V_final = voltage_at(V0, Capa, Ress, Δt, steps)
 print(print(V_final))
 I_final = current_at(V0, Capa, Ress, Δt, steps)
 print(print(I_final))
-V_exact = (V0 * torch.exp((((-Δt) * steps) / (Ress * Capa)) if isinstance((((-Δt) * steps) / (Ress * Capa)), torch.Tensor) else torch.tensor(float((((-Δt) * steps) / (Ress * Capa))))))
+V_exact = (V0 * torch.exp(phyk_math_arg((((-Δt) * steps) / (Ress * Capa)))))
 print(print(V_exact))

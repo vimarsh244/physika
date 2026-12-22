@@ -4,6 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_params
 
 # === Functions ===
 def zero_1d_array(len):
@@ -18,7 +21,7 @@ def linspace(start, end, n):
     return x
 
 def tanh(x):
-    return ((torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) - torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))) / (torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) + torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))))
+    return ((torch.exp(phyk_math_arg(x)) - torch.exp(phyk_math_arg((0.0 - x)))) / (torch.exp(phyk_math_arg(x)) + torch.exp(phyk_math_arg((0.0 - x)))))
 
 def rk4_step(state, t, Δt, ode_func):
     k1 = ode_func(state)
@@ -63,7 +66,7 @@ def compute_vjps(z, a, model):
     z = detach_grad(z)
     a = detach(a)
     f_val = model(z)
-    scalar = torch.sum((a * f_val) if isinstance((a * f_val), torch.Tensor) else torch.tensor(float((a * f_val))))
+    scalar = torch.sum(phyk_math_arg((a * f_val)))
     parameter_list = [z, model.W1, model.B1, model.W2, model.B2]
     result = compute_grad(scalar, parameter_list)
     dadt = (-result[int(0)])
@@ -126,10 +129,10 @@ def adjoint_solver(pred_traj, true_trajectory, Δt, n_steps, model):
 class ODEFunc(nn.Module):
     def __init__(self, W1, B1, W2, B2):
         super().__init__()
-        self.W1 = nn.Parameter(torch.as_tensor(W1))
-        self.B1 = nn.Parameter(torch.as_tensor(B1))
-        self.W2 = nn.Parameter(torch.as_tensor(W2))
-        self.B2 = nn.Parameter(torch.as_tensor(B2))
+        self.W1 = nn.Parameter(phyk_tensor(W1))
+        self.B1 = nn.Parameter(phyk_tensor(B1))
+        self.W2 = nn.Parameter(phyk_tensor(W2))
+        self.B2 = nn.Parameter(phyk_tensor(B2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
@@ -142,13 +145,13 @@ class ODEFunc(nn.Module):
 class AdamOptimizer(nn.Module):
     def __init__(self, lr, beta1, beta2, eps, t, m, v):
         super().__init__()
-        self.lr = torch.as_tensor(lr).to(torch.get_default_dtype())
-        self.beta1 = torch.as_tensor(beta1).to(torch.get_default_dtype())
-        self.beta2 = torch.as_tensor(beta2).to(torch.get_default_dtype())
-        self.eps = torch.as_tensor(eps).to(torch.get_default_dtype())
-        self.t = torch.as_tensor(t).to(torch.get_default_dtype())
-        self.m = torch.as_tensor(m).to(torch.get_default_dtype())
-        self.v = torch.as_tensor(v).to(torch.get_default_dtype())
+        self.lr = phyk_tensor(lr).to(torch.get_default_dtype())
+        self.beta1 = phyk_tensor(beta1).to(torch.get_default_dtype())
+        self.beta2 = phyk_tensor(beta2).to(torch.get_default_dtype())
+        self.eps = phyk_tensor(eps).to(torch.get_default_dtype())
+        self.t = phyk_tensor(t).to(torch.get_default_dtype())
+        self.m = phyk_tensor(m).to(torch.get_default_dtype())
+        self.v = phyk_tensor(v).to(torch.get_default_dtype())
 
     def step(self, param, grad):
         this = self
@@ -162,7 +165,7 @@ class AdamOptimizer(nn.Module):
             self.v.copy_(((self.beta2 * self.v) + ((1.0 - self.beta2) * (grad ** 2))))
         m_hat = (self.m / (1.0 - (self.beta1 ** self.t)))
         v_hat = (self.v / (1.0 - (self.beta2 ** self.t)))
-        param_new = (param - ((self.lr * m_hat) / (torch.sqrt(v_hat if isinstance(v_hat, torch.Tensor) else torch.tensor(float(v_hat))) + self.eps)))
+        param_new = (param - ((self.lr * m_hat) / (torch.sqrt(phyk_math_arg(v_hat)) + self.eps)))
         return param_new
 
 # === Program ===
@@ -173,9 +176,9 @@ y0 = torch.tensor([[1.0], [0.0]], device=DEVICE)
 true_trajectory = generate_dataset(y0, Δt, timesteps)
 n_neurons = 128
 μ, σ = 0.0, 0.01
-W1 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(n_neurons)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W1 = torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_i in range(int(n_neurons)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 B1 = torch.stack([torch.tensor([0.01], device=DEVICE) for _fi_i in range(int(n_neurons)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-W2 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(n_neurons),)) for _fi_i in range(int(2)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W2 = torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(n_neurons),)) for _fi_i in range(int(2)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 B2 = torch.tensor([[0.01], [0.01]], device=DEVICE)
 model = ODEFunc(W1, B1, W2, B2).to(DEVICE)
 lr = 0.01
@@ -188,7 +191,7 @@ for i in range(int(0), int(epochs)):
     print(i)
     pred_traj = odesolver(model, y0, Δt, timesteps)
     diff = (pred_traj - true_trajectory)
-    loss = torch.mean((diff ** 2) if isinstance((diff ** 2), torch.Tensor) else torch.tensor(float((diff ** 2))))
+    loss = torch.mean(phyk_math_arg((diff ** 2)))
     a_t0, dW1, dB1, dW2, dB2 = adjoint_solver(pred_traj, true_trajectory, Δt, n_steps, model)
     with torch.no_grad():
       model.W1.copy_(adam_W1.step(model.W1, dW1))

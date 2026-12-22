@@ -97,7 +97,8 @@ def main():
         func_sigs=func_sigs,
         solve_bindings=solved_bindings,
     )
-    exec(generated_code, vars(physika.runtime))
+    # A copy: names the program defines must not replace those the runtime uses
+    exec(generated_code, dict(vars(physika.runtime)))
 
 
 if __name__ == "__main__":

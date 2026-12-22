@@ -1,7 +1,7 @@
 import pytest
 from tests.conftest import exec_phyk
 import torch
-from physika.runtime import compute_grad
+from physika.runtime import DEVICE, compute_grad
 
 r_tol = 1e-02
 
@@ -41,18 +41,21 @@ class TestComplexType:
     def test_array_imag(self, numeric_ns):
         assert torch.allclose(
             numeric_ns["array_imag"],
-            torch.tensor([1j, 2j, 3j], dtype=torch.complex64))
+            torch.tensor([1j, 2j, 3j], dtype=torch.complex64, device=DEVICE))
 
     def test_array_complex(self, numeric_ns):
         assert torch.allclose(
             numeric_ns["array_complex"],
-            torch.tensor([1 + 9j, 7 + 2j, 3 + 5j], dtype=torch.complex64))
+            torch.tensor([1 + 9j, 7 + 2j, 3 + 5j],
+                         dtype=torch.complex64,
+                         device=DEVICE))
 
     def test_array_nested_complex(self, numeric_ns):
         assert torch.allclose(
             numeric_ns["nested_complex"],
             torch.tensor([[1 + 2j, 3 + 4j], [4 + 9j, 7 + 2j]],
-                         dtype=torch.complex64))
+                         dtype=torch.complex64,
+                         device=DEVICE))
 
 
 class TestComplexGradients:
@@ -72,10 +75,9 @@ class TestComplexGradients:
 
     def test_complex_tensor_grad(self, numeric_ns):
         # Test case for tensor complex grad correctness
-        expected = torch.tensor(
-            [2 + 4j, 6 + 2j],
-            dtype=torch.complex64,
-        )
+        expected = torch.tensor([2 + 4j, 6 + 2j],
+                                dtype=torch.complex64,
+                                device=DEVICE)
         assert torch.allclose(
             numeric_ns["tensor_grad"],
             expected,
@@ -84,10 +86,7 @@ class TestComplexGradients:
 
     def test_complex_grad_in_class(self, numeric_ns):
         # Test case for complex grad inside class
-        expected = torch.tensor(
-            [2 + 4j],
-            dtype=torch.complex64,
-        )
+        expected = torch.tensor([2 + 4j], dtype=torch.complex64, device=DEVICE)
         assert torch.allclose(
             numeric_ns["class_grad"],
             expected,

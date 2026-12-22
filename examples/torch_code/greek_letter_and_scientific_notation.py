@@ -5,6 +5,9 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def f(x):
@@ -19,9 +22,9 @@ results = (α + β)
 print(results)
 z = (x + y)
 print(z)
-greek_letters_array = torch.stack([torch.as_tensor(α), torch.as_tensor(β)])
+greek_letters_array = phyk_stack([α, β])
 print(greek_letters_array)
-μ = torch.as_tensor(torch.tensor([2.0], device=DEVICE)).requires_grad_(True).to(DEVICE)
+μ = phyk_tensor(torch.tensor([2.0], device=DEVICE)).requires_grad_(True)
 grad_μ = compute_grad(f, μ)
 print(grad_μ)
 ℏ = 1.0546e-34
@@ -43,13 +46,13 @@ a_T = torch.transpose(a, 0, 1)
 print(print(a_T))
 p = torch.tensor([1, 2, 3], device=DEVICE)
 q = torch.tensor([4, 5, 6], device=DEVICE)
-sum_p = torch.sum(p if isinstance(p, torch.Tensor) else torch.tensor(float(p)))
+sum_p = torch.sum(phyk_math_arg(p))
 print(print(sum_p))
-dot_p_q = torch.sum(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]) if isinstance(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]), torch.Tensor) else torch.tensor(float(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))))
+dot_p_q = torch.sum(phyk_math_arg(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
 print(print(dot_p_q))
 v = (-1)
-abs_v = torch.abs(v if isinstance(v, torch.Tensor) else torch.tensor(float(v)))
+abs_v = torch.abs(phyk_math_arg(v))
 print(print(abs_v))
 v_expr = (z + 2)
-abs_v_expr = torch.abs(v_expr if isinstance(v_expr, torch.Tensor) else torch.tensor(float(v_expr)))
+abs_v_expr = torch.abs(phyk_math_arg(v_expr))
 print(print(abs_v_expr))

@@ -1,4 +1,5 @@
 import pytest
+from physika.runtime import DEVICE
 from tests.conftest import exec_phyk
 
 
@@ -54,4 +55,4 @@ class TestNegativeValues:
     def test_negative_array(self, numeric_ns):
         import torch
         assert torch.allclose(numeric_ns["neg_array"],
-                              torch.tensor([-1.0, -2.0, -3.0]))
+                              torch.tensor([-1.0, -2.0, -3.0], device=DEVICE))

@@ -419,7 +419,7 @@ def generate_class(name: str,
     class Particle(nn.Module):
         def __init__(self, mass):
             super().__init__()
-            self.mass = torch.as_tensor(mass).to(torch.get_default_dtype())
+            self.mass = phyk_tensor(mass).to(torch.get_default_dtype())
             self.learnable_params = [self.mass]
     <BLANKLINE>
         def ke(self):
@@ -466,22 +466,22 @@ def generate_class(name: str,
             if has_forward:
                 # adds nn.Parameter
                 class_lines.append(
-                    f"        self.{pname} = nn.Parameter(torch.as_tensor({pname}))"  # noqa :E501
+                    f"        self.{pname} = nn.Parameter(phyk_tensor({pname}))"  # noqa :E501
                 )
             else:
                 # add tensor so grad flows through
                 class_lines.append(
-                    f"        self.{pname} = torch.as_tensor({pname}).to(torch.get_default_dtype())"
+                    f"        self.{pname} = phyk_tensor({pname}).to(torch.get_default_dtype())"
                 )
         elif ptype == "ℕ":
             class_lines.append(f"        self.{pname} = int({pname})")
         elif ptype == "list":
             class_lines.append(
-                f"        self.{pname} = nn.ModuleList({pname}) if any(isinstance(i, nn.Module) for i in {pname}) else torch.as_tensor({pname}).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in {pname}) else list({pname})"
+                f"        self.{pname} = nn.ModuleList({pname}) if any(isinstance(i, nn.Module) for i in {pname}) else phyk_tensor({pname}).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in {pname}) else list({pname})"
             )
         else:
             class_lines.append(
-                f"        self.{pname} = torch.as_tensor({pname}).to(torch.get_default_dtype()) "
+                f"        self.{pname} = phyk_tensor({pname}).to(torch.get_default_dtype()) "
                 f"if isinstance({pname}, (int, float, torch.Tensor)) else {pname}"  # noqa :E501
             )
 
@@ -507,7 +507,7 @@ def generate_class(name: str,
             if len(int_dims) == len(raw_dims):
                 dims = ", ".join(str(d) for d in int_dims)
                 class_lines.append(
-                    f"        self.register_buffer('{fname}', torch.zeros({dims}))"
+                    f"        self.register_buffer('{fname}', torch.zeros({dims}, device=DEVICE))"
                 )
             else:
                 # case symbolic dims (ℝ[n])
@@ -515,7 +515,8 @@ def generate_class(name: str,
         # case scalar field, initialize to 0.0
         elif isinstance(ftype, str) and ftype in ("ℝ", "R"):
             class_lines.append(
-                f"        self.register_buffer('{fname}', torch.tensor(0.0))")
+                f"        self.register_buffer('{fname}', torch.tensor(0.0, device=DEVICE))"
+            )
         else:
             class_lines.append(f"        self.{fname} = None")
 
@@ -991,8 +992,8 @@ class ClassFeature(ELF):
     ``obj.method(args)``.
 
     Physika classes are fully differentiable using Pytroch as backend. Scalar
-    and tensor constructor parameters are converted to ``torch.as_tensor``
-    objects. Parameters used inside a forward method are wrapped in
+    and tensor constructor parameters are converted with ``phyk_tensor`` to
+    tensors. Parameters used inside a forward method are wrapped in
     ``nn.Parameter``.
 
     Physika syntax example (see ``examples/physika_class.phyk``)::
@@ -1422,8 +1423,8 @@ class ClassFeature(ELF):
         ``obj.method(args)``.
 
         Physika classes are fully differentiable using Pytroch as backend. Scalar
-        and tensor constructor parameters are converted to ``torch.as_tensor``
-        objects. Parameters used inside a forward method are wrapped in
+        and tensor constructor parameters are converted with ``phyk_tensor`` to
+        tensors. Parameters used inside a forward method are wrapped in
         ``nn.Parameter``.
 
         Returns
@@ -1448,7 +1449,7 @@ class ClassFeature(ELF):
         ...     "class Particle(nn.Module):",
         ...     "    def __init__(self, mass):",
         ...     "        super().__init__()",
-        ...     "        self.mass = torch.as_tensor(mass).to(torch.get_default_dtype())",
+        ...     "        self.mass = phyk_tensor(mass).to(torch.get_default_dtype())",
         ...     "        self.learnable_params = [self.mass]",
         ...     "",
         ...     "    @property",

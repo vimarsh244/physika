@@ -4,20 +4,24 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_params
 
 # === Functions ===
 def tanh(z):
-    num = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) - torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
-    denom = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
+    num = (torch.exp(phyk_math_arg(z)) - torch.exp(phyk_math_arg((-z))))
+    denom = (torch.exp(phyk_math_arg(z)) + torch.exp(phyk_math_arg((-z))))
     res = (num / denom)
     return res
 
 def sigmoid(z):
-    res = (1.0 / (1.0 + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z))))))
+    res = (1.0 / (1.0 + torch.exp(phyk_math_arg((-z)))))
     return res
 
 def rand_array(n, m, μ):
-    return torch.stack([torch.stack([(μ * torch.distributions.Normal(0.0, 1.0).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return torch.stack([torch.stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 def zeros(n, m):
     return torch.stack([torch.stack([0.0 for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
@@ -26,12 +30,12 @@ def zeros(n, m):
 class Encoder(nn.Module):
     def __init__(self, We, be, Wμ, bμ, Wl, bl):
         super().__init__()
-        self.We = nn.Parameter(torch.as_tensor(We))
-        self.be = nn.Parameter(torch.as_tensor(be))
-        self.Wμ = nn.Parameter(torch.as_tensor(Wμ))
-        self.bμ = nn.Parameter(torch.as_tensor(bμ))
-        self.Wl = nn.Parameter(torch.as_tensor(Wl))
-        self.bl = nn.Parameter(torch.as_tensor(bl))
+        self.We = nn.Parameter(phyk_tensor(We))
+        self.be = nn.Parameter(phyk_tensor(be))
+        self.Wμ = nn.Parameter(phyk_tensor(Wμ))
+        self.bμ = nn.Parameter(phyk_tensor(bμ))
+        self.Wl = nn.Parameter(phyk_tensor(Wl))
+        self.bl = nn.Parameter(phyk_tensor(bl))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
@@ -61,10 +65,10 @@ class Encoder(nn.Module):
 class Decoder(nn.Module):
     def __init__(self, Wa, ba, Wo, bo):
         super().__init__()
-        self.Wa = nn.Parameter(torch.as_tensor(Wa))
-        self.ba = nn.Parameter(torch.as_tensor(ba))
-        self.Wo = nn.Parameter(torch.as_tensor(Wo))
-        self.bo = nn.Parameter(torch.as_tensor(bo))
+        self.Wa = nn.Parameter(phyk_tensor(Wa))
+        self.ba = nn.Parameter(phyk_tensor(ba))
+        self.Wo = nn.Parameter(phyk_tensor(Wo))
+        self.bo = nn.Parameter(phyk_tensor(bo))
         self.learnable_params = list(self.parameters())
 
     def forward(self, z):
@@ -90,7 +94,7 @@ class VariationalAutoEncoder(nn.Module):
         super().__init__()
         self.add_module('enc', enc)
         self.add_module('dec', dec)
-        self.lat = nn.Parameter(torch.as_tensor(lat))
+        self.lat = nn.Parameter(phyk_tensor(lat))
         self.learnable_params = list(self.parameters())
         self.μ = None
         self.lv = None
@@ -101,8 +105,8 @@ class VariationalAutoEncoder(nn.Module):
         self.μ, self.lv = self.enc(x)
         self.μ = self.μ
         self.lv = self.lv
-        ε = torch.distributions.Normal(0.0, 1.0).rsample((int(1), int(self.lat),))
-        σ = torch.exp((self.lv * 0.5) if isinstance((self.lv * 0.5), torch.Tensor) else torch.tensor(float((self.lv * 0.5))))
+        ε = torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(1), int(self.lat),))
+        σ = torch.exp(phyk_math_arg((self.lv * 0.5)))
         z = (self.μ + (σ * ε))
         x_hat = self.dec(z)
         return x_hat
@@ -111,8 +115,8 @@ class VariationalAutoEncoder(nn.Module):
         this = self
         target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
         x_hat = torch.as_tensor(x_hat, device=DEVICE).to(torch.get_default_dtype())
-        kl = ((-0.5) * torch.sum((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(self.lv if isinstance(self.lv, torch.Tensor) else torch.tensor(float(self.lv)))) if isinstance((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(self.lv if isinstance(self.lv, torch.Tensor) else torch.tensor(float(self.lv)))), torch.Tensor) else torch.tensor(float((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(self.lv if isinstance(self.lv, torch.Tensor) else torch.tensor(float(self.lv))))))))
-        recon = (-torch.sum(((target * torch.log((x_hat + 1e-07) if isinstance((x_hat + 1e-07), torch.Tensor) else torch.tensor(float((x_hat + 1e-07))))) + ((1.0 - target) * torch.log(((1.0 - x_hat) + 1e-07) if isinstance(((1.0 - x_hat) + 1e-07), torch.Tensor) else torch.tensor(float(((1.0 - x_hat) + 1e-07)))))) if isinstance(((target * torch.log((x_hat + 1e-07) if isinstance((x_hat + 1e-07), torch.Tensor) else torch.tensor(float((x_hat + 1e-07))))) + ((1.0 - target) * torch.log(((1.0 - x_hat) + 1e-07) if isinstance(((1.0 - x_hat) + 1e-07), torch.Tensor) else torch.tensor(float(((1.0 - x_hat) + 1e-07)))))), torch.Tensor) else torch.tensor(float(((target * torch.log((x_hat + 1e-07) if isinstance((x_hat + 1e-07), torch.Tensor) else torch.tensor(float((x_hat + 1e-07))))) + ((1.0 - target) * torch.log(((1.0 - x_hat) + 1e-07) if isinstance(((1.0 - x_hat) + 1e-07), torch.Tensor) else torch.tensor(float(((1.0 - x_hat) + 1e-07))))))))))
+        kl = ((-0.5) * torch.sum(phyk_math_arg((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(phyk_math_arg(self.lv))))))
+        recon = (-torch.sum(phyk_math_arg(((target * torch.log(phyk_math_arg((x_hat + 1e-07)))) + ((1.0 - target) * torch.log(phyk_math_arg(((1.0 - x_hat) + 1e-07))))))))
         return (kl + recon)
 
     def train(self, X, epochs, lr, images):
@@ -122,7 +126,7 @@ class VariationalAutoEncoder(nn.Module):
         images = torch.as_tensor(images, device=DEVICE).to(torch.get_default_dtype())
         for epoch in range(int(0), int(epochs)):
             for i in range(int(0), int(images)):
-                x = torch.stack([torch.as_tensor(X[int(i)])])
+                x = phyk_stack([X[int(i)]])
                 preds = self(x)
                 elbo = self.loss(x, preds)
                 denc = compute_grad(elbo, self.enc.learnable_params)
@@ -148,7 +152,7 @@ lat = 20.0
 vae = VariationalAutoEncoder(enc, dec, lat)
 images = 1000
 X = rand_array(images, 784, 0.1)
-x0 = torch.stack([torch.as_tensor(X[int(0)])])
+x0 = phyk_stack([X[int(0)]])
 recon_before = vae(x0)
 elbo_before = vae.loss(x0, recon_before)
 print(elbo_before)

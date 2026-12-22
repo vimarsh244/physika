@@ -5,6 +5,7 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
 
 # === Functions ===
 def mod_scalar(x, y):
@@ -33,7 +34,7 @@ def mod_wrt_dividend(x):
 class Clock(nn.Module):
     def __init__(self, period):
         super().__init__()
-        self.period = torch.as_tensor(period).to(torch.get_default_dtype())
+        self.period = phyk_tensor(period).to(torch.get_default_dtype())
 
     def wrap(self, t):
         this = self

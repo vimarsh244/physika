@@ -305,7 +305,7 @@ def dim_extraction_stmt(dim: DimEntry,
 
 def stack_elems(elem_srcs: List[str]) -> str:
     """
-    Combine ``Vec`` literals into a differentiable ``torch.stack`` call.
+    Combine ``Vec`` literals into a differentiable ``phyk_stack`` call.
 
     Parameters
     ----------
@@ -316,14 +316,13 @@ def stack_elems(elem_srcs: List[str]) -> str:
     --------
     >>> from physika.core.torch_lowering import stack_elems
     >>> stack_elems(["a", "1.0"])
-    'torch.stack([torch.as_tensor(a), torch.as_tensor(1.0)])'
+    'phyk_stack([a, 1.0])'
     >>> stack_elems([])
-    'torch.tensor([])'
+    'torch.tensor([], device=DEVICE)'
     """
     if not elem_srcs:
-        return "torch.tensor([])"
-    wrapped = ", ".join(f"torch.as_tensor({e})" for e in elem_srcs)
-    return f"torch.stack([{wrapped}])"
+        return "torch.tensor([], device=DEVICE)"
+    return f"phyk_stack([{', '.join(elem_srcs)}])"
 
 
 def fold_gen(n_src: str, k_name: str, acc_name: str, step_src: str,
@@ -538,7 +537,7 @@ def lower(expr: Expr, names: Dict[FVarId, str], env: Environment,
         child_names = dict(names)
         child_names[fresh.id] = expr.binder_name
         body_src = lower(opened, child_names, env, resolved_names)
-        return f"torch.as_tensor({body_src}) for {expr.binder_name} in {{range_expr}}"  # noqa: E501
+        return f"phyk_tensor({body_src}) for {expr.binder_name} in {{range_expr}}"  # noqa: E501
 
     if isinstance(expr, Const) and expr.name in env.program_vars:
         # top level var in a body
@@ -582,11 +581,11 @@ def lower(expr: Expr, names: Dict[FVarId, str], env: Environment,
                 val_src = lower(args[4], names, env, resolved_names)
                 return (f"{vec_src}.index_put("
                         f"(torch.as_tensor(int({idx_src})),), "
-                        f"torch.as_tensor({val_src}, dtype={vec_src}.dtype))")
+                        f"phyk_tensor({val_src}, dtype={vec_src}.dtype))")
             if name == "Vec.cons":
                 hd_src = lower(args[2], names, env, resolved_names)
                 tl_src = lower(args[3], names, env, resolved_names)
-                return f"torch.cat([torch.as_tensor([{hd_src}]).to(torch.get_default_dtype()), {tl_src}])"  # noqa: E501
+                return f"torch.cat([phyk_tensor([{hd_src}]).to(torch.get_default_dtype()), {tl_src}])"  # noqa: E501
             if name == "Vec.dot":
                 return (
                     f"torch.dot({lower(args[1], names, env, resolved_names)}, "
@@ -687,7 +686,7 @@ def lower(expr: Expr, names: Dict[FVarId, str], env: Environment,
                 return f"({then_src} if {cond_src} else {else_src})"
             if name == "Vec.zeros":
                 n_src = lower(args[0], names, env, resolved_names)
-                return f"torch.zeros({n_src})"
+                return f"torch.zeros({n_src}, device=DEVICE)"
             if name == "Vec.concat":
                 # args[0], args[1] are m, n
                 u_src = lower(args[2], names, env, resolved_names)
@@ -714,10 +713,9 @@ def lower(expr: Expr, names: Dict[FVarId, str], env: Environment,
                 # ``abs`` must preserve a complex dtype -- a cast would
                 # silently drop the imaginary part (and its gradient). It
                 # accepts integer tensors directly, so a plain
-                # ``torch.as_tensor`` is enough.
-                return f"torch.abs(torch.as_tensor({arg_src}))"
-            return (f"torch.{head.name}(torch.as_tensor({arg_src})"
-                    ".to(torch.get_default_dtype()))")
+                # ``phyk_tensor`` is enough.
+                return f"torch.abs(phyk_tensor({arg_src}))"
+            return f"torch.{head.name}(phyk_math_arg({arg_src}))"
 
         if isinstance(head, Const) and head.name == "grad":
             if len(args) != 2:

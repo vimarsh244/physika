@@ -1,3 +1,4 @@
+from physika.runtime import DEVICE
 import torch
 from physika.runtime import (
     random_complex,
@@ -49,7 +50,7 @@ class TestComplMul1d:
         # Check that zero spectral weights produce a zero output,
         # regardless of the input.
         x_ft = random_complex(3, 6)
-        weights1 = torch.zeros(3, 5, 6, dtype=torch.cfloat)
+        weights1 = torch.zeros(3, 5, 6, dtype=torch.cfloat, device=DEVICE)
         out = compl_mul1d(x_ft, weights1)
         assert torch.allclose(out, torch.zeros_like(out))
 

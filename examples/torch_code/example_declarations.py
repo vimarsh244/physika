@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_stack
 
 # === Program ===
 r_unicode = 3.14
@@ -38,11 +39,11 @@ print(print(n_macro))
 print(print(n_ascii))
 n_vector = torch.tensor([0, 1, 2, 3], device=DEVICE)
 print(print(n_vector))
-c_unicode = torch.tensor((3 + 1j), dtype=torch.tensor(1j).dtype)
-c_mathbb = torch.tensor((5 + 3j), dtype=torch.tensor(1j).dtype)
+c_unicode = torch.tensor((3 + 1j), dtype=torch.tensor(1j).dtype, device=DEVICE)
+c_mathbb = torch.tensor((5 + 3j), dtype=torch.tensor(1j).dtype, device=DEVICE)
 print(print(c_unicode))
 print(print(c_mathbb))
-c_vector = torch.stack([torch.as_tensor((1 + 2j), dtype=torch.tensor(1j).dtype), torch.as_tensor((3 + 4j), dtype=torch.tensor(1j).dtype)])
+c_vector = phyk_stack([(1 + 2j), (3 + 4j)], dtype=torch.tensor(1j).dtype)
 print(print(c_vector))
 name = 'physika'
 print(print(name))

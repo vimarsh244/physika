@@ -149,21 +149,21 @@ class TestProbDistributionsCodegen:
 
         # scalar sample
         result = normal_dist([mu, sigma], to_expr)
-        assert result == "torch.distributions.Normal(0.0, 1.0).rsample()"
+        assert result == "torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()"  # noqa: E501
 
         # vector sample ℝ[20]
         n = ("num", 20.0)
         result = normal_dist([mu, sigma, n], to_expr)
-        assert result == "torch.distributions.Normal(0.0, 1.0).rsample((int(20.0),))"  # noqa: E501
+        assert result == "torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(20.0),))"  # noqa: E501
 
         # vector sample ℝ[20, 3, 3]
         n0, n1, n2 = ("num", 20.0), ("num", 3.0), ("num", 3.0)
         result = normal_dist([mu, sigma, n0, n1, n2], to_expr)
-        assert result == "torch.distributions.Normal(0.0, 1.0).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
+        assert result == "torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
 
         # grad mode ooverride
         result = normal_dist([mu, sigma, ("string", "score")], to_expr)
-        assert result == "torch.distributions.Normal(0.0, 1.0).sample().detach()"  # noqa: E501
+        assert result == "torch.distributions.Normal(*phyk_params(0.0, 1.0)).sample().detach()"  # noqa: E501
 
     def test_uniform_dist(self):
         """
@@ -175,21 +175,21 @@ class TestProbDistributionsCodegen:
 
         # scalar sample — reparam by default
         result = uniform_dist([lo, hi], to_expr)
-        assert result == "torch.distributions.Uniform(0.0, 1.0).rsample()"
+        assert result == "torch.distributions.Uniform(*phyk_params(0.0, 1.0)).rsample()"  # noqa: E501
 
         # vector sample ℝ[10]
         n = ("num", 10.0)
         result = uniform_dist([lo, hi, n], to_expr)
-        assert result == "torch.distributions.Uniform(0.0, 1.0).rsample((int(10.0),))"  # noqa: E501
+        assert result == "torch.distributions.Uniform(*phyk_params(0.0, 1.0)).rsample((int(10.0),))"  # noqa: E501
 
         # vector sample ℝ[20, 3, 3]
         n0, n1, n2 = ("num", 20.0), ("num", 3.0), ("num", 3.0)
         result = uniform_dist([lo, hi, n0, n1, n2], to_expr)
-        assert result == "torch.distributions.Uniform(0.0, 1.0).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
+        assert result == "torch.distributions.Uniform(*phyk_params(0.0, 1.0)).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
 
         # explicit score override
         result = uniform_dist([lo, hi, ("string", "score")], to_expr)
-        assert result == "torch.distributions.Uniform(0.0, 1.0).sample().detach()"  # noqa: E501
+        assert result == "torch.distributions.Uniform(*phyk_params(0.0, 1.0)).sample().detach()"  # noqa: E501
 
     def test_beta_dist(self):
         """
@@ -201,21 +201,21 @@ class TestProbDistributionsCodegen:
 
         # scalar sample — reparam by default
         result = beta_dist([alpha, beta], to_expr)
-        assert result == "torch.distributions.Beta(0.5, 0.5).rsample()"
+        assert result == "torch.distributions.Beta(*phyk_params(0.5, 0.5)).rsample()"  # noqa: E501
 
         # vector sample ℝ[8]
         n = ("num", 8.0)
         result = beta_dist([alpha, beta, n], to_expr)
-        assert result == "torch.distributions.Beta(0.5, 0.5).rsample((int(8.0),))"  # noqa: E501
+        assert result == "torch.distributions.Beta(*phyk_params(0.5, 0.5)).rsample((int(8.0),))"  # noqa: E501
 
         # vector sample ℝ[20, 3, 3]
         n0, n1, n2 = ("num", 20.0), ("num", 3.0), ("num", 3.0)
         result = beta_dist([alpha, beta, n0, n1, n2], to_expr)
-        assert result == "torch.distributions.Beta(0.5, 0.5).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
+        assert result == "torch.distributions.Beta(*phyk_params(0.5, 0.5)).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
 
         # explicit score override
         result = beta_dist([alpha, beta, ("string", "score")], to_expr)
-        assert result == "torch.distributions.Beta(0.5, 0.5).sample().detach()"  # noqa: E501
+        assert result == "torch.distributions.Beta(*phyk_params(0.5, 0.5)).sample().detach()"  # noqa: E501
 
     def test_gamma_dist(self):
         """
@@ -227,22 +227,22 @@ class TestProbDistributionsCodegen:
 
         # scalar sample — reparam by default
         result = gamma_dist([concentration, rate], to_expr)
-        assert result == "torch.distributions.Gamma(1.0, 1.0).rsample()"
+        assert result == "torch.distributions.Gamma(*phyk_params(1.0, 1.0)).rsample()"  # noqa: E501
 
         # vector sample ℝ[5]
         n = ("num", 5.0)
         result = gamma_dist([concentration, rate, n], to_expr)
-        assert result == "torch.distributions.Gamma(1.0, 1.0).rsample((int(5.0),))"  # noqa: E501
+        assert result == "torch.distributions.Gamma(*phyk_params(1.0, 1.0)).rsample((int(5.0),))"  # noqa: E501
 
         # vector sample ℝ[20, 3, 3]
         n0, n1, n2 = ("num", 20.0), ("num", 3.0), ("num", 3.0)
         result = gamma_dist([concentration, rate, n0, n1, n2], to_expr)
-        assert result == "torch.distributions.Gamma(1.0, 1.0).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
+        assert result == "torch.distributions.Gamma(*phyk_params(1.0, 1.0)).rsample((int(20.0), int(3.0), int(3.0),))"  # noqa: E501
 
         # explicit score override
         result = gamma_dist([concentration, rate, ("string", "score")],
                             to_expr)
-        assert result == "torch.distributions.Gamma(1.0, 1.0).sample().detach()"  # noqa: E501
+        assert result == "torch.distributions.Gamma(*phyk_params(1.0, 1.0)).sample().detach()"  # noqa: E501
 
     def test_bernoulli_dist(self):
         """
@@ -254,24 +254,24 @@ class TestProbDistributionsCodegen:
 
         # scalar sample
         result = bernoulli_dist([p], to_expr)
-        assert result == "torch.distributions.Bernoulli(0.5).sample().detach()"
+        assert result == "torch.distributions.Bernoulli(*phyk_params(0.5)).sample().detach()"  # noqa: E501
 
         # vector sample ℝ[20]
         n = ("num", 20.0)
         result = bernoulli_dist([p, n], to_expr)
-        assert result == "torch.distributions.Bernoulli(0.5).sample((int(20.0),)).detach()"  # noqa: E501
+        assert result == "torch.distributions.Bernoulli(*phyk_params(0.5)).sample((int(20.0),)).detach()"  # noqa: E501
 
         # vector sample ℝ[20, 3, 3]
         n0, n1, n2 = ("num", 20.0), ("num", 3.0), ("num", 3.0)
         result = bernoulli_dist([p, n0, n1, n2], to_expr)
-        assert result == "torch.distributions.Bernoulli(0.5).sample((int(20.0), int(3.0), int(3.0),)).detach()"  # noqa: E501
+        assert result == "torch.distributions.Bernoulli(*phyk_params(0.5)).sample((int(20.0), int(3.0), int(3.0),)).detach()"  # noqa: E501
 
         # score function estimator
         result = bernoulli_dist([p, ("string", "score")], to_expr)
-        assert result == "torch.distributions.Bernoulli(0.5).sample().detach()"
+        assert result == "torch.distributions.Bernoulli(*phyk_params(0.5)).sample().detach()"  # noqa: E501
         # reparam grad is ignored
         result = bernoulli_dist([p, ("string", "reparam")], to_expr)
-        assert result == "torch.distributions.Bernoulli(0.5).sample().detach()"
+        assert result == "torch.distributions.Bernoulli(*phyk_params(0.5)).sample().detach()"  # noqa: E501
 
 
 class TestGetShapeArgs:
@@ -590,7 +590,7 @@ class TestForwardRules:
         node = ast["program"][0]
         assert node[0] == "sample"
         result = rules["sample"](node, ast_to_torch_expr)
-        assert result == "x = torch.distributions.Normal(0.0, 1.0).rsample()"
+        assert result == "x = torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()"  # noqa: E501
 
     def test_typed_sample_stmt_emit(self):
         """
@@ -602,7 +602,7 @@ class TestForwardRules:
         node = ast["program"][0]
         assert node[0] == "typed_sample"
         result = rules["typed_sample"](node, ast_to_torch_expr)
-        assert result == "x = torch.distributions.Normal(0.0, 1.0).rsample((int(5),))"  # noqa: E501
+        assert result == "x = torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(5),))"  # noqa: E501
 
     def test_sample_expr_emit(self):
         """
@@ -615,7 +615,7 @@ class TestForwardRules:
         node = ast["functions"]["f"]["body"]
         assert node[0] == "sample_expr"
         result = rules["sample_expr"](node, ast_to_torch_expr)
-        assert result == "torch.distributions.Normal(mu, 1.0).rsample((int(2.0),))"  # noqa: E501
+        assert result == "torch.distributions.Normal(*phyk_params(mu, 1.0)).rsample((int(2.0),))"  # noqa: E501
 
     def test_seed_emit(self):
         """
@@ -645,9 +645,10 @@ class TestForwardRules:
         node = ("dual_sample", "b", "ℝ", "lp", "ℝ", ("call", "Bernoulli",
                                                      [("num", 0.5)]))
         result = rules["dual_sample"](node, ast_to_torch_expr)
-        assert result == ("_dist_b = torch.distributions.Bernoulli(0.5)\n"
-                          "b = _dist_b.sample().detach()\n"
-                          "lp = _dist_b.log_prob(b)")
+        assert result == (
+            "_dist_b = torch.distributions.Bernoulli(*phyk_params(0.5))\n"  # noqa: E501
+            "b = _dist_b.sample().detach()\n"
+            "lp = _dist_b.log_prob(b)")
 
     def test_dual_sample_emit_vector(self):
         """
@@ -662,9 +663,10 @@ class TestForwardRules:
                     ("num", 0.5), ("num", 10), ("string", "score-function")
                 ]))
         result = rules["dual_sample"](node, ast_to_torch_expr)
-        assert result == ("_dist_b_s = torch.distributions.Bernoulli(0.5)\n"
-                          "b_s = _dist_b_s.sample((int(10),)).detach()\n"
-                          "lp = _dist_b_s.log_prob(b_s)")
+        assert result == (
+            "_dist_b_s = torch.distributions.Bernoulli(*phyk_params(0.5))\n"  # noqa: E501
+            "b_s = _dist_b_s.sample((int(10),)).detach()\n"
+            "lp = _dist_b_s.log_prob(b_s)")
 
     def test_typed_sample_expr_emit(self):
         """
@@ -676,7 +678,7 @@ class TestForwardRules:
         code = from_ast_to_torch(ast, print_code=False)
         expected = (
             "z = torch.stack(["
-            "torch.distributions.Normal(0.0, 1.0).rsample((int(3),)) "
+            "torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(3),)) "  # noqa: E501
             # ε : ℝ[3] ~ 𝒩(0.0, 1.0, 3)
             "for _fi_i in range(int(3)) "  # for i : ℕ(3)
             "for i in [torch.tensor(float(_fi_i), device=DEVICE)]])")

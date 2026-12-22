@@ -4,6 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -35,17 +37,17 @@ def sigma(x):
     results = zero_2d_array(rows, cols)
     for i in range(int(0), int(rows)):
         for j in range(int(0), int(cols)):
-            results[int(i), int(j)] = (1.0 / (1.0 + torch.exp((0.0 - x[int(i), int(j)]) if isinstance((0.0 - x[int(i), int(j)]), torch.Tensor) else torch.tensor(float((0.0 - x[int(i), int(j)]))))))
+            results[int(i), int(j)] = (1.0 / (1.0 + torch.exp(phyk_math_arg((0.0 - x[int(i), int(j)])))))
     return results
 
 # === Classes ===
 class FullyConnectedNetwork(nn.Module):
     def __init__(self, W, B, w, b):
         super().__init__()
-        self.W = nn.Parameter(torch.as_tensor(W))
-        self.B = nn.Parameter(torch.as_tensor(B))
-        self.w = nn.Parameter(torch.as_tensor(w))
-        self.b = nn.Parameter(torch.as_tensor(b))
+        self.W = nn.Parameter(phyk_tensor(W))
+        self.B = nn.Parameter(phyk_tensor(B))
+        self.w = nn.Parameter(phyk_tensor(w))
+        self.b = nn.Parameter(phyk_tensor(b))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):

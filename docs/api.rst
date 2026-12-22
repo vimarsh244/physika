@@ -49,6 +49,14 @@ physika.runtime
    :undoc-members:
    :show-inheritance:
 
+physika.tensors
+---------------
+
+.. automodule:: physika.tensors
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 physika.utils.ast\_utils
 ------------------------
 
