@@ -4,10 +4,11 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def tanh(z):
@@ -30,17 +31,17 @@ def zeros(n, m):
 class Encoder(nn.Module):
     def __init__(self, We, be, Wμ, bμ, Wl, bl):
         super().__init__()
-        self.We = nn.Parameter(phyk_tensor(We))
-        self.be = nn.Parameter(phyk_tensor(be))
-        self.Wμ = nn.Parameter(phyk_tensor(Wμ))
-        self.bμ = nn.Parameter(phyk_tensor(bμ))
-        self.Wl = nn.Parameter(phyk_tensor(Wl))
-        self.bl = nn.Parameter(phyk_tensor(bl))
+        self.We = nn.Parameter(phyk_array(We))
+        self.be = nn.Parameter(phyk_array(be))
+        self.Wμ = nn.Parameter(phyk_array(Wμ))
+        self.bμ = nn.Parameter(phyk_array(bμ))
+        self.Wl = nn.Parameter(phyk_array(Wl))
+        self.bl = nn.Parameter(phyk_array(bl))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         he = tanh(((x @ self.We) + self.be))
         μ = ((he @ self.Wμ) + self.bμ)
         lv = ((he @ self.Wl) + self.bl)
@@ -48,7 +49,7 @@ class Encoder(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.We.copy_((self.We - (lr * learnable_grads[int(0)])))
         with torch.no_grad():
@@ -65,21 +66,21 @@ class Encoder(nn.Module):
 class Decoder(nn.Module):
     def __init__(self, Wa, ba, Wo, bo):
         super().__init__()
-        self.Wa = nn.Parameter(phyk_tensor(Wa))
-        self.ba = nn.Parameter(phyk_tensor(ba))
-        self.Wo = nn.Parameter(phyk_tensor(Wo))
-        self.bo = nn.Parameter(phyk_tensor(bo))
+        self.Wa = nn.Parameter(phyk_array(Wa))
+        self.ba = nn.Parameter(phyk_array(ba))
+        self.Wo = nn.Parameter(phyk_array(Wo))
+        self.bo = nn.Parameter(phyk_array(bo))
         self.learnable_params = list(self.parameters())
 
     def forward(self, z):
         this = self
-        z = torch.as_tensor(z, device=DEVICE).to(torch.get_default_dtype())
+        z = phyk_array(z)
         hid = tanh(((z @ self.Wa) + self.ba))
         return sigmoid(((hid @ self.Wo) + self.bo))
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.Wa.copy_((self.Wa - (lr * learnable_grads[int(0)])))
         with torch.no_grad():
@@ -94,14 +95,14 @@ class VariationalAutoEncoder(nn.Module):
         super().__init__()
         self.add_module('enc', enc)
         self.add_module('dec', dec)
-        self.lat = nn.Parameter(phyk_tensor(lat))
+        self.lat = nn.Parameter(phyk_real(lat))
         self.learnable_params = list(self.parameters())
         self.μ = None
         self.lv = None
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         self.μ, self.lv = self.enc(x)
         self.μ = self.μ
         self.lv = self.lv
@@ -113,17 +114,17 @@ class VariationalAutoEncoder(nn.Module):
 
     def loss(self, target, x_hat):
         this = self
-        target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
-        x_hat = torch.as_tensor(x_hat, device=DEVICE).to(torch.get_default_dtype())
+        target = phyk_array(target)
+        x_hat = phyk_array(x_hat)
         kl = ((-0.5) * torch.sum(phyk_math_arg((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(phyk_math_arg(self.lv))))))
         recon = (-torch.sum(phyk_math_arg(((target * torch.log(phyk_math_arg((x_hat + 1e-07)))) + ((1.0 - target) * torch.log(phyk_math_arg(((1.0 - x_hat) + 1e-07))))))))
         return (kl + recon)
 
     def train(self, X, epochs, lr, images):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
-        images = torch.as_tensor(images, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        lr = phyk_real(lr)
+        images = phyk_real(images)
         for epoch in range(int(0), int(epochs)):
             for i in range(int(0), int(images)):
                 x = phyk_stack([X[int(i)]])

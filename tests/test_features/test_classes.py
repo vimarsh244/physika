@@ -9,7 +9,7 @@ from physika.utils.ast_utils import build_unified_ast, ast_to_torch_expr
 from physika.utils.types import TScalar, TTensor, TInstance, Substitution
 import sys
 import os
-from tests.conftest import exec_phyk, capture_output, type_errors
+from tests.conftest import (exec_phyk, run_phyk, capture_output, type_errors)
 import torch
 from tests.test_codegen import parse_source_to_ast
 from physika.codegen import from_ast_to_torch
@@ -285,9 +285,7 @@ class TestEmitMethod:
                              body=("var", "s"))
         lines = emit_method(method, [], [], lambda node: node[1], True)
         # conversion line must appear before the return
-        assert any(
-            "torch.as_tensor(s, device=DEVICE).to(torch.get_default_dtype())"
-            in ln for ln in lines)
+        assert any("s = phyk_real(s)" in ln for ln in lines)
 
     def test_tuple_return(self):
         """tuple_return body emits two value return statement."""
@@ -322,7 +320,7 @@ class TestGenerateClass:
         assert "class Particle(nn.Module):" in code
 
         # mass field should be learnable
-        assert "phyk_tensor(mass).to(torch.get_default_dtype())" in code
+        assert "self.mass = phyk_real(mass)" in code
         assert "nn.Parameter" not in code
 
         # check method
@@ -339,7 +337,7 @@ class TestGenerateClass:
         # equovalent to:
         # class Linear(w: ℝ):
         #   def λ(x: ℝ) → ℝ:
-        assert "nn.Parameter(phyk_tensor(w))" in code
+        assert "nn.Parameter(phyk_real(w))" in code
 
 
 class TestMakeParserRules:
@@ -693,7 +691,7 @@ class TestClassForwardRules:
         code = emit(("class_def", "Particle", class_def))
         assert "class Particle(nn.Module):" in code
         assert "def __init__(self, mass):" in code
-        assert "phyk_tensor(mass).to(torch.get_default_dtype())" in code
+        assert "self.mass = phyk_real(mass)" in code
 
 
 class TestPhysikaClass:
@@ -847,10 +845,6 @@ class TestnnModuleList:
         ast = parse_source_to_ast(nn_modulelist_src)
         pytorch_code = from_ast_to_torch(ast)
 
-        expected = (
-            "self.layers = nn.ModuleList(layers) "
-            "if any(isinstance(i, nn.Module) for i in layers) "
-            "else phyk_tensor(layers).to(torch.get_default_dtype()) "
-            "if all(isinstance(i, (int, float, torch.Tensor)) for i in layers) "  # noqa
-            "else list(layers)")
-        assert expected in pytorch_code
+        assert "self.layers = phyk_list(layers)" in pytorch_code
+        layers = run_phyk(nn_modulelist_src)["model"].layers
+        assert isinstance(layers, torch.nn.ModuleList)

@@ -8,6 +8,9 @@ from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
+from physika.runtime import phyk_set_field
 
 # === Functions ===
 def ke_wrt_vel(vel):
@@ -34,7 +37,7 @@ class ExampleClass(nn.Module):
 class ScalarClass(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = phyk_tensor(x).to(torch.get_default_dtype())
+        self.x = phyk_real(x)
 
     def return_member_variable(self):
         this = self
@@ -43,8 +46,8 @@ class ScalarClass(nn.Module):
 class Vec(nn.Module):
     def __init__(self, x, y):
         super().__init__()
-        self.x = phyk_tensor(x).to(torch.get_default_dtype())
-        self.y = phyk_tensor(y).to(torch.get_default_dtype())
+        self.x = phyk_real(x)
+        self.y = phyk_real(y)
 
     def dot(self, other):
         this = self
@@ -52,7 +55,7 @@ class Vec(nn.Module):
 
     def scale(self, s):
         this = self
-        s = torch.as_tensor(s, device=DEVICE).to(torch.get_default_dtype())
+        s = phyk_real(s)
         return Vec((self.x * s), (self.y * s))
 
     def norm_sq(self):
@@ -62,9 +65,9 @@ class Vec(nn.Module):
 class Particle2d(nn.Module):
     def __init__(self, pos, vel, mass):
         super().__init__()
-        self.pos = phyk_tensor(pos).to(torch.get_default_dtype())
-        self.vel = phyk_tensor(vel).to(torch.get_default_dtype())
-        self.mass = phyk_tensor(mass).to(torch.get_default_dtype())
+        self.pos = phyk_array(pos)
+        self.vel = phyk_array(vel)
+        self.mass = phyk_real(mass)
 
     def kinetic_energy(self):
         this = self
@@ -72,8 +75,8 @@ class Particle2d(nn.Module):
 
     def step(self, force, dt):
         this = self
-        force = torch.as_tensor(force, device=DEVICE).to(torch.get_default_dtype())
-        dt = torch.as_tensor(dt, device=DEVICE).to(torch.get_default_dtype())
+        force = phyk_array(force)
+        dt = phyk_real(dt)
         acc = (force * (1.0 / self.mass))
         new_vel = (self.vel + (acc * dt))
         new_pos = (self.pos + (self.vel * dt))
@@ -82,7 +85,7 @@ class Particle2d(nn.Module):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = phyk_tensor(x).to(torch.get_default_dtype())
+        self.x = phyk_real(x)
 
 class B(nn.Module):
     def __init__(self, objA):
@@ -91,13 +94,13 @@ class B(nn.Module):
 
     def access_member(self):
         this = self
-        self.objA.x = 2.0
+        phyk_set_field(self.objA, 'x', 2.0)
         return self.objA.x
 
     def access_memeber_in_loop(self):
         this = self
         for i in range(int(0), int(1)):
-            self.objA.x = 3.0
+            phyk_set_field(self.objA, 'x', 3.0)
         return self.objA.x
 
 # === Program ===

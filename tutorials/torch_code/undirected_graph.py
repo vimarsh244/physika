@@ -6,12 +6,14 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
+from physika.runtime import phyk_set_field
 
 # === Functions ===
 def empty_graph(n_vertices):
     z = torch.stack([torch.stack([((a + b) * 0.0) for _fi_b in range(int(n_vertices)) for b in [torch.tensor(float(_fi_b), device=DEVICE)]]) for _fi_a in range(int(n_vertices)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
     g = UndirectedGraph()
-    g.adjacency = z
+    phyk_set_field(g, 'adjacency', z)
     return g
 
 # === Classes ===
@@ -33,7 +35,7 @@ class UndirectedGraph(nn.Module):
 
     def degree(self, u):
         this = self
-        u = torch.as_tensor(u, device=DEVICE).to(torch.get_default_dtype())
+        u = phyk_real(u)
         m = self.adjacency
         r = m[int(u)]
         return torch.sum(phyk_math_arg(r))
@@ -41,7 +43,7 @@ class UndirectedGraph(nn.Module):
     def sq_degree_sum(self, s):
         this = self
         n = int(self.adjacency.shape[0])
-        s = torch.as_tensor(s, device=DEVICE).to(torch.get_default_dtype())
+        s = phyk_real(s)
         m = self.adjacency
         acc = 0
         for i in range(int(0), int(n)):
@@ -59,7 +61,7 @@ class UndirectedGraph(nn.Module):
     def add_weighted_edge(self, u, v, w):
         this = self
         n = int(self.adjacency.shape[0])
-        w = torch.as_tensor(w, device=DEVICE).to(torch.get_default_dtype())
+        w = phyk_real(w)
         m = self.adjacency
         new_adj = torch.stack([torch.stack([m[int(a), int(b)] for _fi_b in range(int(n)) for b in [torch.tensor(float(_fi_b), device=DEVICE)]]) for _fi_a in range(int(n)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
         new_adj[int(u), int(v)] = w

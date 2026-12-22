@@ -4,8 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -44,15 +45,15 @@ def sigma(x):
 class FullyConnectedNetwork(nn.Module):
     def __init__(self, W, B, w, b):
         super().__init__()
-        self.W = nn.Parameter(phyk_tensor(W))
-        self.B = nn.Parameter(phyk_tensor(B))
-        self.w = nn.Parameter(phyk_tensor(w))
-        self.b = nn.Parameter(phyk_tensor(b))
+        self.W = nn.Parameter(phyk_array(W))
+        self.B = nn.Parameter(phyk_array(B))
+        self.w = nn.Parameter(phyk_array(w))
+        self.b = nn.Parameter(phyk_real(b))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         for k in range(int(0), int(2)):
             x = sigma(((self.W[int(k)] @ x) + self.B[int(k)]))
         results = ((self.w @ x) + self.b)
@@ -60,15 +61,15 @@ class FullyConnectedNetwork(nn.Module):
 
     def loss(self, y, target):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
-        target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_real(y)
+        target = phyk_real(target)
         return ((y - target) ** 2.0)
 
     def train(self, X, y, epochs, lr):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        y = phyk_array(y)
+        lr = phyk_real(lr)
         len_dataset = get_3d_array_depth(X)
         last_loss = 0
         for i in range(int(0), int(epochs)):
@@ -84,8 +85,8 @@ class FullyConnectedNetwork(nn.Module):
 
     def evaluate(self, X, y):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        y = phyk_array(y)
         x = 1.5
         len_dataset = get_3d_array_depth(X)
         total_loss = 0
@@ -97,7 +98,7 @@ class FullyConnectedNetwork(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         for idx in range(len(learnable_grads)):
             with torch.no_grad():
                 self.learnable_params[int(idx)].copy_((self.learnable_params[int(idx)] - (lr * learnable_grads[int(idx)])))

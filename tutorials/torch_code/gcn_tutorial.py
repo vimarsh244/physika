@@ -4,9 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -94,15 +95,15 @@ def within_tolerance(pred, target, tol):
 class GCNModel(nn.Module):
     def __init__(self, W1, W2):
         super().__init__()
-        self.W1 = nn.Parameter(phyk_tensor(W1))
-        self.W2 = nn.Parameter(phyk_tensor(W2))
+        self.W1 = nn.Parameter(phyk_array(W1))
+        self.W2 = nn.Parameter(phyk_array(W2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, A, H, sz):
         this = self
-        A = torch.as_tensor(A, device=DEVICE).to(torch.get_default_dtype())
-        H = torch.as_tensor(H, device=DEVICE).to(torch.get_default_dtype())
-        sz = torch.as_tensor(sz, device=DEVICE).to(torch.get_default_dtype())
+        A = phyk_array(A)
+        H = phyk_array(H)
+        sz = phyk_real(sz)
         A_hat = normalize_adj(A)
         H1 = sigma((A_hat @ (H @ self.W1)))
         pooled = masked_graph_sum_pool(H1, sz)
@@ -111,7 +112,7 @@ class GCNModel(nn.Module):
 
     def train(self, epochs, lr):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         len_train_X = get_1d_array_length(train_sizes)
         loss = 0
         for i in range(int(0), int(epochs)):
@@ -143,7 +144,7 @@ class GCNModel(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.W1.copy_((self.W1 - (lr * learnable_grads[int(0)])))
         with torch.no_grad():

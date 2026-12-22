@@ -4,9 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def tanh(z):
@@ -35,9 +36,9 @@ def mean_field_reference(J, h, β, iters):
 class MeanFieldIsing(nn.Module):
     def __init__(self, logit_p):
         super().__init__()
-        self.logit_p = nn.Parameter(phyk_tensor(logit_p))
+        self.logit_p = nn.Parameter(phyk_real(logit_p))
         self.learnable_params = list(self.parameters())
-        self.register_buffer('baseline', torch.tensor(0.0, device=DEVICE))
+        self.register_buffer('baseline', torch.zeros([], device=DEVICE))
 
     def forward(self, n):
         this = self
@@ -51,12 +52,12 @@ class MeanFieldIsing(nn.Module):
     def loss(self, spins, log_prob, J, h, β, size):
         this = self
         n = int(spins.shape[0])
-        spins = torch.as_tensor(spins, device=DEVICE).to(torch.get_default_dtype())
-        log_prob = torch.as_tensor(log_prob, device=DEVICE).to(torch.get_default_dtype())
-        J = torch.as_tensor(J, device=DEVICE).to(torch.get_default_dtype())
-        h = torch.as_tensor(h, device=DEVICE).to(torch.get_default_dtype())
-        β = torch.as_tensor(β, device=DEVICE).to(torch.get_default_dtype())
-        size = torch.as_tensor(size, device=DEVICE).to(torch.get_default_dtype())
+        spins = phyk_array(spins)
+        log_prob = phyk_array(log_prob)
+        J = phyk_real(J)
+        h = phyk_real(h)
+        β = phyk_real(β)
+        size = phyk_real(size)
         p = (1.0 / (1.0 + torch.exp(phyk_math_arg((-self.logit_p)))))
         energy_ps = (H(J, h, spins, size) / n)
         energy_term = ((β * (energy_ps - self.baseline)) * torch.sum(phyk_math_arg(log_prob)))
@@ -65,12 +66,12 @@ class MeanFieldIsing(nn.Module):
 
     def train(self, n, n_steps, n_batch, lr, J, h, β, size):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
-        J = torch.as_tensor(J, device=DEVICE).to(torch.get_default_dtype())
-        h = torch.as_tensor(h, device=DEVICE).to(torch.get_default_dtype())
-        β = torch.as_tensor(β, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
+        J = phyk_real(J)
+        h = phyk_real(h)
+        β = phyk_real(β)
         spins_0, log_prob_0 = self(n)
-        self.baseline = (H(J, h, spins_0, size) / n)
+        self.baseline = phyk_real((H(J, h, spins_0, size) / n))
         for step in range(int(0), int(n_steps)):
             batch_loss = 0.0
             mean_energy_ps = 0.0
@@ -79,12 +80,12 @@ class MeanFieldIsing(nn.Module):
                 mean_energy_ps = (mean_energy_ps + ((H(J, h, spins, size) / n) / n_batch))
                 batch_loss = (batch_loss + (self.loss(spins, log_prob, J, h, β, size) / n_batch))
             learnable_grads = compute_grad(batch_loss, self.learnable_params)
-            self.baseline = ((0.9 * self.baseline) + (0.1 * mean_energy_ps))
+            self.baseline = phyk_real(((0.9 * self.baseline) + (0.1 * mean_energy_ps)))
             self.update(lr, learnable_grads)
 
     def update(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.logit_p.copy_((self.logit_p - (lr * learnable_grads[int(0)])))
 

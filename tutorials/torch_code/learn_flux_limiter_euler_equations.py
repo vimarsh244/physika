@@ -4,8 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def zero_1d_array(len):
@@ -32,18 +33,18 @@ def tanh_act(x):
 class NeuralFluxLimiter(nn.Module):
     def __init__(self, θ, b2, m_θ, v_θ, m_b, v_b, t_adam):
         super().__init__()
-        self.θ = nn.Parameter(phyk_tensor(θ))
-        self.b2 = nn.Parameter(phyk_tensor(b2))
-        self.m_θ = nn.Parameter(phyk_tensor(m_θ))
-        self.v_θ = nn.Parameter(phyk_tensor(v_θ))
-        self.m_b = nn.Parameter(phyk_tensor(m_b))
-        self.v_b = nn.Parameter(phyk_tensor(v_b))
-        self.t_adam = nn.Parameter(phyk_tensor(t_adam))
+        self.θ = nn.Parameter(phyk_array(θ))
+        self.b2 = nn.Parameter(phyk_real(b2))
+        self.m_θ = nn.Parameter(phyk_array(m_θ))
+        self.v_θ = nn.Parameter(phyk_array(v_θ))
+        self.m_b = nn.Parameter(phyk_real(m_b))
+        self.v_b = nn.Parameter(phyk_real(v_b))
+        self.t_adam = nn.Parameter(phyk_real(t_adam))
         self.learnable_params = list(self.parameters())
 
     def forward(self, r):
         this = self
-        r = torch.as_tensor(r, device=DEVICE).to(torch.get_default_dtype())
+        r = phyk_array(r)
         rc = (0.5 * ((r + 10.0) - torch.abs(phyk_math_arg((r - 10.0)))))
         rc = (0.5 * ((rc - 2.0) + torch.abs(phyk_math_arg((rc + 2.0)))))
         w_in = self.θ[int(0)]
@@ -58,7 +59,7 @@ class NeuralFluxLimiter(nn.Module):
 
     def solve(self, ic):
         this = self
-        ic = torch.as_tensor(ic, device=DEVICE).to(torch.get_default_dtype())
+        ic = phyk_array(ic)
         ρ = zero_1d_array(Nx)
         u0 = zero_1d_array(Nx)
         p0 = zero_1d_array(Nx)
@@ -99,8 +100,8 @@ class NeuralFluxLimiter(nn.Module):
 
     def loss_ic(self, ic, target):
         this = self
-        ic = torch.as_tensor(ic, device=DEVICE).to(torch.get_default_dtype())
-        target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
+        ic = phyk_array(ic)
+        target = phyk_array(target)
         pred = self.solve(ic)
         diff = (pred - target)
         l = torch.mean(phyk_math_arg((diff * diff)))
@@ -108,16 +109,16 @@ class NeuralFluxLimiter(nn.Module):
 
     def evaluate(self, X, Y):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        Y = torch.as_tensor(Y, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        Y = phyk_array(Y)
         l = self.loss_ic(X[int(0)], Y[int(0)])
         return l
 
     def train(self, X, Y, epochs, lr):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        Y = torch.as_tensor(Y, device=DEVICE).to(torch.get_default_dtype())
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        Y = phyk_array(Y)
+        lr = phyk_real(lr)
         last = 0
         for e in range(int(0), int(epochs)):
             for j in range(int(0), int(1)):
@@ -129,7 +130,7 @@ class NeuralFluxLimiter(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         β1 = 0.9
         β2 = 0.999
         with torch.no_grad():

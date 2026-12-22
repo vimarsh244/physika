@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_array
 
 # === Functions ===
 def slice_demo_1d(a):
@@ -22,17 +23,17 @@ class SliceDemo(nn.Module):
 
     def return_x(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         return x[:int(4)]
 
     def return_y(self, y):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_array(y)
         return y[:, int(1)]
 
     def return_z(self, z):
         this = self
-        z = torch.as_tensor(z, device=DEVICE).to(torch.get_default_dtype())
+        z = phyk_array(z)
         return z[:, int(1), int(0)]
 
 # === Program ===
