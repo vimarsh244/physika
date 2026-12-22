@@ -164,6 +164,10 @@ Output::
    [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]] ∈ ℝ[3,2]
    [[1.0, 2.0, 3.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 4.0, 5.0, 6.0]] ∈ ℝ[2,6]
 
+An array that grows in a loop, as in ``y = concat(y, [x])``, has a size that the
+type checker does not know, during the loop and after it. The loop is checked
+with the sizes of its first iteration.
+
 If a program defines its own function named ``reshape`` or ``concat``, that
 function is used instead.
 

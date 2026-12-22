@@ -1,5 +1,5 @@
 from typing import Any, Callable, Optional, Tuple
-from physika.utils.types import Substitution, Type, T_NAT, TList, TTensor, new_var, new_dim  # noqa: E501
+from physika.utils.types import Substitution, Type, T_NAT, TList, TTensor, TVar, new_var, new_dim  # noqa: E501
 from physika.elf import REGISTRY
 
 
@@ -438,6 +438,133 @@ def stmt_body_if_else_return(stmt: Any, ctx: StmtContext) -> None:
                           f"got {type_to_str(unified_branch)}: {e}")
 
 
+def ignore_error(message: str) -> None:
+    """Drop a type error that was already reported."""
+
+
+def join_shapes(first: Any, second: Any, s: Substitution) -> Any:
+    """
+    Return the type of a variable that has one of two types at runtime.
+
+    A size that differs between two arrays becomes unknown, so that later
+    statements report only what fails with either of them. Types other than
+    arrays are not joined.
+
+    Parameters
+    ----------
+    first, second : Any
+        The two types.
+    s : Substitution
+        Current substitution.
+
+    Returns
+    -------
+    Any
+        ``second``, with an unknown size where ``first`` has another one. A
+        fresh ``TVar`` if one of them is an array, and the other is unknown or
+        has another number of dimensions.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import join_shapes
+    >>> from physika.utils.types import Substitution, TDim, TTensor
+    >>> a = TTensor(((1, "invariant"), (3, "invariant")))
+    >>> b = TTensor(((2, "invariant"), (3, "invariant")))
+    >>> join_shapes(a, a, Substitution())
+    ℝ[1,3]
+    >>> (size, _), (same, _) = join_shapes(a, b, Substitution()).dims
+    >>> isinstance(size, TDim), same
+    (True, 3)
+    """
+    types: list = [
+        s.apply(t) if t is not None else None for t in (first, second)
+    ]
+    if not any(isinstance(t, TTensor) for t in types):
+        return second
+    if any(isinstance(t, TVar) for t in types):
+        return new_var()
+    if not all(isinstance(t, TTensor) for t in types):
+        return second
+    dims1, dims2 = types[0].dims, types[1].dims
+    if len(dims1) != len(dims2):
+        return new_var()
+    if all(str(d1) == str(d2) for (d1, _), (d2, _) in zip(dims1, dims2)):
+        return second
+    return TTensor(
+        tuple((d2 if str(d1) == str(d2) else new_dim(), variance)
+              for (d1, _), (d2, variance) in zip(dims1, dims2)))
+
+
+def infer_loop(body: list, ctx: StmtContext) -> None:
+    """
+    Infer the statements of a loop that runs an unknown number of times.
+
+    An array such as ``y`` in ``y = concat(y, [x])`` has another size in each
+    iteration. The body is first checked with the types before the loop, which
+    are the types of the first iteration. If it changes the shape of an array,
+    the body is inferred again with those sizes unknown, until no other size
+    changes. They stay unknown after the loop.
+
+    Parameters
+    ----------
+    body : list
+        Statements of the loop.
+    ctx : StmtContext
+        Current inference context, updated in place.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import StmtContext, infer_loop
+    >>> from physika.utils.types import Substitution, TDim, TTensor
+    >>> env = {name: TTensor(((1, "invariant"),)) for name in ("x", "y")}
+    >>> ctx = StmtContext(env, Substitution(), {}, {}, print)
+    >>> infer_loop([("loop_assign", "y", ("call", "concat",
+    ...              [("var", "y"), ("var", "x")]))], ctx)
+    >>> ctx.env["x"], isinstance(ctx.env["y"].dims[0][0], TDim)
+    (ℝ[1], True)
+    """
+    from physika.utils.type_checker_utils import bound_names
+
+    # Arrays that the body assigns, with the axes known to change
+    axes: dict = {
+        name: set()
+        for name, _ in bound_names(body)
+        if isinstance(ctx.env.get(name), TTensor)
+    }
+    shapes: dict = {}
+    add_error = ctx.add_error
+    while True:
+        start = {**ctx.env, **shapes}
+        end, s = infer_stmts(body, start, Substitution(ctx.s), ctx.func_env,
+                             ctx.class_env, add_error, ctx.func_name,
+                             ctx.return_type)
+        add_error = ignore_error
+        changed = False
+        for name in list(axes):
+            joined = join_shapes(start[name], end[name], s)
+            if isinstance(joined, TVar):
+                shapes[name] = joined
+                del axes[name]
+                changed = True
+            elif isinstance(joined, TTensor):
+                before: Any = s.apply(start[name])
+                new = {
+                    i
+                    for i, (size, _) in enumerate(joined.dims)
+                    if str(s.apply_dim(size)) != str(before.dims[i][0])
+                } - axes[name]
+                if new:
+                    axes[name] |= new
+                    shapes[name] = joined
+                    changed = True
+        if not changed:
+            break
+    for name, shape in shapes.items():
+        # The loop may also run zero times
+        end[name] = join_shapes(shape, end[name], s)
+    ctx.env, ctx.s = end, s
+
+
 def stmt_if(stmt: Any, ctx: StmtContext) -> None:
     """
     Type checks if/if-else blocks at program, function level and/or inside
@@ -480,13 +607,21 @@ def stmt_if(stmt: Any, ctx: StmtContext) -> None:
 
     infer_expr(cond, ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                ctx.add_error)
-    ctx.env, ctx.s = infer_stmts(then_stmts, ctx.env, ctx.s, ctx.func_env,
-                                 ctx.class_env, ctx.add_error, ctx.func_name,
-                                 ctx.return_type)
-    if else_stmts:
-        ctx.env, ctx.s = infer_stmts(else_stmts, ctx.env, ctx.s, ctx.func_env,
-                                     ctx.class_env, ctx.add_error,
-                                     ctx.func_name, ctx.return_type)
+    before = ctx.env
+    then_env, ctx.s = infer_stmts(then_stmts, before, ctx.s, ctx.func_env,
+                                  ctx.class_env, ctx.add_error, ctx.func_name,
+                                  ctx.return_type)
+    else_env, ctx.s = infer_stmts(else_stmts, before, ctx.s, ctx.func_env,
+                                  ctx.class_env, ctx.add_error, ctx.func_name,
+                                  ctx.return_type)
+    ctx.env = {**then_env, **else_env}
+    for name in then_env.keys() & else_env.keys():
+        first, second = then_env[name], else_env[name]
+        if first is not second:
+            # Of two types that cannot be joined, keep the one that is new
+            if second is before.get(name):
+                first, second = second, first
+            ctx.env[name] = join_shapes(first, second, ctx.s)
 
 
 def stmt_for(stmt: Any, ctx: StmtContext) -> None:
@@ -530,9 +665,7 @@ def stmt_for(stmt: Any, ctx: StmtContext) -> None:
         body = stmt[4]
     else:
         body = stmt[2]
-    ctx.env, ctx.s = infer_stmts(body, ctx.env, ctx.s, ctx.func_env,
-                                 ctx.class_env, ctx.add_error, ctx.func_name,
-                                 ctx.return_type)
+    infer_loop(body, ctx)
 
 
 def stmt_body_zeros_decl(stmt: Any, ctx: StmtContext) -> None:
@@ -618,9 +751,7 @@ def stmt_body_for_accum(stmt: Any, ctx: StmtContext) -> None:
     _, loop_vars, loop_body = stmt
     for lv in loop_vars:
         ctx.env[lv] = new_dim()
-    ctx.env, ctx.s = infer_stmts(loop_body, ctx.env, ctx.s, ctx.func_env,
-                                 ctx.class_env, ctx.add_error, ctx.func_name,
-                                 ctx.return_type)
+    infer_loop(loop_body, ctx)
 
 
 def stmt_for_assign(stmt: Any, ctx: StmtContext) -> None:
