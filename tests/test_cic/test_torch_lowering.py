@@ -15,6 +15,7 @@ from physika.core.expr import (
     Proj,
 )
 from physika.runtime import phyk_tensor
+from tests.virtual_device import unplaced_tensors
 from physika.core.environment import ConstantInfo, Environment
 from physika.core.torch_lowering import (
     apply_dim_rename,
@@ -315,6 +316,21 @@ class TestLower:
     """
     Tests for ``lower``.
     """
+
+    def test_new_tensors_are_on_the_device(self):
+        """No lowered builtin creates a tensor on the CPU."""
+        names = {fv(n).id: n for n in ("x", "i", "v")}
+        two, three = Lit(NatLit(2)), Lit(NatLit(3))
+        for expr in (
+                app(c("Vec.set"), REAL, three, fv("x"), fv("i"), fv("v")),
+                vec_cons(REAL, two, fv("v"), fv("x")),
+                app(c("Vec.zeros"), three),
+                real_vec_literal(1.0, 2.0),
+                app(c("abs"), fv("v")),
+                app(c("sqrt"), fv("v")),
+        ):
+            src = lower(expr, names, Environment(), ())
+            assert unplaced_tensors(src) == []
 
     def test_nat_literal(self):
         """A ``NatLit`` wrapped ``Lit`` lowers to a number."""
