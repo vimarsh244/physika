@@ -138,6 +138,35 @@ Output::
 
    9.0 ∈ ℝ
 
+Reshaping and joining arrays
+----------------------------
+
+``reshape(x, d1, d2, ...)`` returns the elements of ``x``, in the same order,
+with the given sizes. The sizes can also be one array, ``reshape(x, [d1, d2])``.
+They can be any whole-number expressions, and one of them can be ``-1``, which
+means "whatever is left".
+
+``concat(a, b, ...)`` joins arrays along the first axis. If the last argument is
+a scalar, it is the axis to join along, and a negative axis counts from the last
+one. To append a number ``x`` to an array ``v``, write ``concat(v, [x])``.
+
+.. code-block:: text
+
+   x: ℝ[6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+   A: ℝ[2, 3] = reshape(x, 2, 3)
+   A
+   reshape(A, 3, -1)
+   concat(A, A, 1)
+
+Output::
+
+   [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]] ∈ ℝ[2,3]
+   [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]] ∈ ℝ[3,2]
+   [[1.0, 2.0, 3.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 4.0, 5.0, 6.0]] ∈ ℝ[2,6]
+
+If a program defines its own function named ``reshape`` or ``concat``, that
+function is used instead.
+
 Symbolic expression
 -------------------
 
@@ -710,7 +739,9 @@ Resolution order:
 1. **Built-in functions**: ``exp``, ``sin``, ``cos``, ``sqrt``, ``tanh`` and
    ``log`` keep the type of their first argument. ``abs``, ``real`` and
    ``imag`` also turn ``ℂ`` into ``ℝ``. ``zeros(n, m)`` is ``ℝ[n, m]``,
-   ``reshape(x, m)`` is ``ℝ[m]`` and ``len`` is ``ℕ``.
+   ``reshape(x, n, m)`` is ``ℝ[n, m]``, ``concat(a, b, axis)`` adds up the sizes
+   along ``axis`` and ``len`` is ``ℕ``. Shapes that cannot fit are reported. A user
+   definition of ``reshape`` or ``concat`` takes precedence.
 2. **Built-in reduction** (``sum``): ``ℝ``.
 3. **grad(f, x)**: same type as ``x``. For a list, the list of the element types.
 4. **User-defined functions** in ``func_env``: each argument is unified against its declared parameter type and
