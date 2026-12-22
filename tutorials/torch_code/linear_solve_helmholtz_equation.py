@@ -5,6 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def zero_1d_array(len):
@@ -53,7 +55,7 @@ def get_row_coeffs(j, k):
     e_right = zero_1d_array((n + 1))
     e_right[int((j + 1))] = 1
     c = helmholtz_equation(e_right, j, k)
-    return torch.stack([torch.as_tensor(a), torch.as_tensor(b), torch.as_tensor(c)])
+    return phyk_stack([a, b, c])
 
 def assemble_matrix(k, n):
     n_size = (n + 1)
@@ -135,7 +137,7 @@ def gaussian_solve(A, b):
     for i in range(int(0), int(a_row)):
         max_row = i
         for k in range(int((i + 1)), int(a_row)):
-            if torch.abs(aug[int(k), int(i)] if isinstance(aug[int(k), int(i)], torch.Tensor) else torch.tensor(float(aug[int(k), int(i)]))) > torch.abs(aug[int(max_row), int(i)] if isinstance(aug[int(max_row), int(i)], torch.Tensor) else torch.tensor(float(aug[int(max_row), int(i)]))):
+            if torch.abs(phyk_math_arg(aug[int(k), int(i)])) > torch.abs(phyk_math_arg(aug[int(max_row), int(i)])):
                 max_row = k
         pivot_row = linear_solvers__zero_1d_array(new_col)
         displaced_row = linear_solvers__zero_1d_array(new_col)
@@ -187,7 +189,7 @@ k = 2
 X = linspace(0, 1, (n + 1))
 true_u = solver(k, n)
 losses = torch.tensor([100], device=DEVICE)
-guess_k = torch.tensor(2.6, requires_grad=True)
+guess_k = torch.tensor(2.6, device=DEVICE, requires_grad=True)
 epochs = 1
 lr = 0.01
 for i in range(int(0), int(epochs)):

@@ -5,7 +5,7 @@ import torch
 import pytest
 
 from tests.conftest import exec_phyk
-from physika.runtime import compute_grad
+from physika.runtime import DEVICE, compute_grad
 
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
@@ -740,7 +740,7 @@ class TestEmitFuncLoopBody:
         # not `torch.tensor(1j)`
         stmts = [("loop_pluseq", "total", ("index", "arr", ("imaginary", )))]
         lines = _run_emit_loop_body(stmts, loop_var="i")
-        assert "torch.tensor(1j)" not in lines[0]
+        assert "torch.tensor(1j" not in lines[0]
         assert "arr[int(i)]" in lines[0]
 
     def test_loop_var_as_set(self):
@@ -923,13 +923,13 @@ class TestAstToTorch:
     def test_torch_functions(self):
         """Verify torch function calls are converted into valid torch code."""
         scalar_stmt = ("call", "sin", [("num", "1.0")])
-        scalar_expected = "torch.sin('1.0' if isinstance('1.0', torch.Tensor) else torch.tensor(float('1.0')))"  # noqa
+        scalar_expected = "torch.sin(phyk_math_arg('1.0'))"
         scalar_output = ast_to_torch_expr(scalar_stmt)
         assert scalar_output == scalar_expected
 
         tensor_stmt = ("call", "cos", [("array", [("num", 1.0),
                                                   ("num", 2.0)])])
-        tensor_expected = "torch.cos(torch.tensor([1.0, 2.0], device=DEVICE) if isinstance(torch.tensor([1.0, 2.0], device=DEVICE), torch.Tensor) else torch.tensor(float(torch.tensor([1.0, 2.0], device=DEVICE))))"  # noqa
+        tensor_expected = "torch.cos(phyk_math_arg(torch.tensor([1.0, 2.0], device=DEVICE)))"  # noqa
         tensor_output = ast_to_torch_expr(tensor_stmt)
         assert tensor_output == tensor_expected
 
@@ -965,7 +965,8 @@ class TestAstToTorch:
         Verify correctness of torch.roll for both positive and
         negative rolls
         """
-        x_matrix = torch.tensor([[1, -1, 0], [-1, 0, 0], [0, 0, 0]])
+        x_matrix = torch.tensor([[1, -1, 0], [-1, 0, 0], [0, 0, 0]],
+                                device=DEVICE)
         expected_rolled_neg = torch.roll(x_matrix, -1)
 
         assert torch.equal(expected_rolled_neg, name_space["rolled_neg"])
@@ -988,8 +989,8 @@ class TestGenerateStatement:
         assert generate_statement(("decl", "x", "ℝ", ("num", 3.0), 1),
                                   set()) == 'x = 3.0'
         assert generate_statement(
-            ("decl", "x", "ℂ", ("num", 3j), 1),
-            set()) == 'x = torch.tensor(3j, dtype=torch.tensor(1j).dtype)'
+            ("decl", "x", "ℂ", ("num", 3j), 1), set()
+        ) == 'x = torch.tensor(3j, dtype=torch.tensor(1j).dtype, device=DEVICE)'  # noqa
         assert generate_statement(
             ("decl", "t",
              ("tensor", [(3, "invariant")]), ("array", [("num", 1.0),
@@ -997,12 +998,10 @@ class TestGenerateStatement:
                                                         ("num", 3.0)]), 1),
             set()) == "t = torch.tensor([1.0, 2.0, 3.0], device=DEVICE)"
         assert generate_statement(
-            ("decl", "t",
-             ("tensor", [(3, "invariant")]), ("array", [("complex", 1j),
-                                                        ("complex", 2j),
-                                                        ("complex", 3j)]), 1),
-            set()
-        ) == 't = torch.tensor([1j, 2j, 3j], dtype=torch.tensor(1j).dtype)'
+            ("decl", "t", ("tensor", [(3, "invariant")]),
+             ("array", [("complex", 1j), ("complex", 2j),
+                        ("complex", 3j)]), 1), set()
+        ) == 't = torch.tensor([1j, 2j, 3j], dtype=torch.tensor(1j).dtype, device=DEVICE)'  # noqa
 
     def test_solve_decl_statement(self):
         """

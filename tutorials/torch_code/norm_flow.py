@@ -4,6 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def len1d(x):
@@ -14,7 +18,7 @@ def len1d(x):
     return total
 
 def relu(x):
-    return ((x + torch.abs(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) * 0.5)
+    return ((x + torch.abs(phyk_math_arg(x))) * 0.5)
 
 def linear(x, W, b):
     in_dim = len1d(x)
@@ -38,11 +42,11 @@ def unflatten(x, rows, cols):
 
 def dequantize(x, d):
     a, b = torch.tensor([0.0], device=DEVICE), torch.tensor([1.0], device=DEVICE)
-    u = torch.distributions.Uniform(a[int(0)], b[int(0)]).rsample((int(d),))
+    u = torch.distributions.Uniform(*phyk_params(a[int(0)], b[int(0)])).rsample((int(d),))
     return ((x + u) / 256.0)
 
 def log_pz(x, d):
-    return (torch.sum((((-0.5) * x) * x) if isinstance((((-0.5) * x) * x), torch.Tensor) else torch.tensor(float((((-0.5) * x) * x)))) - ((d * 0.5) * torch.log((2.0 * 3.14159265) if isinstance((2.0 * 3.14159265), torch.Tensor) else torch.tensor(float((2.0 * 3.14159265))))))
+    return (torch.sum(phyk_math_arg((((-0.5) * x) * x))) - ((d * 0.5) * torch.log(phyk_math_arg((2.0 * 3.14159265)))))
 
 def concat(a, b):
     la, lb = len1d(a), len1d(b)
@@ -56,74 +60,74 @@ def concat(a, b):
 class RealNVP(nn.Module):
     def __init__(self, W1_s, b1_s, W2_s, b2_s, W1_m, b1_m, W2_m, b2_m, n, d):
         super().__init__()
-        self.W1_s = nn.Parameter(torch.as_tensor(W1_s))
-        self.b1_s = nn.Parameter(torch.as_tensor(b1_s))
-        self.W2_s = nn.Parameter(torch.as_tensor(W2_s))
-        self.b2_s = nn.Parameter(torch.as_tensor(b2_s))
-        self.W1_m = nn.Parameter(torch.as_tensor(W1_m))
-        self.b1_m = nn.Parameter(torch.as_tensor(b1_m))
-        self.W2_m = nn.Parameter(torch.as_tensor(W2_m))
-        self.b2_m = nn.Parameter(torch.as_tensor(b2_m))
+        self.W1_s = nn.Parameter(phyk_array(W1_s))
+        self.b1_s = nn.Parameter(phyk_array(b1_s))
+        self.W2_s = nn.Parameter(phyk_array(W2_s))
+        self.b2_s = nn.Parameter(phyk_array(b2_s))
+        self.W1_m = nn.Parameter(phyk_array(W1_m))
+        self.b1_m = nn.Parameter(phyk_array(b1_m))
+        self.W2_m = nn.Parameter(phyk_array(W2_m))
+        self.b2_m = nn.Parameter(phyk_array(b2_m))
         self.n = int(n)
         self.d = int(d)
         self.learnable_params = list(self.parameters())
 
     def coupling(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         x1 = x[:int(self.n)]
         x2 = x[int(self.n):]
         s = linear(relu(linear(x1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
         m = linear(relu(linear(x1, self.W1_m, self.b1_m)), self.W2_m, self.b2_m)
-        return concat(x1, ((torch.exp(s if isinstance(s, torch.Tensor) else torch.tensor(float(s))) * x2) + m))
+        return concat(x1, ((torch.exp(phyk_math_arg(s)) * x2) + m))
 
     def coupling_inv(self, y):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_array(y)
         y1 = y[:int(self.n)]
         y2 = y[int(self.n):]
         s = linear(relu(linear(y1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
         m = linear(relu(linear(y1, self.W1_m, self.b1_m)), self.W2_m, self.b2_m)
-        return concat(y1, ((y2 - m) * torch.exp((-s) if isinstance((-s), torch.Tensor) else torch.tensor(float((-s))))))
+        return concat(y1, ((y2 - m) * torch.exp(phyk_math_arg((-s)))))
 
     def log_det(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         x1 = x[:int(self.n)]
         s = linear(relu(linear(x1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
-        return torch.sum(s if isinstance(s, torch.Tensor) else torch.tensor(float(s)))
+        return torch.sum(phyk_math_arg(s))
 
     def forward_z(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         return self.coupling(x)
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         z = self.forward_z(x)
         return (log_pz(z, self.d) + self.log_det(x))
 
     def inverse(self, z):
         this = self
-        z = torch.as_tensor(z, device=DEVICE).to(torch.get_default_dtype())
+        z = phyk_array(z)
         return self.coupling_inv(z)
 
     def sample(self):
         this = self
-        z = torch.distributions.Normal(0.0, 1.0).rsample((int(self.d),))
+        z = torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(self.d),))
         return self.inverse(z)
 
     def loss(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         return (-self(x))
 
     def train(self, X, epochs, lr, len_train):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
-        len_train = torch.as_tensor(len_train, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        lr = phyk_real(lr)
+        len_train = phyk_real(len_train)
         losses = torch.stack([(i * 0) for _fi_i in range(int(epochs)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
         for epoch in range(int(0), int(epochs)):
             total = 0
@@ -141,8 +145,8 @@ class RealNVP(nn.Module):
 
     def test(self, Y, len_test):
         this = self
-        Y = torch.as_tensor(Y, device=DEVICE).to(torch.get_default_dtype())
-        len_test = torch.as_tensor(len_test, device=DEVICE).to(torch.get_default_dtype())
+        Y = phyk_array(Y)
+        len_test = phyk_real(len_test)
         total = 0
         for i in range(int(0), int(len_test)):
             total = total + self.loss(Y[int(i)])
@@ -150,13 +154,13 @@ class RealNVP(nn.Module):
 
     def evaluate(self, num, len):
         this = self
-        num = torch.as_tensor(num, device=DEVICE).to(torch.get_default_dtype())
-        len = torch.as_tensor(len, device=DEVICE).to(torch.get_default_dtype())
-        return ((num / (self.d * torch.log(2.0 if isinstance(2.0, torch.Tensor) else torch.tensor(float(2.0))))) + 8.0)
+        num = phyk_real(num)
+        len = phyk_real(len)
+        return ((num / (self.d * torch.log(phyk_math_arg(2.0)))) + 8.0)
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.W1_s.copy_((self.W1_s - (lr * learnable_grads[int(0)])))
         with torch.no_grad():
@@ -180,13 +184,13 @@ train_X = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(
 test_X = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(28)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(28)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(11)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 len_train, len_test = 10, 11
 d, h, n = 784, 128, 392
-s1, s2 = torch.sqrt((2.0 / n) if isinstance((2.0 / n), torch.Tensor) else torch.tensor(float((2.0 / n)))), (torch.sqrt((2.0 / h) if isinstance((2.0 / h), torch.Tensor) else torch.tensor(float((2.0 / h)))) * 0.01)
-W1_s = torch.stack([torch.distributions.Normal(0.0, s1).rsample((int(n),)) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-W1_m = torch.stack([torch.distributions.Normal(0.0, s1).rsample((int(n),)) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+s1, s2 = torch.sqrt(phyk_math_arg((2.0 / n))), (torch.sqrt(phyk_math_arg((2.0 / h))) * 0.01)
+W1_s = torch.stack([torch.distributions.Normal(*phyk_params(0.0, s1)).rsample((int(n),)) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W1_m = torch.stack([torch.distributions.Normal(*phyk_params(0.0, s1)).rsample((int(n),)) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 b1_s = torch.stack([(i * 0) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 b1_m = torch.stack([(i * 0) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-W2_s = torch.stack([torch.distributions.Normal(0.0, s2).rsample((int(h),)) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-W2_m = torch.stack([torch.distributions.Normal(0.0, s2).rsample((int(h),)) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W2_s = torch.stack([torch.distributions.Normal(*phyk_params(0.0, s2)).rsample((int(h),)) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W2_m = torch.stack([torch.distributions.Normal(*phyk_params(0.0, s2)).rsample((int(h),)) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 b2_s = torch.stack([(i * 0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 b2_m = torch.stack([(i * 0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 realnvp = RealNVP(W1_s, b1_s, W2_s, b2_s, W1_m, b1_m, W2_m, b2_m, n, d).to(DEVICE)

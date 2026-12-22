@@ -4,10 +4,13 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_params
 
 # === Functions ===
 def absolute(a):
-    return torch.sqrt((a * a) if isinstance((a * a), torch.Tensor) else torch.tensor(float((a * a))))
+    return torch.sqrt(phyk_math_arg((a * a)))
 
 def get_sum_of_1d_array(x):
     total = 0
@@ -38,7 +41,7 @@ def assign_one(point, C, DIM=None, K=None):
         DIM = int(point.shape[0])
     if K is None:
         K = int(C.shape[0])
-    dists = torch.stack([torch.as_tensor(sq_dist(point, C[int(j)])) for j in range(int(K))]).to(torch.get_default_dtype())
+    dists = torch.stack([phyk_tensor(sq_dist(point, C[int(j)])) for j in range(int(K))]).to(torch.get_default_dtype())
     return argmin_vec(dists)
 
 def assign_labels(X, C, NPTS=None, DIM=None, K=None):
@@ -48,7 +51,7 @@ def assign_labels(X, C, NPTS=None, DIM=None, K=None):
         DIM = int(X.shape[1])
     if K is None:
         K = int(C.shape[0])
-    return torch.stack([torch.as_tensor(assign_one(X[int(i)], C, DIM, K)) for i in range(int(NPTS))]).to(torch.get_default_dtype())
+    return torch.stack([phyk_tensor(assign_one(X[int(i)], C, DIM, K)) for i in range(int(NPTS))]).to(torch.get_default_dtype())
 
 def new_centroid(X, labels, target, fallback):
     NPTS = int(X.shape[0])
@@ -59,7 +62,7 @@ def new_centroid(X, labels, target, fallback):
         if labels[int(i)] == target:
             sums = (sums + X[int(i)])
             cnt = cnt + 1.0
-    return torch.where(torch.as_tensor(cnt > 0.0), (sums / cnt), fallback)
+    return torch.where(phyk_tensor(cnt > 0.0), (sums / cnt), fallback)
 
 def update_centroids(X, labels, C_old, NPTS=None, DIM=None, K=None):
     if NPTS is None:
@@ -68,7 +71,7 @@ def update_centroids(X, labels, C_old, NPTS=None, DIM=None, K=None):
         DIM = int(X.shape[1])
     if K is None:
         K = int(C_old.shape[0])
-    return torch.stack([torch.as_tensor(new_centroid(X, labels, float(j), C_old[int(j)])) for j in range(int(K))])
+    return torch.stack([phyk_tensor(new_centroid(X, labels, float(j), C_old[int(j)])) for j in range(int(K))])
 
 def sgd_centroid_update(x, c, eta):
     return (c - (eta * compute_grad(lambda _dc: sq_dist(x, _dc), c)))
@@ -100,7 +103,7 @@ def data_max(X):
 
 def rand_centroid(lo, hi):
     DIM = int(lo.shape[0])
-    s = torch.distributions.Uniform(0.0, 1.0).rsample((int(DIM),))
+    s = torch.distributions.Uniform(*phyk_params(0.0, 1.0)).rsample((int(DIM),))
     return (lo + (s * (hi - lo)))
 
 def kmeans(X):
@@ -141,7 +144,7 @@ SEED, K, DIM, NPTS = 2, 2, 2, 15
 ITERS = 50
 torch.manual_seed(int(SEED))
 X_MEAN, X_STD = 3.0, 0.7
-X = torch.stack([torch.distributions.Normal(X_MEAN, X_STD).rsample((int(DIM),)) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+X = torch.stack([torch.distributions.Normal(*phyk_params(X_MEAN, X_STD)).rsample((int(DIM),)) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 C = kmeans(X)
 labels = assign_labels(X, C)
 print(print(labels))

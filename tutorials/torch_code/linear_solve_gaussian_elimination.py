@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import reshape
 from physika.runtime import concat
+from physika.runtime import phyk_math_arg
 
 # === Functions ===
 def zero_1d_array(len):
@@ -66,7 +67,7 @@ def gaussian_solve(A, b):
     for i in range(int(0), int(a_row)):
         max_row = i
         for k in range(int((i + 1)), int(a_row)):
-            if torch.abs(aug[int(k), int(i)] if isinstance(aug[int(k), int(i)], torch.Tensor) else torch.tensor(float(aug[int(k), int(i)]))) > torch.abs(aug[int(max_row), int(i)] if isinstance(aug[int(max_row), int(i)], torch.Tensor) else torch.tensor(float(aug[int(max_row), int(i)]))):
+            if torch.abs(phyk_math_arg(aug[int(k), int(i)])) > torch.abs(phyk_math_arg(aug[int(max_row), int(i)])):
                 max_row = k
         if max_row != i:
             lo = min(i, max_row)

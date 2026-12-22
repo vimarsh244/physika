@@ -617,8 +617,9 @@ def ast_to_torch_expr(node: ASTNode,
     current_loop_var : str or None, default None
         When set, an ``("imaginary",)`` node whose loop variable is
         ``"i"`` will emit the loop variable name instead of
-        ``torch.tensor(1j)``. The parser writes ``("var", "i")`` for the
-        loop index, so this only applies to an AST built by hand.
+        ``torch.tensor(1j, device=DEVICE)``. The parser writes
+        ``("var", "i")`` for the loop index, so this only applies to an
+        AST built by hand.
 
     Returns
     -------
@@ -630,12 +631,8 @@ def ast_to_torch_expr(node: ASTNode,
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> ast_to_torch_expr(("add", ("num", 1.0), ("var", "x")))
     '(1.0 + x)'
-    >>> expected = (
-    ...     "torch.sin(theta if isinstance(theta, torch.Tensor) "
-    ...     "else torch.tensor(float(theta)))"
-    ... )
-    >>> ast_to_torch_expr(("call", "sin", [("var", "theta")])) == expected
-    True
+    >>> ast_to_torch_expr(("call", "sin", [("var", "theta")]))
+    'torch.sin(phyk_math_arg(theta))'
     >>> ast_to_torch_expr(("array", [("num", 1.0), ("num", 2.0)]))
     'torch.tensor([1.0, 2.0], device=DEVICE)'
     """
@@ -734,7 +731,7 @@ def ast_to_torch_expr(node: ASTNode,
         if all_numeric:
             if contains_complex:
                 return (f"torch.tensor([{', '.join(elem_strs)}], "
-                        f"dtype=torch.tensor(1j).dtype)")
+                        f"dtype=torch.tensor(1j).dtype, device=DEVICE)")
             return (f"torch.tensor([{', '.join(elem_strs)}], "
                     f"device=DEVICE)")
 
@@ -760,7 +757,7 @@ def ast_to_torch_expr(node: ASTNode,
 
             inner_lists = [array_to_list(e) for e in elements]
             if contains_complex:
-                return f"torch.tensor([{', '.join(inner_lists)}], dtype=torch.tensor(1j).dtype)"  # noqa
+                return f"torch.tensor([{', '.join(inner_lists)}], dtype=torch.tensor(1j).dtype, device=DEVICE)"  # noqa
             return f"torch.tensor([{', '.join(inner_lists)}], device=DEVICE)"  # noqa
         else:
             all_numeric = all(
@@ -774,20 +771,15 @@ def ast_to_torch_expr(node: ASTNode,
             ]
             if all_numeric:
                 if contains_complex:
-                    return f"torch.tensor([{', '.join(elem_strs)}], dtype=torch.tensor(1j).dtype)"  # noqa
+                    return f"torch.tensor([{', '.join(elem_strs)}], dtype=torch.tensor(1j).dtype, device=DEVICE)"  # noqa
                 return f"torch.tensor([{', '.join(elem_strs)}], device=DEVICE)"  # noqa
             else:
+                # Elements may be tensors (e.g., x[1], sin(x[0]))
+                elems = ", ".join(elem_strs)
                 if contains_complex:
-                    wrapped = [
-                        f"torch.as_tensor({s}, dtype=torch.tensor(1j).dtype)"
-                        for s in elem_strs
-                    ]
-                    return f"torch.stack([{', '.join(wrapped)}])"
-                else:
-                    # Elements may be tensors (e.g., x[1], sin(x[0]))
-                    # use torch.stack
-                    wrapped = [f"torch.as_tensor({s})" for s in elem_strs]
-                    return f"torch.stack([{', '.join(wrapped)}])"
+                    return (f"phyk_stack([{elems}], "
+                            "dtype=torch.tensor(1j).dtype)")
+                return f"phyk_stack([{elems}])"
 
     elif op == "slice":
         var_name = node[1]
@@ -849,7 +841,7 @@ def ast_to_torch_expr(node: ASTNode,
             "gelu": "torch.nn.functional.gelu"
         }
         if func_name in torch_funcs:
-            return f"{torch_funcs[func_name]}({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa: E501
+            return f"{torch_funcs[func_name]}(phyk_math_arg({arg}))"
 
         elif func_name == "zeros":
             # Shape args must be ints
@@ -883,12 +875,6 @@ def ast_to_torch_expr(node: ASTNode,
                 return f"compute_grad(lambda {lamb_var}: {inner_call}, {arg_strs[1]})"  # noqa
             return f"compute_grad({', '.join(arg_strs)})"
 
-        elif func_name == "sum":
-            return f"torch.sum({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa
-
-        if func_name == "abs":
-            return f"torch.abs({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa
-
         elif func_name == "subs":
             # Substitution is used in mathematical expression which replace
             # all instances of something in expression with something else
@@ -920,10 +906,7 @@ def ast_to_torch_expr(node: ASTNode,
             return ("(lambda *args: "
                     f"sp.lambdify({vars_code}, {expr_code}, modules='torch')"
                     "("
-                    "*[torch.as_tensor(a).to(torch.get_default_dtype()) "
-                    "if not isinstance(a, torch.Tensor) "
-                    "else a "
-                    "for a in args]"
+                    "*[phyk_math_arg(a) for a in args]"
                     "))")
 
         elif func_name == "symbolic_solve":
@@ -959,7 +942,7 @@ def ast_to_torch_expr(node: ASTNode,
         if "i" in active:
             return "i"
         # Use torch.tensor(1j) so it can be used with torch.exp
-        return "torch.tensor(1j)"
+        return "torch.tensor(1j, device=DEVICE)"
 
     elif op == "for_expr":
         # active_vars accumulates all enclosing loop var names
@@ -1467,7 +1450,7 @@ def emit_body_stmts(
                 # Vector functions: use torch.where for elementwise
                 # differentiability
                 lines.append(
-                    f"{prefix}return torch.where(torch.as_tensor({cond_code}), {then_code}, {else_code})"  # noqa: E501
+                    f"{prefix}return torch.where(phyk_tensor({cond_code}), {then_code}, {else_code})"  # noqa: E501
                 )
         elif stmt_op == "body_if_else":
             _, cond, then_stmts, else_stmts = stmt
@@ -1631,7 +1614,7 @@ def generate_function(
     ... }
     >>> print(generate_function("f", func_def)) # noqa: E501
     def f(x):
-        return torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
+        return torch.exp(phyk_math_arg(x))
     """
     from physika.core.torch_lowering import (
         lower_function_body,
@@ -1949,7 +1932,7 @@ def generate_statement(stmt: ASTNode,
     >>> generate_statement(("decl", "x", "ℝ", ("num", 3.0), 1), set())
     'x = 3.0'
     >>> generate_statement(("decl", "t", "ℝ", ("num", 0.0), 2), {"t"})
-    't = torch.tensor(0.0, requires_grad=True)'
+    't = torch.tensor(0.0, device=DEVICE, requires_grad=True)'
     >>> generate_statement(("expr", ("var", "x"), 0), set())
     'print(x)'
     """
@@ -1980,20 +1963,20 @@ def generate_statement(stmt: ASTNode,
         # Variables used as grad targets need to be tensors with requires_grad
         if name in grad_target_vars:
             if type_spec == "\u211d":
-                return f"{name} = torch.tensor({expr_code}, requires_grad=True)"  # noqa: E501
+                return f"{name} = torch.tensor({expr_code}, device=DEVICE, requires_grad=True)"  # noqa: E501
             if isinstance(type_spec, tuple) and type_spec[0] == "tensor":
-                return f"{name} = torch.as_tensor({expr_code}).requires_grad_(True).to(DEVICE)"  # noqa: E501
+                return f"{name} = phyk_tensor({expr_code}).requires_grad_(True)"  # noqa: E501
 
         # Tensor value
         if isinstance(type_spec, tuple) and type_spec[0] == "tensor":
             dtype = type_spec[1]
             if dtype == "ℂ":
                 return (f"{name} = "
-                        f"torch.as_tensor({expr_code}, "
+                        f"phyk_tensor({expr_code}, "
                         "dtype=torch.tensor(1j).dtype)")
             if dtype == "ℝ":
                 return (f"{name} = "
-                        f"torch.as_tensor({expr_code}, "
+                        f"phyk_tensor({expr_code}, "
                         "dtype=torch.get_default_dtype())")
 
         # Scalar value
@@ -2001,7 +1984,7 @@ def generate_statement(stmt: ASTNode,
             return f"{name} = int({expr_code})"
         if type_spec == "\u2102":
             return (f"{name} = torch.tensor({expr_code}, "
-                    "dtype=torch.tensor(1j).dtype)")
+                    "dtype=torch.tensor(1j).dtype, device=DEVICE)")
 
         return f"{name} = {expr_code}"
 

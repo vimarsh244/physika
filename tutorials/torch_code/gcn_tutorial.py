@@ -4,6 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -55,14 +59,14 @@ def ones_vector(n):
     return torch.stack([((0.0 * i) + 1.0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 def sigma(x):
-    return (1.0 / (1.0 + torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))))
+    return (1.0 / (1.0 + torch.exp(phyk_math_arg((0.0 - x)))))
 
 def normalize_adj(A):
     sz = get_2d_array_num_rows(A)
     I = diag_matrix(ones_vector(sz))
     A_plus = (A + I)
     deg = torch.stack([get_sum_of_1d_array(A_plus[int(i)]) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    d_inv_sqrt = torch.stack([(1.0 / torch.sqrt(deg[int(i)] if isinstance(deg[int(i)], torch.Tensor) else torch.tensor(float(deg[int(i)])))) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    d_inv_sqrt = torch.stack([(1.0 / torch.sqrt(phyk_math_arg(deg[int(i)]))) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
     D = diag_matrix(d_inv_sqrt)
     return ((D @ A_plus) @ D)
 
@@ -91,15 +95,15 @@ def within_tolerance(pred, target, tol):
 class GCNModel(nn.Module):
     def __init__(self, W1, W2):
         super().__init__()
-        self.W1 = nn.Parameter(torch.as_tensor(W1))
-        self.W2 = nn.Parameter(torch.as_tensor(W2))
+        self.W1 = nn.Parameter(phyk_array(W1))
+        self.W2 = nn.Parameter(phyk_array(W2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, A, H, sz):
         this = self
-        A = torch.as_tensor(A, device=DEVICE).to(torch.get_default_dtype())
-        H = torch.as_tensor(H, device=DEVICE).to(torch.get_default_dtype())
-        sz = torch.as_tensor(sz, device=DEVICE).to(torch.get_default_dtype())
+        A = phyk_array(A)
+        H = phyk_array(H)
+        sz = phyk_real(sz)
         A_hat = normalize_adj(A)
         H1 = sigma((A_hat @ (H @ self.W1)))
         pooled = masked_graph_sum_pool(H1, sz)
@@ -108,7 +112,7 @@ class GCNModel(nn.Module):
 
     def train(self, epochs, lr):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         len_train_X = get_1d_array_length(train_sizes)
         loss = 0
         for i in range(int(0), int(epochs)):
@@ -140,7 +144,7 @@ class GCNModel(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.W1.copy_((self.W1 - (lr * learnable_grads[int(0)])))
         with torch.no_grad():
@@ -149,8 +153,8 @@ class GCNModel(nn.Module):
 # === Program ===
 μ = 0.0
 σ = 1.0
-W1 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(4),)) for _fi_i in range(int(30)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-W2 = torch.distributions.Normal(μ, σ).rsample((int(4),))
+W1 = torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(4),)) for _fi_i in range(int(30)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W2 = torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(4),))
 gcn_object = GCNModel(W1, W2).to(DEVICE)
 train_A = zero_3d_A(513)
 train_H = zero_3d_H(513)

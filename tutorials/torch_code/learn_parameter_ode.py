@@ -55,7 +55,7 @@ timesteps = 10
 dt = 0.1
 true_theta = 2.0
 y_true = solver(true_theta)
-θ = torch.tensor(1.0, requires_grad=True)
+θ = torch.tensor(1.0, device=DEVICE, requires_grad=True)
 learning_rate = 0.1
 epochs = 1
 for i in range(int(0), int(epochs)):
