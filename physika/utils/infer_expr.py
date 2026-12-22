@@ -1,3 +1,4 @@
+import math
 from typing import Any, Callable, Optional, Tuple, Union, cast
 from physika.utils.types import (Substitution, Type, TVar, TDim, TTensor,
                                  TInstance, TFunc, TScalar, T_NAT, T_REAL,
@@ -983,7 +984,9 @@ def expr_call(node: Any,
        of their first argument. ``abs``, ``real`` and ``imag`` map ``ℂ`` to
        ``ℝ``.
     2. Built-in reduction (``sum``) → ``ℝ``, and ``len`` → ``ℕ``.
-    3. ``zeros(n, m)`` → ``ℝ[n,m]`` and ``reshape(x, m)`` → ``ℝ[m]``.
+    3. ``zeros(n, m)`` → ``ℝ[n,m]``, ``reshape(x, n, m)`` → ``ℝ[n,m]`` and
+       ``concat(a, b, axis)`` → the arrays joined along ``axis``. A user
+       definition of ``reshape`` or ``concat`` takes precedence.
     4. ``grad(f, x)`` → same type as ``x``. For a list of parameters this is
        the list of their types.
     5. User-defined functions in ``func_env`` — arity and argument types
@@ -1081,12 +1084,10 @@ def expr_call(node: Any,
     if func_name == "zeros":
         dims = tuple((size_dim(a, ctx.env), "invariant") for a in args)
         return TTensor(dims) if dims else T_REAL, s
-    if func_name == "reshape":
-        # `reshape(x, m)` flattens to m elements. Any other target shape is
-        # only known at runtime.
-        if len(args) == 2 and isinstance(arg_types[1], (TScalar, TDim)):
-            return TTensor(((size_dim(args[1], ctx.env), "invariant"), )), s
-        return new_var(), s
+    if func_name == "reshape" and func_name not in ctx.func_env:
+        return reshape_type(args, arg_types, ctx), s
+    if func_name == "concat" and func_name not in ctx.func_env:
+        return concat_type(args, arg_types, ctx), s
     if func_name == "grad":
         # TODO: We should add support to get the tangent space type (e.g. Tₓ)
         wrt_t = arg_types[1] if len(arg_types) >= 2 else None
@@ -1173,6 +1174,208 @@ def size_dim(node: Any, env: dict) -> Union[int, TDim]:
     elif isinstance(node, tuple) and node[0] == "var":
         dim = env.get(("__dim__", node[1]))
     return dim if dim is not None else new_dim()
+
+
+def literal_number(node: Any) -> Optional[float]:
+    """
+    Return the value of a number literal, ``None`` for other expressions.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import literal_number
+    >>> literal_number(("neg", ("num", 1)))
+    -1
+    >>> literal_number(("var", "n")) is None
+    True
+    """
+    if isinstance(node, tuple) and node[0] == "num":
+        return node[1]
+    if isinstance(node, tuple) and node[0] == "neg":
+        value = literal_number(node[1])
+        return -value if value is not None else None
+    return None
+
+
+def reshape_type(args: list, arg_types: list, ctx: ExprContext) -> Type:
+    """
+    Return the type of ``reshape(x, d1, d2, ...)`` or ``reshape(x, [d1, d2])``.
+
+    Reports invalid sizes, and a number of elements that differs for every
+    value of the sizes that are not literals.
+
+    Parameters
+    ----------
+    args : list
+        Argument nodes of the call.
+    arg_types : list
+        Their inferred types.
+    ctx : ExprContext
+        Current inference context.
+
+    Returns
+    -------
+    Type
+        ``TTensor`` with the new shape. A fresh ``TVar`` when the number of
+        dimensions is unknown or an error was reported.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import ExprContext, reshape_type
+    >>> from physika.utils.types import Substitution, T_REAL, TTensor
+    >>> errors = []
+    >>> ctx = ExprContext({}, Substitution(), {}, {}, errors.append)
+    >>> x = TTensor(((6, "invariant"),))
+    >>> reshape_type([("var", "x"), ("num", 2), ("neg", ("num", 1))],
+    ...              [x, T_REAL, T_REAL], ctx)
+    ℝ[2,3]
+    >>> _ = reshape_type([("var", "x"), ("num", 4)], [x, T_REAL], ctx)
+    >>> errors
+    ['Cannot reshape ℝ[6] with 6 elements to ℝ[4]']
+    """
+    if len(args) < 2:
+        ctx.add_error("'reshape' expects an array and its new sizes")
+        return new_var()
+    x_type, sizes = arg_types[0], args[1:]
+    if len(sizes) == 1:
+        if isinstance(sizes[0], tuple) and sizes[0][0] == "array":
+            sizes = sizes[0][1]
+        elif not isinstance(arg_types[1], (TScalar, TDim)):
+            return new_var()
+
+    dims: list = []
+    known = 1  # product of the sizes that are known
+    inferred = [
+        i for i, size in enumerate(sizes) if literal_number(size) == -1
+    ]
+    if len(inferred) > 1:
+        ctx.add_error("'reshape' can infer only one size, got -1 for "
+                      f"{len(inferred)} sizes")
+        return new_var()
+    for i, size in enumerate(sizes):
+        value = literal_number(size)
+        if i not in inferred and value is not None and (value < 0 or value
+                                                        != int(value)):
+            ctx.add_error(f"Invalid size {value} in 'reshape'")
+            return new_var()
+        dim = new_dim() if i in inferred else size_dim(size, ctx.env)
+        if isinstance(dim, int):
+            known *= dim
+        dims.append(dim)
+
+    count = None
+    if isinstance(x_type, TScalar):
+        count = 1
+    elif isinstance(x_type, TTensor) and all(
+            isinstance(d, int) for d, _ in x_type.dims):
+        count = math.prod(d for d, _ in x_type.dims)
+    if count is not None:
+        if all(isinstance(d, int) for d in dims):
+            fits = count == known
+        else:
+            fits = count % known == 0 if known else count == 0
+        if not fits:
+            shape = ",".join("-1" if i in inferred else str(d)
+                             for i, d in enumerate(dims))
+            ctx.add_error(f"Cannot reshape {x_type} with {count} elements "
+                          f"to ℝ[{shape}]")
+            return new_var()
+        if known and inferred and sum(not isinstance(d, int)
+                                      for d in dims) == 1:
+            dims[inferred[0]] = count // known
+    return TTensor(tuple((d, "invariant") for d in dims))
+
+
+def concat_type(args: list, arg_types: list, ctx: ExprContext) -> Type:
+    """
+    Return the type of ``concat(a, b, ..., axis)``.
+
+    Reports arrays that cannot be joined whatever the unknown sizes are.
+
+    Parameters
+    ----------
+    args : list
+        Argument nodes of the call.
+    arg_types : list
+        Their inferred types.
+    ctx : ExprContext
+        Current inference context.
+
+    Returns
+    -------
+    Type
+        ``TTensor`` with the sizes along the axis added up. A fresh ``TVar``
+        when the type of an argument is unknown or an error was reported.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import ExprContext, concat_type
+    >>> from physika.utils.types import Substitution, T_REAL, TTensor
+    >>> errors = []
+    >>> ctx = ExprContext({}, Substitution(), {}, {}, errors.append)
+    >>> a = TTensor(((2, "invariant"), (3, "invariant")))
+    >>> b = TTensor(((2, "invariant"), (4, "invariant")))
+    >>> nodes = [("var", "a"), ("var", "b")]
+    >>> concat_type(nodes + [("num", 1)], [a, b, T_REAL], ctx)
+    ℝ[2,7]
+    >>> _ = concat_type(nodes, [a, b], ctx)
+    >>> errors
+    ['Cannot concat ℝ[2,3] and ℝ[2,4] along axis 0: sizes 3 and 4 differ']
+    """
+    axis: Optional[float] = 0
+    if arg_types and isinstance(arg_types[-1], (TScalar, TDim)):
+        axis = literal_number(args[-1])
+        arg_types = arg_types[:-1]
+        if len(arg_types) < 2:
+            ctx.add_error("'concat' with an axis needs at least two arrays. "
+                          "To append a number x to an array, use [x]")
+            return new_var()
+    elif not arg_types:
+        ctx.add_error("'concat' expects at least one array")
+        return new_var()
+
+    if any(isinstance(t, (TScalar, TDim)) for t in arg_types):
+        ctx.add_error("'concat' joins arrays, got a scalar. "
+                      "Write a number x as the array [x]")
+        return new_var()
+    if not all(isinstance(t, TTensor) for t in arg_types):
+        return new_var()
+    # torch.cat accepts an empty 1-D array next to arrays of any rank
+    tensors = [t for t in arg_types if [d for d, _ in t.dims] != [0]]
+    if not tensors:
+        return arg_types[0]
+
+    first, rank = tensors[0], len(tensors[0].dims)
+    for t in tensors[1:]:
+        if len(t.dims) != rank:
+            ctx.add_error(f"Cannot concat {first} and {t}: "
+                          "different number of dimensions")
+            return new_var()
+    if axis is None:
+        # the axis is only known at runtime, and with it which size grows
+        return TTensor(tuple((new_dim(), "invariant") for _ in range(rank)))
+    if axis != int(axis) or not -rank <= axis < rank:
+        ctx.add_error(f"Invalid axis {axis} in 'concat' of arrays with "
+                      f"{rank} dimension(s)")
+        return new_var()
+    axis = int(axis) % rank
+
+    dims: list = []
+    for i in range(rank):
+        sizes = [t.dims[i][0] for t in tensors]
+        if i == axis:
+            total = all(isinstance(d, int) for d in sizes)
+            dims.append(sum(sizes) if total else new_dim())
+            continue
+        known = next((k for k, d in enumerate(sizes) if isinstance(d, int)), 0)
+        for t, size in zip(tensors, sizes):
+            if (isinstance(size, int) and isinstance(sizes[known], int)
+                    and size != sizes[known]):
+                ctx.add_error(f"Cannot concat {tensors[known]} and {t} along "
+                              f"axis {axis}: sizes {sizes[known]} and {size} "
+                              "differ")
+                return new_var()
+        dims.append(sizes[known])
+    return TTensor(tuple((d, "invariant") for d in dims))
 
 
 def expr_for_expr(

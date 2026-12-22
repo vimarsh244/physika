@@ -75,7 +75,7 @@ class RealNVP(nn.Module):
         x2 = x[int(self.n):]
         s = linear(relu(linear(x1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
         m = linear(relu(linear(x1, self.W1_m, self.b1_m)), self.W2_m, self.b2_m)
-        return torch.cat([x1, ((torch.exp(s if isinstance(s, torch.Tensor) else torch.tensor(float(s))) * x2) + m)])
+        return concat(x1, ((torch.exp(s if isinstance(s, torch.Tensor) else torch.tensor(float(s))) * x2) + m))
 
     def coupling_inv(self, y):
         this = self
@@ -84,7 +84,7 @@ class RealNVP(nn.Module):
         y2 = y[int(self.n):]
         s = linear(relu(linear(y1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
         m = linear(relu(linear(y1, self.W1_m, self.b1_m)), self.W2_m, self.b2_m)
-        return torch.cat([y1, ((y2 - m) * torch.exp((-s) if isinstance((-s), torch.Tensor) else torch.tensor(float((-s)))))])
+        return concat(y1, ((y2 - m) * torch.exp((-s) if isinstance((-s), torch.Tensor) else torch.tensor(float((-s))))))
 
     def log_det(self, x):
         this = self

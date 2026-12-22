@@ -1517,8 +1517,7 @@ def scalar_list_as_array(expected: Any, actual: Any) -> Any:
 CODEGEN_FUNCTIONS = frozenset({
     "exp", "log", "sin", "cos", "sqrt", "abs", "sum", "mean", "real", "roll",
     "fft", "ifft", "fft2", "ifft2", "fftn", "ifftn", "rfft", "irfft", "gelu",
-    "zeros", "reshape", "concat", "grad", "subs", "diff", "lambdify",
-    "symbolic_solve"
+    "zeros", "grad", "subs", "diff", "lambdify", "symbolic_solve"
 })
 
 

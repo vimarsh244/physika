@@ -29,6 +29,94 @@ def atan2(y: Any, x: Any) -> torch.Tensor:
     return torch.atan2(torch.as_tensor(y), torch.as_tensor(x))
 
 
+def _as_size(value: Any, what: str) -> int:
+    """Return ``value`` as an ``int``, or raise if it is not a whole number."""
+    if isinstance(value, torch.Tensor):
+        value = value.item()
+    if isinstance(value, complex) or value != int(value):
+        raise ValueError(f"{what} must be a whole number, got {value}")
+    return int(value)
+
+
+def reshape(x: torch.Tensor, *sizes: Any) -> torch.Tensor:
+    """
+    Return the elements of ``x``, in the same order, with a new shape.
+
+    Parameters
+    ----------
+    x : torch.Tensor
+        Array to reshape.
+    *sizes : Any
+        The size of each dimension, or a single array, list or tuple with all
+        of them. One size can be ``-1``: it is computed from the others.
+
+    Returns
+    -------
+    torch.Tensor
+        Array with ``len(sizes)`` dimensions.
+
+    Examples
+    --------
+    >>> from physika.runtime import reshape
+    >>> x = torch.arange(6.0)
+    >>> reshape(x, 2, 3).shape
+    torch.Size([2, 3])
+    >>> reshape(x, torch.tensor([3.0, -1.0])).shape
+    torch.Size([3, 2])
+    """
+    shape: Any = sizes
+    if len(sizes) == 1:
+        if isinstance(sizes[0], torch.Tensor):
+            shape = sizes[0].reshape(-1).tolist()
+        elif isinstance(sizes[0], (list, tuple)):
+            shape = sizes[0]
+    return torch.reshape(
+        x, tuple(_as_size(size, "reshape: a size") for size in shape))
+
+
+def concat(*arrays: Any) -> torch.Tensor:
+    """
+    Join arrays along an existing axis.
+
+    Parameters
+    ----------
+    *arrays : Any
+        The arrays, optionally followed by a scalar: the axis to join along.
+        The default axis is 0. A negative axis counts from the last one.
+
+    Returns
+    -------
+    torch.Tensor
+        The joined array.
+
+    Raises
+    ------
+    ValueError
+        If an axis is given with fewer than two arrays. ``concat(v, 0)``
+        does not append the number 0 to ``v``.
+
+    Examples
+    --------
+    >>> from physika.runtime import concat
+    >>> a = torch.ones(2, 2)
+    >>> concat(a, a).shape
+    torch.Size([4, 2])
+    >>> concat(a, a, 1).shape
+    torch.Size([2, 4])
+    """
+    axis = 0
+    last = arrays[-1] if arrays else None
+    if isinstance(last,
+                  (int, float, complex)) or (isinstance(last, torch.Tensor)
+                                             and last.dim() == 0):
+        arrays = arrays[:-1]
+        if len(arrays) < 2:
+            raise ValueError("concat: an axis needs at least two arrays. To "
+                             "append a number x to an array, use [x]")
+        axis = _as_size(last, "concat: the axis")
+    return torch.cat(arrays, dim=axis)
+
+
 def print(value: Any, unit_str: str = "") -> None:
     """Pretty-print a Physika value with its inferred type annotation.
 
