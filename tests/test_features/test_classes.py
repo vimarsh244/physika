@@ -9,11 +9,11 @@ from physika.utils.ast_utils import build_unified_ast, ast_to_torch_expr
 from physika.utils.types import TScalar, TTensor, TInstance, Substitution
 import sys
 import os
-from tests.conftest import (exec_phyk, run_phyk, capture_output, type_errors)
+from tests.conftest import (cic_errors, exec_phyk, run_phyk, capture_output,
+                            type_errors)
 import torch
 from tests.test_codegen import parse_source_to_ast
 from physika.codegen import from_ast_to_torch
-from tests.conftest import cic_errors, run_phyk
 
 
 def make_method(name="ke", params=None, body=None, statements=None):
