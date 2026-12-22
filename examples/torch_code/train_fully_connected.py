@@ -6,6 +6,9 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -24,7 +27,7 @@ def get_2d_array_num_rows(x):
     return total
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def get_3d_array_depth(x):
@@ -54,8 +57,8 @@ class FullyConnectedNetwork(nn.Module):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
         for k in range(int(0), int(2)):
-            x = sigma(((self.W[int(k)] @ x) + self.B[int(k)]))
-        results = ((self.w @ x) + self.b)
+            x = sigma((phyk_matmul(self.W[int(k)], x) + self.B[int(k)]))
+        results = (phyk_matmul(self.w, x) + self.b)
         return results[int(0), int(0)]
 
     def loss(self, y, target):

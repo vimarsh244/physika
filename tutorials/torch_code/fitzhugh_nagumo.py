@@ -5,10 +5,12 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):
@@ -78,11 +80,11 @@ def adjoint_grad(θ):
         state = phyk_stack([v, w])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
-        L = L + (s @ J_theta)
+        L = L + phyk_matmul(s, J_theta)
         rv = ((v_array[int(idx)] - true_v[int(idx)]) / m)
         rw = ((w_array[int(idx)] - true_w[int(idx)]) / m)
         residual = phyk_stack([rv, rw])
-        s = (residual + (s @ J_state))
+        s = (residual + phyk_matmul(s, J_state))
     return L
 
 # === Program ===

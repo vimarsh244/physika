@@ -7,10 +7,11 @@ from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def calculate_model_energies_eV(energy_spacing_eV):
-    model_energies_eV = torch.stack([(n * 0.0) for _fi_n in range(int(N_levels)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+    model_energies_eV = phyk_stack([(n * 0.0) for _fi_n, n in phyk_range(0, int(N_levels))])
     for n in range(int(0), int(N_levels)):
         model_energies_eV[int(n)] = (energy_spacing_eV * ((n * 1.0) + 0.5))
     return model_energies_eV
@@ -68,9 +69,9 @@ oscillator_length_m = torch.sqrt(phyk_math_arg((ℏ_SI / (reduced_mass * learned
 x_max_m = (10.0 * oscillator_length_m)
 N_grid = 601
 dx_m = ((2.0 * x_max_m) / ((N_grid - 1) * 1.0))
-position_m = torch.stack([((-x_max_m) + (i * dx_m)) for _fi_i in range(int(N_grid)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-position_A = torch.stack([(position_m[int(i)] * meter_to_angstrom) for _fi_i in range(int(N_grid)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-wavefunctions = torch.stack([torch.stack([((n + i) * 0.0) for _fi_i in range(int(N_grid)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]) for _fi_n in range(int(N_levels)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+position_m = phyk_stack([((-x_max_m) + (i * dx_m)) for _fi_i, i in phyk_range(0, int(N_grid))])
+position_A = phyk_stack([(position_m[int(_fi_i)] * meter_to_angstrom) for _fi_i in range(int(N_grid))])
+wavefunctions = phyk_stack([phyk_stack([((n + i) * 0.0) for _fi_i, i in phyk_range(0, int(N_grid))]) for _fi_n, n in phyk_range(0, int(N_levels))])
 mass_frequency_over_hbar = ((reduced_mass * learned_angular_frequency) / ℏ_SI)
 normalization_constant = ((mass_frequency_over_hbar / π) ** 0.25)
 for i in range(int(0), int(N_grid)):
@@ -94,11 +95,11 @@ if N_levels > two_levels:
             wavefunctions[int((n + 1)), int(i)] = ((((first_coefficient * torch.sqrt(phyk_math_arg(mass_frequency_over_hbar))) * position_m[int(i)]) * wavefunctions[int(n), int(i)]) - (second_coefficient * wavefunctions[int((n - 1)), int(i)]))
 kinetic_coefficient_J_m2 = ((ℏ_SI ** 2) / (2.0 * reduced_mass))
 second_derivative = 0.0
-hamiltonian_wavefunctions = torch.stack([torch.stack([((n + i) * 0.0) for _fi_i in range(int(N_grid)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]) for _fi_n in range(int(N_levels)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+hamiltonian_wavefunctions = phyk_stack([phyk_stack([((n + i) * 0.0) for _fi_i, i in phyk_range(0, int(N_grid))]) for _fi_n, n in phyk_range(0, int(N_levels))])
 kinetic_part_J = 0.0
 potential_part_J = 0.0
-potential_J = torch.stack([(((0.5 * reduced_mass) * (learned_angular_frequency ** 2)) * (position_m[int(i)] ** 2)) for _fi_i in range(int(N_grid)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-potential_eV = torch.stack([(potential_J[int(i)] / joule_per_electronvolt) for _fi_i in range(int(N_grid)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+potential_J = phyk_stack([(((0.5 * reduced_mass) * (learned_angular_frequency ** 2)) * (position_m[int(_fi_i)] ** 2)) for _fi_i in range(int(N_grid))])
+potential_eV = phyk_stack([(potential_J[int(_fi_i)] / joule_per_electronvolt) for _fi_i in range(int(N_grid))])
 for n in range(int(0), int(N_levels)):
     for i in range(int(1), int((N_grid - 1))):
         second_derivative = (((wavefunctions[int(n), int((i + 1))] - (2.0 * wavefunctions[int(n), int(i)])) + wavefunctions[int(n), int((i - 1))]) / (dx_m * dx_m))
@@ -107,7 +108,7 @@ for n in range(int(0), int(N_levels)):
         hamiltonian_wavefunctions[int(n), int(i)] = ((kinetic_part_J + potential_part_J) / joule_per_electronvolt)
 energy_numerator = 0.0
 normalization_integral = 0.0
-numerical_energies_eV = torch.stack([(n * 0.0) for _fi_n in range(int(N_levels)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+numerical_energies_eV = phyk_stack([(n * 0.0) for _fi_n, n in phyk_range(0, int(N_levels))])
 for n in range(int(0), int(N_levels)):
     energy_numerator = 0.0
     normalization_integral = 0.0

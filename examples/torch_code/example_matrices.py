@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def transform(M):
@@ -22,9 +23,9 @@ result = transform(X)
 print(result)
 a = torch.tensor([1.0, 2.0, 3.0], device=DEVICE)
 b = torch.tensor([4.0, 5.0, 6.0], device=DEVICE)
-result = (a @ b)
+result = phyk_matmul(a, b)
 print(result)
 A = torch.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], device=DEVICE)
 x = torch.tensor([[1.0], [2.0], [3.0]], device=DEVICE)
-result = (A @ x)
+result = phyk_matmul(A, x)
 print(result)

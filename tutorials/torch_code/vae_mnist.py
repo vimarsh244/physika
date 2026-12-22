@@ -8,6 +8,7 @@ from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def tanh(z):
@@ -21,10 +22,10 @@ def sigmoid(z):
     return res
 
 def rand_array(n, m, μ):
-    return torch.stack([torch.stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([phyk_stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
 def zeros(n, m):
-    return torch.stack([torch.stack([0.0 for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([phyk_stack([0.0 for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
 # === Classes ===
 class Encoder(nn.Module):
@@ -41,9 +42,9 @@ class Encoder(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        he = tanh(((x @ self.We) + self.be))
-        μ = ((he @ self.Wμ) + self.bμ)
-        lv = ((he @ self.Wl) + self.bl)
+        he = tanh((phyk_matmul(x, self.We) + self.be))
+        μ = (phyk_matmul(he, self.Wμ) + self.bμ)
+        lv = (phyk_matmul(he, self.Wl) + self.bl)
         return (μ, lv)
 
     def update_params(self, lr, learnable_grads):
@@ -74,8 +75,8 @@ class Decoder(nn.Module):
     def forward(self, z):
         this = self
         z = torch.as_tensor(z, device=DEVICE).to(torch.get_default_dtype())
-        hid = tanh(((z @ self.Wa) + self.ba))
-        return sigmoid(((hid @ self.Wo) + self.bo))
+        hid = tanh((phyk_matmul(z, self.Wa) + self.ba))
+        return sigmoid((phyk_matmul(hid, self.Wo) + self.bo))
 
     def update_params(self, lr, learnable_grads):
         this = self

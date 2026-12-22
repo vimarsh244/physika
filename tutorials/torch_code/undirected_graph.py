@@ -6,10 +6,12 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def empty_graph(n_vertices):
-    z = torch.stack([torch.stack([((a + b) * 0.0) for _fi_b in range(int(n_vertices)) for b in [torch.tensor(float(_fi_b), device=DEVICE)]]) for _fi_a in range(int(n_vertices)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
+    z = phyk_stack([phyk_stack([((a + b) * 0.0) for _fi_b, b in phyk_range(0, int(n_vertices))]) for _fi_a, a in phyk_range(0, int(n_vertices))])
     g = UndirectedGraph()
     g.adjacency = z
     return g
@@ -61,7 +63,7 @@ class UndirectedGraph(nn.Module):
         n = int(self.adjacency.shape[0])
         w = torch.as_tensor(w, device=DEVICE).to(torch.get_default_dtype())
         m = self.adjacency
-        new_adj = torch.stack([torch.stack([m[int(a), int(b)] for _fi_b in range(int(n)) for b in [torch.tensor(float(_fi_b), device=DEVICE)]]) for _fi_a in range(int(n)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
+        new_adj = phyk_stack([phyk_stack([m[int(_fi_a), int(_fi_b)] for _fi_b in range(int(n))]) for _fi_a in range(int(n))])
         new_adj[int(u), int(v)] = w
         new_adj[int(v), int(u)] = w
         self.adjacency = new_adj
@@ -74,7 +76,7 @@ class UndirectedGraph(nn.Module):
         this = self
         n = int(self.adjacency.shape[0])
         old = self.adjacency
-        result = torch.stack([torch.stack([((a + b) * 0.0) for _fi_b in range(int(new_n)) for b in [torch.tensor(float(_fi_b), device=DEVICE)]]) for _fi_a in range(int(new_n)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
+        result = phyk_stack([phyk_stack([((a + b) * 0.0) for _fi_b, b in phyk_range(0, int(new_n))]) for _fi_a, a in phyk_range(0, int(new_n))])
         for a in range(int(0), int(n)):
             for b in range(int(0), int(n)):
                 result[int(a), int(b)] = old[int(a), int(b)]

@@ -10,6 +10,7 @@ from physika.runtime import compute_grad
 from physika.runtime import animate
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -21,11 +22,11 @@ def get_1d_array_length(x):
     return total
 
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def solve(A, b):
