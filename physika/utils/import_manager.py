@@ -176,7 +176,11 @@ def resolve_imports(local_program_ast: list, source_file_path: Path) -> list:
                 source = f.read()
 
             saved_symbols = symbol_table.copy()
-            module_ast = parser.parse(source, lexer=lexer)
+            importer, lexer.module = lexer.module, module_name
+            try:
+                module_ast = parser.parse(source, lexer=lexer)
+            finally:
+                lexer.module = importer
             module_symbols = symbol_table.copy()
             # restore original symbol table
             symbol_table.clear()
