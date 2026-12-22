@@ -1,149 +1,16 @@
 import re
 import copy
 import inspect
-from typing import Any, Iterable, Optional, Sequence, Union, Callable, cast
+from typing import Any, Sequence, Union, Callable, cast
 
 import torch
 import torch.nn as nn
 import torch.optim as optim
 
+from physika.tensors import (  # noqa: F401 (generated code imports them)
+    DEVICE, phyk_math_arg, phyk_params, phyk_stack, phyk_tensor)
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
-
-DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-
-
-def phyk_tensor(x: Any, dtype: Optional[torch.dtype] = None) -> torch.Tensor:
-    """
-    Return ``x`` as a tensor on ``DEVICE``.
-
-    Every tensor that generated code builds from Python values goes through
-    this function (or one of the ``phyk_*`` helpers based on it), so that it
-    can be combined with other Physika tensors on a GPU.
-
-    Parameters
-    ----------
-    x : Any
-        Tensor, Python number or (nested) sequence of numbers.
-    dtype : torch.dtype, optional
-        Requested dtype. By default the dtype ``torch.as_tensor`` infers,
-        so tensors keep theirs and Python integers stay integers.
-
-    Returns
-    -------
-    torch.Tensor
-        ``x`` itself when it already is a tensor with that dtype on
-        ``DEVICE``. Moving a tensor keeps it differentiable.
-
-    Examples
-    --------
-    >>> from physika.runtime import phyk_tensor
-    >>> phyk_tensor(2).dtype
-    torch.int64
-    >>> phyk_tensor([1.0, 2.0]).shape
-    torch.Size([2])
-    """
-    return torch.as_tensor(x, dtype=dtype, device=DEVICE)
-
-
-def phyk_math_arg(x: Any) -> torch.Tensor:
-    """
-    Return ``x`` as a tensor on ``DEVICE`` that math functions accept.
-
-    Same as ``phyk_tensor`` except that real Python numbers become the
-    default floating point dtype. Complex numbers stay complex.
-
-    Parameters
-    ----------
-    x : Any
-        Tensor (dtype unchanged), sequence, or anything that converts to
-        ``float`` or ``complex``.
-
-    Returns
-    -------
-    torch.Tensor
-        Tensor on ``DEVICE``.
-
-    Examples
-    --------
-    >>> from physika.runtime import phyk_math_arg
-    >>> phyk_math_arg(2).dtype
-    torch.float32
-    >>> phyk_math_arg(2j).dtype
-    torch.complex64
-    """
-    if isinstance(x, (torch.Tensor, list, tuple)):
-        return phyk_tensor(x)
-    value: Union[float, complex]
-    try:
-        value = float(x)
-    except TypeError:
-        value = complex(x)
-    return phyk_tensor(value)
-
-
-def phyk_stack(elements: Iterable[Any],
-               dtype: Optional[torch.dtype] = None) -> torch.Tensor:
-    """
-    Stack numbers and tensors into one differentiable tensor on ``DEVICE``.
-
-    Parameters
-    ----------
-    elements : Iterable[Any]
-        Numbers or tensors of equal shape.
-    dtype : torch.dtype, optional
-        Dtype the elements are converted to before stacking.
-
-    Returns
-    -------
-    torch.Tensor
-        Tensor with a new leading axis.
-
-    Examples
-    --------
-    >>> import torch
-    >>> from physika.runtime import phyk_stack
-    >>> phyk_stack([1.0, torch.tensor(2.0)]).tolist()
-    [1.0, 2.0]
-    """
-    return torch.stack([phyk_tensor(e, dtype) for e in elements])
-
-
-def phyk_params(*params: Any) -> tuple[torch.Tensor, ...]:
-    """
-    Convert distribution parameters to tensors on ``DEVICE``.
-
-    ``torch.distributions`` samples on the device of its parameters, and
-    on the CPU when they are Python numbers.
-
-    Parameters
-    ----------
-    *params : Any
-        Numbers or tensors. Numbers take the dtype of the floating point
-        tensors they are combined with, or the default dtype.
-
-    Returns
-    -------
-    tuple[torch.Tensor, ...]
-        One tensor per parameter. Gradients flow to tensor parameters.
-
-    Examples
-    --------
-    >>> from physika.runtime import phyk_params
-    >>> mu, sigma = phyk_params(0.0, 1)
-    >>> mu.dtype, sigma.dtype
-    (torch.float32, torch.float32)
-    """
-    dtypes = [
-        p.dtype for p in params
-        if isinstance(p, torch.Tensor) and p.is_floating_point()
-    ]
-    dtype = dtypes[0] if dtypes else torch.get_default_dtype()
-    for other in dtypes[1:]:
-        dtype = torch.promote_types(dtype, other)
-    return tuple(
-        phyk_tensor(p, None if isinstance(p, torch.Tensor) else dtype)
-        for p in params)
 
 
 def tanh(x: Any) -> torch.Tensor:
