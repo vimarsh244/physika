@@ -109,6 +109,37 @@ def phyk_stack(elements: Iterable[Any],
     return torch.stack([phyk_tensor(e, dtype) for e in elements])
 
 
+def phyk_range(start: int, stop: int) -> Iterable[tuple[int, torch.Tensor]]:
+    """
+    Iterate over a loop index as a Python integer and as a tensor.
+
+    All tensors come from one allocation on ``DEVICE``. Creating them one by
+    one would copy a number to the GPU in every iteration.
+
+    Parameters
+    ----------
+    start : int
+        First index.
+    stop : int
+        End of the range (exclusive).
+
+    Returns
+    -------
+    Iterable[tuple[int, torch.Tensor]]
+        Pairs of the index and the same value as a 0-d tensor with the
+        default dtype.
+
+    Examples
+    --------
+    >>> from physika.tensors import phyk_range
+    >>> [(k, j.item()) for k, j in phyk_range(1, 3)]
+    [(1, 1.0), (2, 2.0)]
+    """
+    indices = torch.arange(start, max(start, stop), device=DEVICE)
+    return zip(range(start, stop),
+               indices.to(torch.get_default_dtype()).unbind(0))
+
+
 def phyk_params(*params: Any) -> tuple[torch.Tensor, ...]:
     """
     Convert distribution parameters to tensors on ``DEVICE``.

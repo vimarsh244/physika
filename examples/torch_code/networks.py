@@ -6,6 +6,8 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -25,7 +27,7 @@ def get_2d_array_num_rows(x):
     return total
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def σ(x):

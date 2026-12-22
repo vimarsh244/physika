@@ -7,6 +7,7 @@ from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 
 # === Functions ===
@@ -33,7 +34,7 @@ def sample_normal1D(x):
     return t
 
 def sample_normal3D(x):
-    t = torch.stack([torch.distributions.Normal(*phyk_params(0, 1)).rsample((int(3),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    t = phyk_stack([torch.distributions.Normal(*phyk_params(0, 1)).rsample((int(3),)) for _fi_i in range(int(x))])
     return t
 
 def dV_dt(V, Capa, Ress):

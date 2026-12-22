@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def mod_scalar(x, y):
@@ -69,7 +70,7 @@ print(func_twice)
 print(func_tensor)
 print(func_angle)
 v = torch.tensor([10, 11, 12, 13, 14, 15], device=DEVICE)
-loop_comprehension = torch.stack([(v[int(i)] % 4) for _fi_i in range(int(len(v))) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+loop_comprehension = phyk_stack([(v[int(_fi_i)] % 4) for _fi_i in range(int(len(v)))])
 loop_count_odd = count_odd(v)
 print(loop_comprehension)
 print(loop_count_odd)

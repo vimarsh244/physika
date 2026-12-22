@@ -21,10 +21,10 @@ def sigmoid(z):
     return res
 
 def rand_array(n, m, μ):
-    return torch.stack([torch.stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([phyk_stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
 def zeros(n, m):
-    return torch.stack([torch.stack([0.0 for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([phyk_stack([0.0 for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
 # === Classes ===
 class Encoder(nn.Module):
