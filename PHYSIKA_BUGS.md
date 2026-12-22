@@ -158,8 +158,10 @@ and their output before and after.
 | Tensors created on the CPU next to tensors on the GPU | Device errors in sampling, `print`, `sir`, `selkov_glycolysis`, `single_particle_model`, `tfn_tutorial`, `vae_mnist` | `fix/device-placement` |
 | `ℂ` method parameters cast to float | Imaginary part lost without an error | `fix/value-conversion` |
 | Class fields: number assigned to a buffer, fixed-size fields, `∇` with respect to a field, gradients of different shapes | Runtime errors | `fix/value-conversion` |
+| A method parameter or local with the name of a class field | The field was used without an error | `fix/method-local-names` |
 | `zeros`, `reshape`, `len` and runtime calls inside expressions | False type errors | `fix/unknown-types` |
 | `reshape` to several dimensions, `concat` along an axis | Not possible, arguments dropped | `fix/array-builtins` |
+| A program's own `exp`, `sum`, `mean`, ... | The builtin was used without an error | `fix/user-builtins` |
 | `x = 1.0 2.0`, chained subscripts | Read as two statements without an error | `fix/parser` |
 | Errors raised by a grammar rule | The function or class disappeared, the rest ran | `fix/parser` |
 | Transpose of an expression, tuple returns of functions, blank and comment lines in blocks, method calls and `for k:` in loops | Syntax errors | `fix/parser` |
@@ -173,6 +175,8 @@ and their output before and after.
 
 ### Open
 
+- A function parameter called like a builtin, such as `f(exp: ℝ → ℝ)`, still
+  calls the builtin.
 - In a class without `λ`, `this.x = this.x + 1.0` also changes the array that
   the caller passed in. Whether a field assignment is an in-place update is a
   language decision.
