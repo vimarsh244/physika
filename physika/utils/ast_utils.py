@@ -69,7 +69,6 @@ BodyStmtTag = Literal[
 
 TypeTag = Literal[
     "func_type",  # R -> R                -> (tag, input_type, output_type)
-    "tangent",  # T_x M                -> (tag, point_id, manifold_type)
     "tensor",  # R[3,3]               -> (tag, [(dim, variance), ...])
 ]
 
@@ -306,8 +305,8 @@ def _is_loop_var(expr: ASTNode, var: str) -> bool:
     """Return True if `expr` represents the loop variable.
 
     Handles both the ``("var", name)`` form and the special
-    ``("imaginary",)`` form, which is used when the loop variable is
-    named ``"i"`` (since the lexer emits ``IMAGINARY`` for the token ``i``).
+    ``("imaginary",)`` form in place of a loop variable named ``"i"``. The
+    parser itself writes ``("var", "i")`` for a loop variable.
 
     Parameters
     ----------
@@ -616,8 +615,8 @@ def ast_to_torch_expr(node: ASTNode,
     current_loop_var : str or None, default None
         When set, an ``("imaginary",)`` node whose loop variable is
         ``"i"`` will emit the loop variable name instead of
-        ``torch.tensor(1j)``, disambiguating the complex unit from
-        the loop index.
+        ``torch.tensor(1j)``. The parser writes ``("var", "i")`` for the
+        loop index, so this only applies to an AST built by hand.
 
     Returns
     -------

@@ -2,44 +2,40 @@ import pytest
 import torch
 from tests.conftest import exec_phyk
 from physika.lexer import lexer
+from physika.parser import parser
 
 
-def first_type_value(src):
-    """Return the value of the first TYPE token lexed from src."""
+def declared_type(notation):
+    """Return the type parsed from a declaration written with notation."""
     lexer.lexer.lineno = 1
-    lexer.input(src)
-    while True:
-        tok = lexer.token()
-        if tok is None:
-            return None
-        if tok.type == "TYPE":
-            return tok.value
+    (decl, ) = parser.parse(f"x : {notation} = 1\n", lexer=lexer)
+    return decl[2]
 
 
 class TestTypeNotations:
-    """Each Unicode / LaTeX / ASCII notation lexes to its type."""
+    """Each Unicode / LaTeX / ASCII notation declares its type."""
 
     def test_real_forms(self):
-        assert first_type_value("ℝ") == "ℝ"
-        assert first_type_value(r"\mathbb{R}") == "ℝ"
-        assert first_type_value(r"\R") == "ℝ"
-        assert first_type_value("R") == "ℝ"
+        assert declared_type("ℝ") == "ℝ"
+        assert declared_type(r"\mathbb{R}") == "ℝ"
+        assert declared_type(r"\R") == "ℝ"
+        assert declared_type("R") == "ℝ"
 
     def test_integer_forms(self):
-        assert first_type_value("ℤ") == "ℤ"
-        assert first_type_value(r"\mathbb{Z}") == "ℤ"
-        assert first_type_value(r"\Z") == "ℤ"
-        assert first_type_value("Z") == "ℤ"
+        assert declared_type("ℤ") == "ℤ"
+        assert declared_type(r"\mathbb{Z}") == "ℤ"
+        assert declared_type(r"\Z") == "ℤ"
+        assert declared_type("Z") == "ℤ"
 
     def test_natural_forms(self):
-        assert first_type_value("ℕ") == "ℕ"
-        assert first_type_value(r"\mathbb{N}") == "ℕ"
-        assert first_type_value(r"\N") == "ℕ"
-        assert first_type_value("N") == "ℕ"
+        assert declared_type("ℕ") == "ℕ"
+        assert declared_type(r"\mathbb{N}") == "ℕ"
+        assert declared_type(r"\N") == "ℕ"
+        assert declared_type("N") == "ℕ"
 
     def test_complex_forms(self):
-        assert first_type_value("ℂ") == "ℂ"
-        assert first_type_value(r"\mathbb{C}") == "ℂ"
+        assert declared_type("ℂ") == "ℂ"
+        assert declared_type(r"\mathbb{C}") == "ℂ"
 
 
 @pytest.fixture(scope="module")

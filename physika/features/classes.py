@@ -2,6 +2,7 @@
 import re
 from typing import Any, Collection, Optional, Callable
 from physika.elf import ELF
+from physika.utils.lexer_utils import ASCII_TYPES
 
 
 def is_learnable(type_spec: str) -> bool:
@@ -824,7 +825,8 @@ def make_parser_rules():
         #   pos : Particle
         # Parameters:
         #   p[1] - class name used as a type annotation
-        p[0] = ("struct_type", p[1])
+        # R, Z and N are the scalar types ℝ, ℤ and ℕ.
+        p[0] = ASCII_TYPES.get(p[1], ("struct_type", p[1]))
 
     def p_func_body_stmt_method_call(p):
         """func_body_stmt : func_factor DOT ID LPAREN func_args RPAREN NEWLINE"""
@@ -850,7 +852,7 @@ def make_parser_rules():
         p[0] = ("body_field_assign", p[1], p[3], p[5])
 
     def p_for_statement_field_assign(p):
-        """for_statement : factor DOT ID EQUALS expr NEWLINE"""
+        """for_statement : func_factor DOT ID EQUALS func_expr NEWLINE"""
         # Field assignment inside a for loop
         # Example:
         #   for i:ℕ(epochs):
@@ -862,7 +864,7 @@ def make_parser_rules():
         p[0] = ("for_field_assign", p[1], p[3], p[5])
 
     def p_for_statement_method_call(p):
-        """for_statement : factor DOT ID LPAREN args RPAREN NEWLINE"""
+        """for_statement : func_factor DOT ID LPAREN func_args RPAREN NEWLINE"""
         # Method call used as a statement inside a top-level for or if body.
         # Example:
         #   for i:ℕ(epochs):
