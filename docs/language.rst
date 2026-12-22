@@ -202,6 +202,39 @@ with the sizes of its first iteration.
 If a program defines its own function named ``reshape`` or ``concat``, that
 function is used instead.
 
+Fields and variables in methods
+-------------------------------
+
+A method reads the fields of its class as ``this.x``, or as ``x`` if it has no
+variable of that name. Parameters, names declared with a type (``x: ℝ = ...``)
+and the variables of ``for`` loops are variables of the method:
+
+.. code-block:: text
+
+   class A(x: ℝ):
+       def f(x: ℝ) → ℝ:
+           return this.x + x
+       def g(y: ℝ) → ℝ:
+           return x + y
+
+   a: A = A(1.0)
+   a.f(5.0)
+   a.g(5.0)
+
+Output::
+
+   6.0 ∈ ℝ
+   6.0 ∈ ℝ
+
+Such a name is a variable in the whole method. Reading it before it has a value
+is an error, also if there is a field with that name: use ``this.x`` there. Only
+the variable of a for-expression, ``for x : ℕ(3) → ...``, ends with the
+expression.
+
+An assignment without a type, ``x = 2.0``, does not declare a variable. It
+changes the variable ``x`` of the method if there is one, and the field
+otherwise.
+
 Symbolic expression
 -------------------
 
