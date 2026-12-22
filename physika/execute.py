@@ -49,6 +49,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         source = args.file.read_text(encoding="utf-8")
     except OSError as error:
         cli.error(f"cannot read {args.file}: {error.strerror}")
+    except UnicodeDecodeError as error:
+        cli.error(f"cannot read {args.file}: not UTF-8 text ({error})")
 
     # Parse tokens to AST
     local_program_ast = parser.parse(source, lexer=lexer)

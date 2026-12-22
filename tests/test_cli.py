@@ -50,8 +50,12 @@ def test_no_run_still_type_checks(tmp_path):
 
 
 def test_bad_arguments_are_usage_errors(program, tmp_path):
+    binary = tmp_path / "binary.phyk"
+    binary.write_bytes(b"x = \xff\n")
     cases = [
         ((program, "--print-cod"), "unrecognized arguments: --print-cod"),
+        ((program, "-v"), "unrecognized arguments: -v"),
+        ((binary, ), "not UTF-8 text"),
         ((), "required: file"),
         ((tmp_path / "absent.phyk", ), "No such file"),
         ((tmp_path, ), "Is a directory"),
