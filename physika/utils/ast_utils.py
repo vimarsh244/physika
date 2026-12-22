@@ -7,6 +7,7 @@ from physika.utils.name_check import check_names
 from physika.utils.print_utils import print_unified_ast
 from physika.elf import REGISTRY
 from physika.units import infer_unit, unit_to_str, UnitError
+from physika.utils.user_functions import Notation, separate_builtins
 # AST TYPE DEFINITIONS
 # The parser produces a tree of tagged tuples.  Every non-leaf node is a
 # tuple whose first element is a string (tag) and whose remaining elements are
@@ -2278,6 +2279,7 @@ def build_unified_ast(
             unified["program"].append(stmt)
 
     check_names(unified)
+    unified = separate_builtins(unified)
 
     if print_ast:
         print("\n=== UNIFIED AST ===")
@@ -2311,7 +2313,7 @@ def implicit_this_calls(node: Any, methods: Collection[str]) -> Any:
     if not isinstance(node, tuple):
         return node
     if (len(node) == 3 and node[0] in ("call", "body_call", "loop_call")
-            and node[1] in methods):
+            and node[1] in methods and not isinstance(node[1], Notation)):
         call = ("method_call", ("var", "this"), node[1],
                 implicit_this_calls(node[2], methods))
         return call if node[0] == "call" else ("body_expr", call)

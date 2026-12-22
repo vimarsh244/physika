@@ -24,7 +24,7 @@ def linspace(start, end, n):
         x[int(i)] = (start + (i * dx))
     return x
 
-def tanh(x):
+def user__tanh(x):
     return ((torch.exp(phyk_math_arg(x)) - torch.exp(phyk_math_arg((0.0 - x)))) / (torch.exp(phyk_math_arg(x)) + torch.exp(phyk_math_arg((0.0 - x)))))
 
 def rk4_step(state, t, Δt, ode_func):
@@ -142,7 +142,7 @@ class ODEFunc(nn.Module):
     def forward(self, x):
         this = self
         x = phyk_array(x)
-        h1 = tanh((phyk_matmul(self.W1, x) + self.B1))
+        h1 = user__tanh((phyk_matmul(self.W1, x) + self.B1))
         out = (phyk_matmul(self.W2, h1) + self.B2)
         return out
 

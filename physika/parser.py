@@ -5,6 +5,7 @@ from physika.utils.lexer_utils import ASCII_TYPES
 from physika.utils.parser_utils import (find_indexed_arrays, implicit_loop_end,
                                         resolve_imaginary,
                                         surface_action_errors)
+from physika.utils.user_functions import Notation
 import sys
 from pathlib import Path
 from physika.elf import REGISTRY
@@ -1475,7 +1476,7 @@ def p_factor_nabla_call(p):
        func_factor : NABLA LPAREN func_args RPAREN"""
     # AST node for ``grad`` function call
     args = p[3]
-    p[0] = ("call", "grad", args)
+    p[0] = ("call", Notation("grad"), args)
 
 
 def p_factor_summation_call(p):
@@ -1483,14 +1484,14 @@ def p_factor_summation_call(p):
        func_factor : SUMMATION LPAREN func_args RPAREN"""
     # AST node for ``sum`` function call
     args = p[3]
-    p[0] = ("call", "sum", args)
+    p[0] = ("call", Notation("sum"), args)
 
 
 def p_factor_abs(p):
     """factor      : PIPE expr PIPE
        func_factor : PIPE func_expr PIPE"""
     # AST node for ``abs`` function call
-    p[0] = ("call", "abs", [p[2]])
+    p[0] = ("call", Notation("abs"), [p[2]])
 
 
 def p_factor_call(p):

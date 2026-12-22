@@ -11,7 +11,7 @@ from physika.runtime import phyk_real
 from physika.runtime import phyk_array
 
 # === Functions ===
-def tanh(z):
+def user__tanh(z):
     num = (torch.exp(phyk_math_arg(z)) - torch.exp(phyk_math_arg((-z))))
     denom = (torch.exp(phyk_math_arg(z)) + torch.exp(phyk_math_arg((-z))))
     res = (num / denom)
@@ -30,7 +30,7 @@ def neg_entropy_per_site(p):
 def mean_field_reference(J, h, β, iters):
     m = 0.0
     for it in range(int(0), int(iters)):
-        m = tanh((β * (((2.0 * J) * m) + h)))
+        m = user__tanh((β * (((2.0 * J) * m) + h)))
     return ((1.0 + m) * 0.5)
 
 # === Classes ===

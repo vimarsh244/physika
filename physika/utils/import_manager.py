@@ -12,6 +12,7 @@ from physika.utils.name_utils import (DECLARATIONS, Resolver, bound_names,
                                       names_used_by_definition,
                                       names_used_by_statement,
                                       rename_definition, rename_statement)
+from physika.utils.user_functions import BUILTIN_NAMES
 
 STDLIB_PATH = Path(physika.__file__).resolve().parent / "std"
 
@@ -388,7 +389,8 @@ class _Importer:
             # A clash of functions is found below. Here, one could only
             # replace a runtime function that other code calls.
             if name in module.callables:
-                return others and hasattr(physika.runtime, name)
+                return others and (hasattr(physika.runtime, name)
+                                   or name in BUILTIN_NAMES)
             return others
 
         # The program refers to what it imports by its plain name.
