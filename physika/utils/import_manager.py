@@ -1,13 +1,14 @@
 import re
 from pathlib import Path
-from typing import Any, Iterator, NamedTuple, Optional
+from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 import physika
 import physika.runtime
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
 from physika.utils.ast_utils import ASTNode
-from physika.utils.name_utils import (Resolver, bound_names, declared_names,
+from physika.utils.name_utils import (DECLARATIONS, Resolver, bound_names,
+                                      changed_names, declared_names,
                                       names_used_by_definition,
                                       names_used_by_statement,
                                       rename_definition, rename_statement)
@@ -132,9 +133,6 @@ class _Item(NamedTuple):
     names: list[str]
     node: Any  # statement, or symbol table entry of a function or class
     tag: str = ""  # "func_def" or "class_def"
-    # For an imported constant that the module assigns again: the definition
-    # it starts from. ``node`` is then ``name = name``.
-    source: Optional["_Definition"] = None
 
 
 class _Definition(NamedTuple):
@@ -149,11 +147,14 @@ class _Module:
     def __init__(self, path: Path, nodes: list, symbols: dict) -> None:
         self.path = path
         self.nodes = nodes
+        self.assigned = bound_names(nodes)  # at the top level
         self.callables: dict[str, _Item] = {}  # functions and classes
         self.declarations: list[_Item] = []
-        # imported name -> [(module name as written, module)]
-        self.imports: dict[str, list[tuple[str, "_Module"]]] = {}
-        self.order = 0  # a module comes after the modules it imports
+        # imported name -> names of the modules it is imported from
+        self.imports: dict[str, list[str]] = {}
+        # name -> positions of the statements, not declarations, changing it
+        self.changes: dict[str, list[int]] = {}
+        self.order = 0  # modules are loaded after the ones that need them
 
         for pos, node in enumerate(nodes):
             if not isinstance(node, tuple):
@@ -162,9 +163,21 @@ class _Module:
                 tag, name = node
                 self.callables.setdefault(
                     name, _Item(pos, [name], symbols[name], tag))
+            elif node[0] == "import":
+                for name in node[2]:
+                    self.imports.setdefault(name, []).append(node[1])
             elif declared_names(node):
                 self.declarations.append(_Item(pos, declared_names(node),
                                                node))
+            else:
+                for name in changed_names(node):
+                    self.changes.setdefault(name, []).append(pos)
+
+    def sets(self, name: str, before: Optional[int] = None) -> bool:
+        """Whether a statement (before a position) gives ``name`` a value."""
+        positions = [d.pos for d in self.declarations if name in d.names]
+        positions += self.changes.get(name, [])
+        return any(before is None or pos < before for pos in positions)
 
     def items(self, name: str) -> list[_Item]:
         """What defines ``name``: a function, a class or declarations."""
@@ -195,14 +208,16 @@ class _Importer:
 
     def __init__(self, nodes: list, path: Path) -> None:
         self.modules: dict[Path, _Module] = {}
-        self._loaded = 0
         self.main = _Module(path, nodes, symbol_table)
-        self._load_imports(self.main)
-        for module in [self.main, *self.modules.values()]:
-            self._check_imports(module)
+        # what each name imported by a module refers to, once needed
+        self._imported: dict[tuple[_Module, str], _Definition] = {}
         self._used: dict[int, set[str]] = {}
         self._emitted: set[int] = set()
         self._pending: list[tuple[_Module, _Item]] = []
+        self._importing: list[tuple[_Module, str]] = []
+        # Functions that the program imports and replaces by a variable. The
+        # program gets a copy, so that other functions can still call them.
+        self._copied: set[_Definition] = set()
         self.names = self._choose_names()
 
     # Loading
@@ -228,74 +243,83 @@ class _Importer:
         if path == self.main.path and module.nodes == self.main.nodes:
             # a module imports the program back
             return self.main
+        module.order = -len(self.modules)
         self.modules[path] = module
-        self._load_imports(module)
-        self._loaded += 1
-        module.order = self._loaded
         return module
-
-    def _load_imports(self, module: _Module) -> None:
-        for node in module.nodes:
-            if isinstance(node, tuple) and node[0] == "import":
-                path = find_module(node[1], module.path).resolve()
-                target = self._load(path)
-                for name in node[2]:
-                    module.imports.setdefault(name, []).append(
-                        (node[1], target))
-
-    def _lookup(self, module_name: str, module: _Module,
-                name: str) -> _Definition:
-        """The definition that importing ``name`` from ``module`` gives."""
-        seen: list[_Module] = []
-        origin = module
-        while not module.items(name):
-            if module in seen:
-                chain = " -> ".join(m.path.stem for m in [*seen, module])
-                raise ImportError(f"circular import of '{name}': {chain}")
-            if name not in module.imports:
-                raise ImportError(f"cannot import '{name}' from "
-                                  f"'{module_name}' ({origin.path})")
-            seen.append(module)
-            module = module.imports[name][0][1]
-        return _Definition(module, name)
-
-    def _check_imports(self, module: _Module) -> None:
-        """Reject imported names that have a second definition."""
-        assigned = bound_names(module.nodes)
-        for name, imports in module.imports.items():
-            module_name, target = imports[0]
-            source = self._lookup(module_name, target, name)
-            for other_name, other in imports[1:]:
-                other_source = self._lookup(other_name, other, name)
-                if other_source != source:
-                    raise ImportError(
-                        f"'{name}' is imported from both '{module_name}' "
-                        f"({source.module.path}) and '{other_name}' "
-                        f"({other_source.module.path}) in {module.path}")
-            if name not in module.callables and name not in assigned:
-                continue
-            if name in module.callables or name in source.module.callables:
-                raise ImportError(
-                    f"'{name}' is imported from '{module_name}' "
-                    f"({source.module.path}) and also defined in "
-                    f"{module.path}")
-            # The module has its own variable, starting from the constant.
-            pos = next(  # of the import
-                i for i, n in enumerate(module.nodes)
-                if isinstance(n, tuple) and n[0] == "import" and name in n[2])
-            module.declarations.append(
-                _Item(pos, [name], ("assign", name, ("var", name), 0),
-                      source=source))
-        module.declarations.sort(key=lambda d: d.pos)
 
     # Dependencies
 
-    def _resolve(self, module: _Module, name: str) -> Optional[_Definition]:
-        """What ``name`` means at the top level of ``module``."""
-        if module.items(name):
-            return _Definition(module, name)
+    def _lookup(self, module_name: str, importer: _Module,
+                name: str) -> _Definition:
+        """The definition behind ``from module_name import name``."""
+        path = find_module(module_name, importer.path).resolve()
+        module = self._load(path)
         if name in module.imports:
-            return self._lookup(*module.imports[name][0], name)
+            source = self._import(module, name)
+            if name not in source.module.callables or not module.sets(name):
+                return source
+        elif name not in module.callables and not module.sets(name):
+            raise ImportError(f"cannot import '{name}' from "
+                              f"'{module_name}' ({module.path})")
+        return _Definition(module, name)
+
+    def _import(self, module: _Module, name: str) -> _Definition:
+        """
+        What the imported ``name`` refers to in ``module``.
+
+        Modules are loaded and checked here, when a name is needed: errors in
+        what the program does not use must not stop it.
+        """
+        key = (module, name)
+        if key in self._imported:
+            return self._imported[key]
+        if key in self._importing:
+            chain = " -> ".join(
+                m.path.stem for m, _ in
+                [*self._importing[self._importing.index(key):], key])
+            raise ImportError(f"circular import of '{name}': {chain}")
+        self._importing.append(key)
+        module_name, *others = module.imports[name]
+        source = self._lookup(module_name, module, name)
+        for other_name in others:
+            other = self._lookup(other_name, module, name)
+            if other != source:
+                raise ImportError(
+                    f"'{name}' is imported from both '{module_name}' "
+                    f"({source.module.path}) and '{other_name}' "
+                    f"({other.module.path}) in {module.path}")
+        self._importing.pop()
+        if name in module.callables:
+            raise ImportError(f"'{name}' is imported from '{module_name}' "
+                              f"({source.module.path}) and also defined in "
+                              f"{module.path}")
+        if (module is not self.main and name not in source.module.callables
+                and module.sets(name)):
+            # The value would depend on which module is imported first.
+            raise ImportError(
+                f"'{name}' is imported from '{module_name}' "
+                f"({source.module.path}) and changed in {module.path}; only "
+                "the program itself can change an imported variable")
+        self._imported[key] = source
+        return source
+
+    def _resolve(self,
+                 module: _Module,
+                 name: str,
+                 before: Optional[int] = None) -> Optional[_Definition]:
+        """
+        What ``name`` means at the top level of ``module``, at its end or
+        before a statement.
+        """
+        if name in module.imports:
+            source = self._import(module, name)
+            # A variable can replace an imported function. The program's own
+            # statements are not renamed, so it does not matter there.
+            if (module is self.main or name not in source.module.callables
+                    or not module.sets(name, before)):
+                return source
+        if name in module.callables or module.sets(name):
+            return _Definition(module, name)
         return None
 
     def _uses(self, item: _Item) -> set[str]:
@@ -308,11 +332,9 @@ class _Importer:
     def _dependencies(self, module: _Module,
                       item: _Item) -> Iterator[_Definition]:
         """Definitions that a function, class or declaration refers to."""
-        if item.source:
-            yield item.source
-            return
+        before = None if item.tag else item.pos
         for name in sorted(self._uses(item)):
-            definition = self._resolve(module, name)
+            definition = self._resolve(module, name, before)
             if definition is not None:
                 yield definition
 
@@ -334,10 +356,7 @@ class _Importer:
     # Names in the generated code
 
     def _choose_names(self) -> dict[_Definition, str]:
-        roots = [
-            self._lookup(*imports[0], name)
-            for name, imports in self.main.imports.items()
-        ]
+        roots = [self._import(self.main, n) for n in self.main.imports]
         included = self._closure(roots)
         # names each module's included code mentions
         mentions = {
@@ -352,11 +371,17 @@ class _Importer:
                 _strings([item.node for item in module.items(name)]))
         everything = set().union(*mentions.values())
 
+        def meaning(module: _Module, name: str) -> Optional[_Definition]:
+            # An import that nothing needed so far is not looked up.
+            if (module, name) not in self._imported and name in module.imports:
+                return None
+            return self._resolve(module, name)
+
         def interferes(definition: _Definition) -> bool:
             """Whether other code uses the same name for something else."""
             module, name = definition
             others = any(
-                name in mentioned and self._resolve(other, name) != definition
+                name in mentioned and meaning(other, name) != definition
                 for other, mentioned in mentions.items())
             # A clash of functions is found below. Here, one could only
             # replace a runtime function that other code calls.
@@ -364,20 +389,17 @@ class _Importer:
                 return others and hasattr(physika.runtime, name)
             return others
 
-        # The program refers to what it imports by its plain name, unless it
-        # has its own variable of that name.
-        explicit = [
-            d for d in included if self._resolve(self.main, d.name) == d
-        ]
-        names = {definition: definition.name for definition in explicit}
-        taken = {
-            *names.values(), *self.main.callables,
-            *bound_names(self.main.nodes)
-        }
+        # The program refers to what it imports by its plain name.
+        names = {definition: definition.name for definition in roots}
+        taken = {*names.values(), *self.main.callables, *self.main.assigned}
         for definition in included:
-            if definition in names:
-                continue
             name = definition.name
+            if definition in names:
+                if (name not in definition.module.callables
+                        or name not in self.main.assigned
+                        or not self._is_used(definition, included)):
+                    continue
+                self._copied.add(definition)
             if name in taken or interferes(definition):
                 stem = re.sub(r"\W", "_", definition.module.path.stem)
                 name = base = f"{stem}__{name}"
@@ -389,13 +411,20 @@ class _Importer:
             names[definition] = name
         return names
 
+    def _is_used(self, definition: _Definition,
+                 included: list[_Definition]) -> bool:
+        """Whether another definition, or itself, refers to ``definition``."""
+        return any(definition in self._dependencies(module, item)
+                   for module, name in included for item in module.items(name))
+
     def _renaming(self, module: _Module, item: _Item) -> Resolver:
         used = self._uses(item)
+        before = None if item.tag else item.pos
 
         def resolve(name: str, is_size: bool) -> str:
             if is_size and name not in used:
                 return name  # free dimension variable
-            definition = self._resolve(module, name)
+            definition = self._resolve(module, name, before)
             if definition is None:
                 return name
             return self.names.get(definition, name)
@@ -412,30 +441,34 @@ class _Importer:
                 program.append(node)
                 continue
             for name in node[2]:
-                source = self._lookup(*self.main.imports[name][0], name)
-                self._emit(source, pos, program)
-            for item in self.main.declarations:
-                if item.pos == pos:  # assigned again below
-                    program.append(self._rename(self.main, item))
+                self._emit(self._import(self.main, name), pos, program)
         return program
 
     def _emit(self, root: _Definition, import_pos: int, program: list) -> None:
         """Append ``root`` and all it needs that is not in the program yet."""
         items = {
-            id(item.node): (module, item)
+            id(module.callables[name]): (module, module.callables[name])
             for module, name in self._closure([root])
-            for item in self._last_items(module, name)
+            if name in module.callables
         }
+        for module, name in self._values_read([root]):
+            if module is not self.main:
+                items.update((id(item.node), (module, item))
+                             for item in self._last_items(module, name))
         for module, item in sorted(items.values(),
                                    key=lambda i: (i[0].order, i[1].pos)):
             if not item.tag:
                 self._emit_declaration(module, item, import_pos, program)
             elif id(item.node) not in self._emitted:
                 self._emitted.add(id(item.node))
-                name = self.names[_Definition(module, item.names[0])]
-                symbol_table[name] = rename_definition(
-                    item.node, self._renaming(module, item))
-                program.append((item.tag, name))
+                definition = _Definition(module, item.names[0])
+                names = [self.names[definition]]
+                if definition in self._copied:
+                    names.append(definition.name)
+                for name in names:
+                    symbol_table[name] = rename_definition(
+                        item.node, self._renaming(module, item))
+                    program.append((item.tag, name))
 
     def _emit_declaration(self, module: _Module, item: _Item, import_pos: int,
                           program: list) -> None:
@@ -474,13 +507,27 @@ class _Importer:
         while start > 0 and _Definition(module, name) in self._values_needed(
                 module, items[start]):
             start -= 1
-        return items[max(start, 0):]
+        items = items[max(start, 0):]
+        for pos in module.changes.get(name, ()):
+            if (not items or pos > items[0].pos) and (before is None
+                                                      or pos < before):
+                raise ImportError(
+                    f"the value of '{name}' ({module.path}) cannot be "
+                    "imported: a loop, a condition or an assignment to one of "
+                    "its elements or fields changes it, and only declarations "
+                    "of an imported module run")
+        return items
 
     def _values_needed(self, module: _Module,
                        item: _Item) -> Iterator[_Definition]:
         """Declared values read by ``item``, or by the functions it calls."""
+        return self._values_read(self._dependencies(module, item))
+
+    def _values_read(
+            self, definitions: Iterable[_Definition]) -> Iterator[_Definition]:
+        """The declared values among ``definitions`` and their functions."""
         seen: set[_Definition] = set()
-        stack = list(self._dependencies(module, item))
+        stack = list(definitions)
         while stack:
             definition = stack.pop()
             if definition in seen:
@@ -503,11 +550,16 @@ class _Importer:
                           f"defined: {chain}")
 
     def _rename(self, module: _Module, item: _Item) -> ASTNode:
-        if item.source:
-            tag, name, _, line = item.node
-            return (tag, self.names.get(_Definition(module, name), name),
-                    ("var", self.names[item.source]), line)
-        return rename_statement(item.node, self._renaming(module, item))
+        node = rename_statement(item.node, self._renaming(module, item))
+        # In ``f = f(3)`` the first ``f`` is this variable, and the second one
+        # can be an imported function.
+        final = rename_statement(
+            item.node,
+            lambda name, _: self.names.get(_Definition(module, name), name))
+        assert isinstance(node, tuple) and isinstance(final, tuple)
+        slots = DECLARATIONS[node[0]]
+        return tuple(final[i] if i in slots else child
+                     for i, child in enumerate(node))
 
 
 def resolve_imports(local_program_ast: list, source_file_path: Path) -> list:
@@ -535,7 +587,8 @@ def resolve_imports(local_program_ast: list, source_file_path: Path) -> list:
     ------
     ImportError
         If a module or a name is missing, an imported name has two different
-        definitions, or modules need each other's values in a cycle.
+        definitions, modules need each other's values in a cycle, or a
+        needed value is changed by a statement that does not run.
 
     Examples
     --------

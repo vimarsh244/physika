@@ -1500,8 +1500,9 @@ injected into the current program AST.
 An imported function or class brings the functions, classes and top-level
 declarations it uses, from its own module and from the modules that module
 imports. They do not have to be imported by name. No other statement of an
-imported module runs, so a declaration keeps the value it was declared with
-even if the module changes its elements later.
+imported module runs. If a loop, a condition or an assignment to an element
+(``v[0] = 5.0``) changes a value that is needed, importing it raises an
+``ImportError``. A change made inside a function call is not noticed.
 
 .. code-block:: text
 
@@ -1521,10 +1522,15 @@ another module, has a different definition with the same name, the one that was
 not imported by name appears as ``<module>__<name>`` (such as ``circle__π``) in
 the generated code and in error messages.
 
-An ``ImportError`` is raised when an imported function or class is also defined
-in the importing file, when one name is imported from two different definitions,
-and when modules import each other and a declared value is needed before it is
-defined. Functions of modules that import each other can call each other.
+A variable that is imported by name is shared: if the program assigns to it, the
+functions of its module use the new value. Only the program can do this, not a
+module that it imports. A variable of the program that has the same name but is
+not imported is a different one.
+
+An ``ImportError`` is raised when a name is imported and also defined with
+``def`` or ``class`` in the same file, when one name is imported from two
+different definitions, and when modules import each other and a declared value is
+needed before it is defined. Functions of modules that import each other can call each other.
 
 Print statements
 ----------------
