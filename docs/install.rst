@@ -29,7 +29,11 @@ Flags
 -----
 
 ``--print-ast``
-    Print the parsed Abstract Syntax Tree and exit.
+    Print the parsed Abstract Syntax Tree, then run the program.
 
 ``--print-code``
-    Print the generated PyTorch source code and exit.
+    Print the generated PyTorch source code, then run the program.
+
+``--no-run``
+    Type check and generate code, but do not run the program. Combine it with
+    the flags above to only print.
