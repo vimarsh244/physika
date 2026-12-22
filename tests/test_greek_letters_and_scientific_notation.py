@@ -326,26 +326,28 @@ class TestNameCollisions:
         parser.parse("x_sq: ℝ = 4.0\nsolve x : ℤ where x² == 4\n", lexer=lexer)
 
     def test_imported_definitions(self, tmp_path: Path):
-        # `f` brings its helper `h²` along, which the importing file
-        # would share with its own `h_sq`
+        # `f` brings its helper `𝘓` along, which the importing file
+        # would share with its own `L`
         (tmp_path / "helpers.phyk").write_text(
+            "def 𝘓(x: ℝ): ℝ:\n    return x\n"
+            "def f(x: ℝ): ℝ:\n    return 𝘓(x)\n"
             "def h²(x: ℝ): ℝ:\n    return x\n"
-            "def f(x: ℝ): ℝ:\n    return h²(x)\n",
+            "def g(x: ℝ): ℝ:\n    return h²(x)\n",
             encoding="utf-8")
         main = str(tmp_path / "main.phyk")
 
         ns = run_phyk("from helpers import f\ny: ℝ = f(1.0)\n", main)
         assert float(ns["y"]) == 1.0
         # one definition, imported with the other spelling
-        ns = run_phyk("from helpers import h_sq, f\ny: ℝ = h_sq(f(1.0))\n",
+        ns = run_phyk("from helpers import h_sq, g\ny: ℝ = h_sq(g(1.0))\n",
                       main)
         assert float(ns["y"]) == 1.0
         # a local name does not reach it
         ns = run_phyk(
             "from helpers import f\n"
-            "def g(h_sq: ℝ): ℝ:\n    return f(h_sq)\n"
+            "def g(L: ℝ): ℝ:\n    return f(L)\n"
             "y: ℝ = g(3.0)\n", main)
         assert float(ns["y"]) == 3.0
         with pytest.raises(SyntaxError,
                            match="line 2.*module 'helpers', line 1"):
-            run_phyk("from helpers import f\nh_sq: ℝ = f(1.0)\n", main)
+            run_phyk("from helpers import f\nL: ℝ = f(1.0)\n", main)
