@@ -1,7 +1,6 @@
 import ply.lex as lex
 from ply.lex import TOKEN
-from physika.utils.lexer_utils import (ASCII_TYPES, Name,
-                                       precomposed_letters)
+from physika.utils.lexer_utils import (ASCII_TYPES, Name, precomposed_letters)
 
 tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
           "TIMES", "DIVIDE", "INTDIV", "MATMUL", "POWER", "EQUALS", "EQEQ",
