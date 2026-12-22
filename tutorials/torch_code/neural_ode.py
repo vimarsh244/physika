@@ -4,9 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def zero_1d_array(len):
@@ -129,15 +130,15 @@ def adjoint_solver(pred_traj, true_trajectory, Δt, n_steps, model):
 class ODEFunc(nn.Module):
     def __init__(self, W1, B1, W2, B2):
         super().__init__()
-        self.W1 = nn.Parameter(phyk_tensor(W1))
-        self.B1 = nn.Parameter(phyk_tensor(B1))
-        self.W2 = nn.Parameter(phyk_tensor(W2))
-        self.B2 = nn.Parameter(phyk_tensor(B2))
+        self.W1 = nn.Parameter(phyk_array(W1))
+        self.B1 = nn.Parameter(phyk_array(B1))
+        self.W2 = nn.Parameter(phyk_array(W2))
+        self.B2 = nn.Parameter(phyk_array(B2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         h1 = tanh(((self.W1 @ x) + self.B1))
         out = ((self.W2 @ h1) + self.B2)
         return out
@@ -145,18 +146,18 @@ class ODEFunc(nn.Module):
 class AdamOptimizer(nn.Module):
     def __init__(self, lr, beta1, beta2, eps, t, m, v):
         super().__init__()
-        self.lr = phyk_tensor(lr).to(torch.get_default_dtype())
-        self.beta1 = phyk_tensor(beta1).to(torch.get_default_dtype())
-        self.beta2 = phyk_tensor(beta2).to(torch.get_default_dtype())
-        self.eps = phyk_tensor(eps).to(torch.get_default_dtype())
-        self.t = phyk_tensor(t).to(torch.get_default_dtype())
-        self.m = phyk_tensor(m).to(torch.get_default_dtype())
-        self.v = phyk_tensor(v).to(torch.get_default_dtype())
+        self.lr = phyk_real(lr)
+        self.beta1 = phyk_real(beta1)
+        self.beta2 = phyk_real(beta2)
+        self.eps = phyk_real(eps)
+        self.t = phyk_real(t)
+        self.m = phyk_array(m)
+        self.v = phyk_array(v)
 
     def step(self, param, grad):
         this = self
-        param = torch.as_tensor(param, device=DEVICE).to(torch.get_default_dtype())
-        grad = torch.as_tensor(grad, device=DEVICE).to(torch.get_default_dtype())
+        param = phyk_array(param)
+        grad = phyk_array(grad)
         with torch.no_grad():
             self.t.copy_((self.t + 1.0))
         with torch.no_grad():

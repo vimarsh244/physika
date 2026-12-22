@@ -9,6 +9,8 @@ from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def hamiltonian(x):
@@ -39,15 +41,15 @@ def rand_array(n, m, μ):
 class HamiltonianNet(nn.Module):
     def __init__(self, W1, b1, W2, b2):
         super().__init__()
-        self.W1 = nn.Parameter(phyk_tensor(W1))
-        self.b1 = nn.Parameter(phyk_tensor(b1))
-        self.W2 = nn.Parameter(phyk_tensor(W2))
-        self.b2 = nn.Parameter(phyk_tensor(b2))
+        self.W1 = nn.Parameter(phyk_array(W1))
+        self.b1 = nn.Parameter(phyk_array(b1))
+        self.W2 = nn.Parameter(phyk_array(W2))
+        self.b2 = nn.Parameter(phyk_real(b2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype()).requires_grad_(True)
+        x = phyk_array(x).requires_grad_(True)
         H = ((self.W2 @ tanh(((self.W1 @ x) + self.b1))) + self.b2)
         partial_H_over_partial_x = compute_grad(H, x)
         partial_h_over_partial_q = partial_H_over_partial_x[int(0), int(0)]
@@ -56,9 +58,9 @@ class HamiltonianNet(nn.Module):
 
     def train(self, train_X, train_y, epochs, lr):
         this = self
-        train_X = torch.as_tensor(train_X, device=DEVICE).to(torch.get_default_dtype())
-        train_y = torch.as_tensor(train_y, device=DEVICE).to(torch.get_default_dtype())
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        train_X = phyk_array(train_X)
+        train_y = phyk_array(train_y)
+        lr = phyk_real(lr)
         for epoch in range(int(0), int(epochs)):
             lo = 0
             for i in range(int(0), int(8)):
@@ -72,8 +74,8 @@ class HamiltonianNet(nn.Module):
 
     def evaluate(self, X, y):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        y = phyk_array(y)
         total_loss = 0
         for j in range(int(0), int(8)):
             pred = self(X[int(j)])
@@ -83,7 +85,7 @@ class HamiltonianNet(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         for idx in range(len(learnable_grads)):
             with torch.no_grad():
                 self.learnable_params[int(idx)].copy_((self.learnable_params[int(idx)] - (lr * learnable_grads[int(idx)])))

@@ -4,10 +4,11 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def zero_1d(n):
@@ -245,22 +246,22 @@ def max_abs_diff(Amat, Bmat):
 class MOIModel(nn.Module):
     def __init__(self, w1_0, b1_0, w2_0, b2_0, w1_2, b1_2, w2_2, b2_2):
         super().__init__()
-        self.w1_0 = nn.Parameter(phyk_tensor(w1_0))
-        self.b1_0 = nn.Parameter(phyk_tensor(b1_0))
-        self.w2_0 = nn.Parameter(phyk_tensor(w2_0))
-        self.b2_0 = nn.Parameter(phyk_tensor(b2_0))
-        self.w1_2 = nn.Parameter(phyk_tensor(w1_2))
-        self.b1_2 = nn.Parameter(phyk_tensor(b1_2))
-        self.w2_2 = nn.Parameter(phyk_tensor(w2_2))
-        self.b2_2 = nn.Parameter(phyk_tensor(b2_2))
+        self.w1_0 = nn.Parameter(phyk_array(w1_0))
+        self.b1_0 = nn.Parameter(phyk_array(b1_0))
+        self.w2_0 = nn.Parameter(phyk_array(w2_0))
+        self.b2_0 = nn.Parameter(phyk_array(b2_0))
+        self.w1_2 = nn.Parameter(phyk_array(w1_2))
+        self.b1_2 = nn.Parameter(phyk_array(b1_2))
+        self.w2_2 = nn.Parameter(phyk_array(w2_2))
+        self.b2_2 = nn.Parameter(phyk_array(b2_2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, points, masses, centers, gamma):
         this = self
-        points = torch.as_tensor(points, device=DEVICE).to(torch.get_default_dtype())
-        masses = torch.as_tensor(masses, device=DEVICE).to(torch.get_default_dtype())
-        centers = torch.as_tensor(centers, device=DEVICE).to(torch.get_default_dtype())
-        gamma = torch.as_tensor(gamma, device=DEVICE).to(torch.get_default_dtype())
+        points = phyk_array(points)
+        masses = phyk_array(masses)
+        centers = phyk_array(centers)
+        gamma = phyk_real(gamma)
         rij = difference_matrix(points)
         dij = distance_matrix(rij)
         y2 = Y2(rij)
@@ -285,7 +286,7 @@ class MOIModel(nn.Module):
 
     def train(self, steps, lr):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         last_loss = 0
         current_loss = 0
         for step in range(int(0), int(steps)):
@@ -309,7 +310,7 @@ class MOIModel(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.w1_0.copy_((self.w1_0 - (lr * learnable_grads[int(0)])))
         with torch.no_grad():

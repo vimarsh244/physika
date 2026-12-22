@@ -4,20 +4,21 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Classes ===
 class MatrixMultiply(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.Parameter(phyk_tensor(x))
+        self.x = nn.Parameter(phyk_real(x))
         self.learnable_params = list(self.parameters())
 
     def forward(self, A, B):
         this = self
-        A = torch.as_tensor(A, device=DEVICE).to(torch.get_default_dtype())
-        B = torch.as_tensor(B, device=DEVICE).to(torch.get_default_dtype())
+        A = phyk_array(A)
+        B = phyk_array(B)
         return (A @ B)
 
 # === Program ===
