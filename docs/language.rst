@@ -134,6 +134,16 @@ Output::
 
    9.0 ∈ ℝ
 
+A function can return several values, separated by commas in both the return
+type and the ``return`` statement:
+
+.. code-block:: text
+
+   def bounds(x : ℝ, dx : ℝ): ℝ, ℝ:
+       return x - dx, x + dx
+
+   lo, hi = bounds(2.0, 0.5)
+
 Symbolic expression
 -------------------
 
@@ -271,6 +281,11 @@ Implicit range for-loop
 Output::
 
    10.0 ∈ ℝ
+
+The number of iterations is the length of the axis that the loop variable
+indexes: ``a[i]``, ``A[0, i]``, or a class field as in ``this.w[i]``. If no
+array is indexed by the loop variable the range cannot be inferred, which is a
+syntax error; give it explicitly, as in ``for i : ℕ(n):``.
 
 Multi-index loop (for i j k:)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1439,8 +1454,8 @@ Modifier letters
 ----------------
 
 Physika supports modifier letter ``ᵀ`` as postfix operator which is used
-to get transpose of matrix. It is written after the variable name in mathematical
-notation.
+to get transpose of matrix. It is written after the matrix, which can be a variable
+or any other expression: ``Aᵀ``, ``M[0]ᵀ``, ``(A @ B)ᵀ``.
 
 .. list-table::
    :header-rows: 1

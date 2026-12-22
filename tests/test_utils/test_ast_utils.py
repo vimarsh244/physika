@@ -23,12 +23,12 @@ from physika.utils.ast_utils import (
     emit_for_stmts,
     emit_func_loop_body,
     _is_loop_var,
-    _decompose_chain,
     _infer_range,
     _lhs_var_name,
     generate_statement,
     dim_var_preamble,
     introduced_dims,
+    subscript_parts,
 )
 
 VALID_TAGS = set(
@@ -795,38 +795,35 @@ def test_is_loop_var():
     assert _is_loop_var(None, "k") is False
 
 
-def test_decompose_chain():
+def test_subscript_parts():
     """
-    Tests for `_decompose_chain` helper.
+    Tests for `subscript_parts` helper.
 
-    Verifies `decompose_chain` handles both "index" and "chain_index" nodes,
-    and returns (None, []) for non-chain/index nodes or if the array name
-    is not a string.
+    Verifies that every way of writing a subscript gives the same base and
+    the index of each axis, and None for other nodes.
     """
+    i, j, k = ("var", "i"), ("var", "j"), ("var", "k")
+    A = ("var", "A")
+    A_i = ("index", "A", i)
+    assert subscript_parts(A_i) == (A, [i])
+    # A[i][k] and A[i][j][k]
+    assert subscript_parts(("chain_index", A_i, k)) == (A, [i, k])
+    assert subscript_parts(
+        ("chain_index", ("chain_index", A_i, j), k)) == (A, [i, j, k])
+    # A[i][j, k]
+    items = [("index_item", j), ("index_item", k)]
+    assert subscript_parts(("chain_indexN", A_i, items)) == (A, [i, j, k])
+    # A[:, k][i]: the axes of the slice are not those of A
+    part = ("indexN", "A", [("slice_item", None, None), ("index_item", k)])
+    assert subscript_parts(part) == (A, [None, k])
+    assert subscript_parts(("chain_index", part, i)) == (part, [i])
 
-    expr = ("index", "A", ("var", "i"))  # equivalent to A[i]
-    assert _decompose_chain(expr) == ("A", [("var", "i")])
+    # f(x)[k]
+    assert subscript_parts(
+        ("call_index", "f", [A], k)) == (("call", "f", [A]), [k])
 
-    expr = ("chain_index", ("index", "A", ("var", "i")), ("var", "k")
-            )  # equivalent to A[i][k]
-    assert _decompose_chain(expr) == ("A", [("var", "i"), ("var", "k")])
-
-    inner = ("chain_index", ("index", "A", ("var", "i")), ("var", "j")
-             )  # equivalent to A[i][j]
-    expr = ("chain_index", inner, ("var", "k"))  # equivalent to A[i][j][k]
-    assert _decompose_chain(expr) == ("A", [("var", "i"), ("var", "j"),
-                                            ("var", "k")])
-
-    # Non ASTNodes should return (None, [])
-    assert _decompose_chain("A") == (None, [])
-    assert _decompose_chain(42) == (None, [])
-
-    # Non-index/ non-chain_index nodes should return (None, [])
-    assert _decompose_chain(("add", ("var", "i"), ("num", 1))) == (None, [])
-
-    # array is not a string and returns (None, [])
-    nested = ("index", ("var", "A"), ("var", "i"))
-    assert _decompose_chain(nested) == (None, [])
+    for node in ("A", 42, A, ("add", i, ("num", 1))):
+        assert subscript_parts(node) is None
 
 
 def test_infer_range():
@@ -876,6 +873,15 @@ def test_infer_range():
     # Check that non-ASTNodes return None
     assert _infer_range("i", "A", "C") is None
     assert _infer_range("i", 42, "C") is None
+
+    # a value computed from the other loop variables is not known yet
+    base = ("mul", ("var", "A"), ("var", "i"))
+    rhs = ("chain_index", base, ("var", "k"))
+    assert _infer_range("k", rhs, "C") == "(A * i).shape[0]"
+    assert _infer_range("k", rhs, "C", ["i", "k"]) is None
+    # a call would run twice
+    rhs = ("chain_index", ("call", "f", [("var", "A")]), ("var", "k"))
+    assert _infer_range("k", rhs, "C") is None
 
 
 def test_lhs_var_name():

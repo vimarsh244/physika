@@ -861,6 +861,18 @@ def make_parser_rules():
         #   p[5] - rhs expression
         p[0] = ("for_field_assign", p[1], p[3], p[5])
 
+    def p_for_statement_method_call(p):
+        """for_statement : factor DOT ID LPAREN args RPAREN NEWLINE"""
+        # Method call used as a statement inside a top-level for or if body.
+        # Example:
+        #   for i:ℕ(epochs):
+        #       model.train_step(x, y)
+        # Parameters:
+        #   p[1] - class instance
+        #   p[3] - method name
+        #   p[5] - argument list
+        p[0] = ("body_expr", ("method_call", p[1], p[3], p[5] or []))
+
     def p_member_expr_base(p):
         """member_expr : ID"""
         # Base case for member expression.
@@ -955,6 +967,7 @@ def make_parser_rules():
         p_func_body_stmt_method_call,
         p_func_body_stmt_field_assign,
         p_for_statement_field_assign,
+        p_for_statement_method_call,
         p_class_method_void,
         p_member_expr_base,
         p_member_expr_field,
@@ -977,7 +990,7 @@ class ClassFeature(ELF):
     token (``"."``) for field and method access
 
     **Parser rules**
-    Twenty-five PLY grammar functions (see ``make_parser_rules``) handle class
+    Twenty-six PLY grammar functions (see ``make_parser_rules``) handle class
     declarations with and without constructor parameters, field
     declarations, method definitions, and single or two tuple valued returns.
 

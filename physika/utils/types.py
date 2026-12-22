@@ -674,7 +674,8 @@ def check_function(
     """
     from physika.utils.type_checker_utils import from_typespec, unify, type_to_str  # noqa: E501
     from physika.utils.infer_expr import infer_expr
-    from physika.utils.infer_stmts import infer_stmts
+    from physika.utils.infer_stmts import (StmtContext, check_tuple_return,
+                                           infer_stmts)
 
     params = fdef["params"]
     stmts = fdef.get("statements", [])
@@ -698,20 +699,10 @@ def check_function(
         def _add(msg):
             add_error(f"In function '{name}': {msg}")
 
-        if (isinstance(body, tuple) and body[0] == "tuple_return"
-                and isinstance(return_type, tuple)
-                and return_type[0] == "tuple_type"):
-            for i, (ret_expr,
-                    decl_t) in enumerate(zip(body[1:], return_type[1])):
-                t, s = infer_expr(ret_expr, final_env, s, func_env, class_env,
-                                  _add)
-                if t is not None and decl_t is not None:
-                    try:
-                        s = unify(decl_t, s.apply(t), s)
-                    except TypeError as e:
-                        _add(f"return type mismatch at position {i}: "
-                             f"declared {type_to_str(decl_t)}, "
-                             f"got {type_to_str(s.apply(t))}: {e}")
+        ctx = StmtContext(final_env, s, func_env, class_env, _add, name,
+                          return_type)
+        if check_tuple_return(body, ctx):
+            s = ctx.s
         else:
             body_t, s = infer_expr(body, final_env, s, func_env, class_env,
                                    _add)
@@ -783,7 +774,8 @@ def check_class(
     """
     from physika.utils.type_checker_utils import from_typespec, unify, type_to_str  # noqa: E501
     from physika.utils.infer_expr import infer_expr
-    from physika.utils.infer_stmts import infer_stmts
+    from physika.utils.infer_stmts import (StmtContext, check_tuple_return,
+                                           infer_stmts)
 
     methods = cdef.get("methods", [])
     class_params = list(cdef.get("class_params", []))
@@ -849,21 +841,13 @@ def check_class(
             def _add(msg):
                 add_error(f"{err_prefix}: {msg}")
 
-            if (isinstance(body, tuple) and body[0] == "tuple_return"
-                    and isinstance(return_type, tuple)
-                    and return_type[0] == "tuple_type"):
-                # Tuple return type → ℝ, ℝ: check each component separately
-                for i, (ret_expr,
-                        decl_t) in enumerate(zip(body[1:], return_type[1])):
-                    t, s = infer_expr(ret_expr, final_env, s, func_env,
-                                      class_env, _add)
-                    if t is not None and decl_t is not None:
-                        try:
-                            s = unify(decl_t, s.apply(t), s)
-                        except TypeError as e:
-                            _add(f"return type mismatch at position {i}: "
-                                 f"declared {type_to_str(decl_t)}, "
-                                 f"got {type_to_str(s.apply(t))}: {e}")
+            ctx = StmtContext(final_env, s, func_env, class_env, _add,
+                              method_name, return_type)
+            # `→ ℝ` is accepted for a method returning several values, only
+            # `→ ℝ, ℝ` is compared with them
+            if (isinstance(return_type, tuple)
+                    and check_tuple_return(body, ctx)):
+                s = ctx.s
             else:
                 body_t, s = infer_expr(body, final_env, s, func_env, class_env,
                                        _add)

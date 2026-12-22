@@ -151,10 +151,12 @@ def t_SUPERSCRIPT(t):
 
 
 def t_NEWLINE(t):
-    r"\n[ \t]*"
-    t.lexer.lineno += 1
+    r"\n(?:[ \t]*(?:\#[^\n]*)?\n)*[ \t]*"
+    # A run of blank and comment-only lines is one line break, as in Python:
+    # their indentation must not open or close blocks.
+    t.lexer.lineno += t.value.count("\n")
     # Count leading spaces/tabs on next line (tabs = 4 spaces)
-    indent_str = t.value[1:]  # Skip the newline itself
+    indent_str = t.value[t.value.rfind("\n") + 1:]
     indent = sum(4 if c == '\t' else 1 for c in indent_str)
     t.value = ("NEWLINE", indent)
     return t
