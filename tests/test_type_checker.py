@@ -417,7 +417,7 @@ def test_function_global_comparison() -> None:
               "        y = 0.0\n"
               "    return y\n")
     assert type_errors(source + "tol: ℝ = 0.1\n") == []
-    assert "unknown" in type_errors(source)[0]
+    assert "Undefined variable 'tol'" in type_errors(source)[0]
     tensor = "tol: ℝ[2] = [1.0, 2.0]\n"
     assert "not comparable" in type_errors(source + tensor)[0]
     assert type_errors(source.replace("x: ℝ", "x: ℝ, tol: ℝ") + tensor) == []
