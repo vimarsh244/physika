@@ -28,6 +28,26 @@ Types
 .. code-block:: text
 
    x : ℂ = 3 + 1j
+   y : ℂ = 3 + 2 * i
+
+``i`` is the imaginary unit unless a variable has this name: a parameter, the
+variable of a loop inside its body, or a variable assigned earlier. If a loop
+body assigns ``i``, that includes the whole body. After a loop over ``i`` it is
+again the imaginary unit. A program that assigns ``i`` after a function that uses
+the imaginary unit is an error, as the two cannot be told apart in a call.
+
+ASCII type names
+~~~~~~~~~~~~~~~~
+
+``R``, ``Z`` and ``N`` can be written for ``ℝ``, ``ℤ`` and ``ℕ``. They have this
+meaning only where a type is expected, elsewhere they are ordinary names:
+
+.. code-block:: text
+
+   N = 3
+   x : R[3] = [1.0, 2.0, 3.0]
+   for k : N(N):
+       print(x[k])
 
 1-D array
 ~~~~~~~~~
@@ -137,6 +157,16 @@ Functions
 Output::
 
    9.0 ∈ ℝ
+
+A function can return several values, separated by commas in both the return
+type and the ``return`` statement:
+
+.. code-block:: text
+
+   def bounds(x : ℝ, dx : ℝ): ℝ, ℝ:
+       return x - dx, x + dx
+
+   lo, hi = bounds(2.0, 0.5)
 
 Reshaping and joining arrays
 ----------------------------
@@ -312,6 +342,11 @@ Implicit range for-loop
 Output::
 
    10.0 ∈ ℝ
+
+The number of iterations is the length of the axis that the loop variable
+indexes: ``a[i]``, ``A[0, i]``, or a class field as in ``this.w[i]``. If no
+array is indexed by the loop variable the range cannot be inferred, which is a
+syntax error; give it explicitly, as in ``for i : ℕ(n):``.
 
 Multi-index loop (for i j k:)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -513,11 +548,10 @@ Always returns ``ℝ`` regardless of value. No environment lookup needed::
 
 **expr_imaginary** (Imaginary unit ``("imaginary",)``)
 
-Returns ``ℂ`` at the top level, but ``ℝ`` when ``"i"`` appears in ``env`` as
-a for-expression loop variable that shadows the imaginary unit::
+Always returns ``ℂ``. The parser gives an ``i`` that names a variable as
+``("var", "i")``::
 
-   expr_imaginary(("imaginary",), ctx)           →  (ℂ, s)
-   expr_imaginary(("imaginary",), ctx_with_i=ℝ)  →  (ℝ, s)
+   expr_imaginary(("imaginary",), ctx)  →  (ℂ, s)
 
 **expr_var** (Variable reference ``("var", name)``)
 
@@ -773,7 +807,7 @@ the body.  The outer size is prepended as the leading tensor dimension:
 - Fresh ``TDim`` placeholder used instead of ``n`` for non-literal expressions::
 
    # body = i (ℕ, resolved as ℝ for scalar context)
-   expr_for_expr(("for_expr","i",("num",3.0),("imaginary",)), ctx, new_dim) → (ℝ[3], s)
+   expr_for_expr(("for_expr","i",("num",3.0),("var","i")), ctx, new_dim) → (ℝ[3], s)
 
    # body = [1.0, 2.0] (ℝ[2]) — outer size 4 prepended
    expr_for_expr(("for_expr","i",("num",4.0),("array",[num(1),num(2)])), ctx, new_dim) → (ℝ[4,2], s)
@@ -791,13 +825,13 @@ introduced instead:
 - Either bound dynamic: outer dimension = fresh ``TDim``::
 
    # range ℕ(0, 4) (4 elements), scalar body
-   expr_for_expr_range(("for_expr_range","i",("num",0.0),("num",4.0),("imaginary",)), ctx, new_dim) → (ℝ[4], s)
+   expr_for_expr_range(("for_expr_range","i",("num",0.0),("num",4.0),("var","i")), ctx, new_dim) → (ℝ[4], s)
 
    # range ℕ(0, 2) (2 elements), body ℝ[3]
    expr_for_expr_range(("for_expr_range","i",("num",0.0),("num",2.0), body), ctx, new_dim) → (ℝ[2,3], s)
 
    # dynamic end bound (ℕ(0, n))
-   expr_for_expr_range(("for_expr_range","i",("num",0.0),("var","n"),("imaginary",)), ctx, new_dim) → (ℝ[δ0], s)
+   expr_for_expr_range(("for_expr_range","i",("num",0.0),("var","n"),("var","i")), ctx, new_dim) → (ℝ[δ0], s)
 
 **expr_cond** (Comparison condition ``("cond_op", left, right)``)
 
@@ -1488,8 +1522,8 @@ Modifier letters
 ----------------
 
 Physika supports modifier letter ``ᵀ`` as postfix operator which is used
-to get transpose of matrix. It is written after the variable name in mathematical
-notation.
+to get transpose of matrix. It is written after the matrix, which can be a variable
+or any other expression: ``Aᵀ``, ``M[0]ᵀ``, ``(A @ B)ᵀ``.
 
 .. list-table::
    :header-rows: 1

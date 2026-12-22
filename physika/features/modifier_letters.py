@@ -9,24 +9,24 @@ def make_parser_rules():
     """
 
     def p_factor_transpose(p):
-        """factor : ID TRANSPOSE"""
+        """factor : factor TRANSPOSE"""
         # Transpose a tensor (top-level)
         # Example:
-        # Aᵀ
+        # Aᵀ, M[0]ᵀ, (A @ B)ᵀ
         # Parameters:
-        #    p[1] - variable name
+        #    p[1] - expression to transpose
         #    p[2] - transpose modifier (ᵀ)
-        p[0] = ("transpose", ("var", p[1]))
+        p[0] = ("transpose", p[1])
 
     def p_func_factor_transpose(p):
-        """func_factor : ID TRANSPOSE"""
+        """func_factor : func_factor TRANSPOSE"""
         # Transpose a tensor (function-level)
         # Example:
-        # Aᵀ
+        # Aᵀ, M[0]ᵀ, (A @ B)ᵀ
         # Parameters:
-        #    p[1] - variable name
+        #    p[1] - expression to transpose
         #    p[2] - transpose modifier (ᵀ)
-        p[0] = ("transpose", ("var", p[1]))
+        p[0] = ("transpose", p[1])
 
     return [p_factor_transpose, p_func_factor_transpose]
 
@@ -234,7 +234,7 @@ class ModifierLetters(ELF):
 
         def emit_transpose(node: tuple, to_expr: Callable, **ctx) -> str:
             """
-            Emit a superscript ᵀ used with variable.
+            Emit a superscript ᵀ applied to an expression.
 
             Parameters
             ----------
@@ -261,7 +261,6 @@ class ModifierLetters(ELF):
             >>> emit(node, lambda n: n[1])
             'torch.transpose(A, 0, 1)'
             """
-            var = node[1][1]
-            return f"torch.transpose({var}, 0, 1)"
+            return f"torch.transpose({to_expr(node[1])}, 0, 1)"
 
         return {"transpose": emit_transpose}

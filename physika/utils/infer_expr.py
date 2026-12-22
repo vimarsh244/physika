@@ -129,39 +129,30 @@ def expr_imaginary(node: Any,
     """
     Infer the type of the imaginary unit ``i``.
 
-    Inside ``for i : Fin(n)`` body ``i`` is bound as a loop index (``ℝ``). But
-    at the top level it is the imaginary unit ``ℂ``.
+    An ``i`` that names a variable is a ``("var", "i")`` node, see
+    ``resolve_imaginary``.
 
     Parameters
     ----------
     node : tuple
         AST node ``("imaginary",)``.
     ctx : ExprContext
-        Current inference context.  When ``"i"`` is present in ``ctx.env``
-        the loop variable shadows the imaginary unit.
+        Current inference context.
 
     Returns
     -------
     tuple[Type, Substitution]
-        ``(T_REAL, ctx.s)`` when ``"i"`` is a live loop variable;
-        ``(T_COMPLEX, ctx.s)`` otherwise.
+        Always ``(T_COMPLEX, ctx.s)``.
 
     Examples
     --------
-    >>> from physika.utils.infer_expr import ExprContext, expr_imaginary, T_REAL, T_COMPLEX
+    >>> from physika.utils.infer_expr import ExprContext, expr_imaginary
     >>> from physika.utils.types import Substitution
     >>> ctx = ExprContext({}, Substitution(), {}, {}, [].append)
     >>> t, _= expr_imaginary(("imaginary",), ctx)
     >>> t
     ℂ
-    >>> ctx_loop = ExprContext({"i": T_REAL}, Substitution(), {}, {}, [].append)  # noqa: E501
-    >>> t, _= expr_imaginary(("imaginary",), ctx_loop)  # loop var shadows ℂ
-    >>> t
-    ℝ
     """
-    if "i" in ctx.env:
-        # Loop variable shadows the imaginary unit inside for-expr bodies.
-        return ctx.s.apply(ctx.env["i"]), ctx.s
     return T_COMPLEX, ctx.s
 
 
@@ -429,6 +420,10 @@ def expr_chain_index(node: Any,
     if shape is None and isinstance(
             obj_t, tuple) and len(obj_t) == 2 and obj_t[0] == "tensor":
         shape = [d for d, _ in obj_t[1]]
+
+    # Unknown element type, nothing to check
+    if isinstance(cur.apply(obj_t), TVar):
+        return None, cur
 
     # Inner expression is already a scalar
     # chaining [k] is over-indexing.
@@ -1594,6 +1589,83 @@ def expr_cond(node, ctx):
     return result_t, s
 
 
+def expr_call_index(node: Any,
+                    ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
+    """
+    Infer the type of an indexed function call ``f(x)[i]``.
+
+    Parameters
+    ----------
+    node : ASTNode
+        ``("call_index", func_name, args, idx)`` node.
+    ctx : ExprContext
+        Current inference context.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import ExprContext, expr_call_index
+    >>> from physika.utils.types import Substitution, T_REAL
+    >>> vec = ("tensor", [(3, "invariant")])
+    >>> ctx = ExprContext({"x": T_REAL}, Substitution(),
+    ...                   {"f": (["ℝ"], vec)}, {}, [].append)
+    >>> t, _ = expr_call_index(
+    ...     ("call_index", "f", [("var", "x")], ("num", 0)), ctx)
+    >>> t
+    ℝ
+    """
+    _, name, args, idx = node
+    return expr_chain_index(("chain_index", ("call", name, args), idx), ctx)
+
+
+def expr_chain_indexN(node: Any,
+                      ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
+    """
+    Infer the type of an expression subscripted by several indices or slices,
+    such as ``f(x)[0, 1:]``.
+
+    The type of the subscripted expression is inferred and then checked by the
+    ``indexN`` rule, under a name that no Physika variable can have.
+
+    Parameters
+    ----------
+    node : ASTNode
+        ``("chain_indexN", base, items)`` node, with the ``index_item`` and
+        ``slice_item`` nodes of ``indexN``.
+    ctx : ExprContext
+        Current inference context.
+
+    Returns
+    -------
+    tuple[Optional[Type], Substitution]
+        Type of the selected entries, ``None`` when the type of ``base`` is
+        unknown.
+
+    Examples
+    --------
+    >>> import physika.features  # registers the indexN rule
+    >>> from physika.utils.infer_expr import ExprContext, expr_chain_indexN
+    >>> from physika.utils.types import Substitution, TTensor
+    >>> A = TTensor(((2, "invariant"), (3, "invariant"), (4, "invariant")))
+    >>> ctx = ExprContext({"A": A}, Substitution(), {}, {}, [].append)
+    >>> items = [("index_item", ("num", 0)), ("slice_item", None, None)]
+    >>> node = ("chain_indexN", ("index", "A", ("num", 0)), items)
+    >>> t, _ = expr_chain_indexN(node, ctx)  # A[0][0, :]
+    >>> t
+    ℝ[4]
+    """
+    obj_t, cur = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env,
+                            ctx.class_env, ctx.add_error)
+    if obj_t is None:
+        return None, cur
+    if cur.apply(obj_t) == T_REAL:
+        ctx.add_error("Chain index applied to a scalar: cannot index a scalar")
+        return None, cur
+    name = "(...)"
+    return REGISTRY.dispatch_type("indexN", ("indexN", name, node[2]), {
+        **ctx.env, name: obj_t
+    }, cur, ctx.func_env, ctx.class_env, ctx.add_error, infer_expr)
+
+
 EXPR_DISPATCH: dict = {
     "num": expr_num,
     "var": expr_var,
@@ -1602,6 +1674,8 @@ EXPR_DISPATCH: dict = {
     "array": expr_array,
     "list": expr_list,
     "chain_index": expr_chain_index,
+    "chain_indexN": expr_chain_indexN,
+    "call_index": expr_call_index,
     "slice": expr_slice,
     "add": expr_add_sub,
     "sub": expr_add_sub,

@@ -292,6 +292,77 @@ def stmt_body_assign(stmt: Any, ctx: StmtContext) -> None:
     ctx.env[var_name] = inferred if inferred is not None else new_var()
 
 
+def check_tuple_return(expr: Any,
+                       ctx: StmtContext,
+                       label: str = "return") -> bool:
+    """
+    Check ``return a, b`` against a declared ``ℝ, ℝ`` return type.
+
+    Parameters
+    ----------
+    expr : ASTNode
+        Returned expression, a ``("tuple_return", a, b, ...)`` node for
+        several values.
+    ctx : StmtContext
+        Current inference context, with the declared ``return_type``.
+    label : str
+        Kind of return named in the errors.
+
+    Returns
+    -------
+    bool
+        ``False`` when neither side is a tuple, and nothing was checked.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import check_tuple_return, StmtContext
+    >>> from physika.utils.types import Substitution, T_REAL
+    >>> errors = []
+    >>> ctx = StmtContext(env={"x": T_REAL}, s=Substitution(), func_env={},
+    ...                   class_env={}, add_error=errors.append,
+    ...                   return_type=("tuple_type", [T_REAL, T_REAL]))
+    >>> check_tuple_return(("tuple_return", ("var", "x"), ("num", 1.0)), ctx)
+    True
+    >>> errors
+    []
+    >>> check_tuple_return(("tuple_return", ("var", "x"), ("var", "x"),
+    ...                     ("var", "x")), ctx)
+    True
+    >>> errors
+    ['return type mismatch: 2 value(s) declared, got 3']
+    """
+    from physika.utils.type_checker_utils import returned_type, unify, type_to_str  # noqa: E501
+
+    declared: Any = ctx.return_type
+    is_tuple = isinstance(expr, tuple) and expr[0] == "tuple_return"
+    declares_tuple = isinstance(declared,
+                                tuple) and declared[0] == "tuple_type"
+    if declared is None or not (is_tuple or declares_tuple):
+        return False
+    if declares_tuple and not is_tuple:
+        t = ctx.infer_type(expr)
+        if t is None or isinstance(ctx.s.apply(t), (TVar, tuple)):
+            # `return g(x)`, where g may itself return a tuple
+            return True
+    values = expr[1:] if is_tuple else (expr, )
+    types = declared[1] if declares_tuple else [declared]
+    if len(values) != len(types):
+        ctx.add_error(f"{label} type mismatch: {len(types)} value(s) "
+                      f"declared, got {len(values)}")
+        return True
+    for i, (value, decl_t) in enumerate(zip(values, types)):
+        t = ctx.infer_type(value)
+        if t is None or decl_t is None:
+            continue
+        try:
+            ctx.s = unify(decl_t, returned_type(decl_t, ctx.s.apply(t)), ctx.s)
+        except TypeError as e:
+            ctx.add_error(f"{label} type mismatch at position {i}: "
+                          f"declared {type_to_str(decl_t)}, "
+                          f"got {type_to_str(ctx.s.apply(t))}: {e}")
+    return True
+
+
 def stmt_body_if_return(stmt: Any, ctx: StmtContext) -> None:
     """
     Infer and check the return expression of an ``if`` return statement.
@@ -344,6 +415,8 @@ def stmt_body_if_return(stmt: Any, ctx: StmtContext) -> None:
 
     _, cond, ret_expr = stmt
     ctx.infer_type(cond)
+    if check_tuple_return(ret_expr, ctx, "if-return"):
+        return
     ret_t = returned_type(ctx.return_type, ctx.infer_type(ret_expr))
     if ctx.return_type is not None and ret_t is not None:
         try:
@@ -414,6 +487,9 @@ def stmt_body_if_else_return(stmt: Any, ctx: StmtContext) -> None:
 
     _, cond, then_expr, else_expr = stmt
     ctx.infer_type(cond)
+    if check_tuple_return(then_expr, ctx, "if/else return"):
+        check_tuple_return(else_expr, ctx, "if/else return")
+        return
     then_t = returned_type(ctx.return_type, ctx.infer_type(then_expr))
     else_t = returned_type(ctx.return_type, ctx.infer_type(else_expr))
 
