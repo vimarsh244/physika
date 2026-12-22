@@ -94,10 +94,6 @@ class TestMathematicalOperators:
         nested_ns = run_phyk(nested_src)
         assert nested_ns["diff_A"].tolist() == [[2, 4, 6], [8, 10, 12]]
 
-    @pytest.mark.xfail(raises=RuntimeError,
-                       strict=True,
-                       reason="∇ with respect to a class field: the field is "
-                       "a buffer that does not require grad")
     def test_summation_class_field_gradient(self):
         # Test differentiability class program.
         class_src = ("class DotProduct:\n"
@@ -135,10 +131,6 @@ class TestMathematicalOperators:
         func_ns = run_phyk(func_src)
         assert func_ns["diff_a"].item() == -1
 
-    @pytest.mark.xfail(raises=RuntimeError,
-                       strict=True,
-                       reason="∇ with respect to a class field: the field is "
-                       "a buffer that does not require grad")
     def test_abs_class_field_gradient(self):
         # Test differentiability inside class.
         class_src = ("class A:\n"
