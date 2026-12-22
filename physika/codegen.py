@@ -1,3 +1,4 @@
+import ast
 import re
 from typing import Dict, Optional, Set, Any
 from physika.core.torch_lowering import (lower, lower_expr,
@@ -18,6 +19,57 @@ from physika.units import update_unit_env
 # Runtime helpers that generated code imports when used
 DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params",
                   "_physika_index")
+
+
+def check_reserved_names(code: str) -> None:
+    """
+    Reject programs that redefine a name the generated code itself uses.
+
+    These are the names in ``DEVICE_HELPERS``, and ``torch`` and ``DEVICE`` where
+    generated code needs them.
+
+    Parameters
+    ----------
+    code : str
+        Generated Python code.
+
+    Raises
+    ------
+    SyntaxError
+        If the program binds one of these names.
+
+    Examples
+    --------
+    >>> from physika.codegen import check_reserved_names
+    >>> check_reserved_names("tuple = 3.0\\ny = torch.exp(phyk_math_arg(1.0))")
+    >>> check_reserved_names("phyk_stack = 3.0")
+    Traceback (most recent call last):
+    ...
+    SyntaxError: 'phyk_stack' is used by generated code; choose another name
+    """
+    try:
+        nodes = list(ast.walk(ast.parse(code)))
+    except SyntaxError:
+        return  # running the code reports it
+    reserved = set(DEVICE_HELPERS)
+    reserved.update(
+        node.value.id for node in nodes if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name) and node.value.id == "torch")
+    reserved.update(node.value.id for node in nodes
+                    if isinstance(node, ast.keyword) and node.arg == "device"
+                    and isinstance(node.value, ast.Name))
+    for node in nodes:
+        name = None
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            name = node.id
+        elif isinstance(node, ast.arg):
+            name = node.arg
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            name = node.name
+        if name in reserved:
+            raise SyntaxError(f"'{name}' is used by generated code; "
+                              "choose another name")
+
 
 # fallback to ast codegen
 AST_CODEGEN_STMT_TAGS = ("body_for", "body_for_range", "body_for_accum",
@@ -462,6 +514,8 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
 
     # Join all code
     generated_code = "\n".join(code_lines)
+
+    check_reserved_names(generated_code)
 
     if print_code:
         print("\n=== Physika generated Pytorch code ===")
