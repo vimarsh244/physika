@@ -11,5 +11,5 @@ def solver(θ: ℝ): ℝ[m]:
     for i:ℕ(timesteps):
         dy = f(y, θ)
         y += dt * dy
-        y_array = append(y_array, y)
+        y_array = concat(y_array, [y])
     return y_array

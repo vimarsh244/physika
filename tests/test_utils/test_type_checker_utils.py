@@ -15,6 +15,7 @@ from physika.utils.type_checker_utils import (
     from_typespec,
     occurs_in,
     get_tensor_shape,
+    is_fresh_dim,
     make_tensor,
     unify,
     unify_dim,
@@ -52,7 +53,8 @@ class TestFromTypespec:
 
         assert from_typespec("string") == T_STRING
 
-        assert from_typespec("list") == TList(())
+        # elements unknown, not the empty list
+        assert from_typespec("list") == TList(None)
 
         result = from_typespec(("tensor", [(3, "invariant")]))
         assert result == TTensor(((3, "invariant"), ))
@@ -494,26 +496,51 @@ class TestBroadcast:
         t = TTensor(((4, "invariant"), ))
         assert broadcast_op(T_REAL, t) == t
 
+    @pytest.mark.parametrize("left, right, result", [
+        ([2, 1], [1, 3], [2, 3]),
+        ([3, 3], [3], [3, 3]),
+        ([3], [4, 1], [4, 3]),
+        ([5, 1, 2], [4, 2], [5, 4, 2]),
+        ([TDim("n")], [1], [TDim("n")]),
+        ([TDim("n")], [3], [3]),
+        ([TDim("n"), 2], [TDim("n"), 1], [TDim("n"), 2]),
+    ])
+    def test_tensors_broadcast(self, left, right, result):
+        """The shapes broadcast from the right, in either order."""
+        assert broadcast_op(make_tensor(left),
+                            make_tensor(right)) == make_tensor(result)
+        assert broadcast_op(make_tensor(right),
+                            make_tensor(left)) == make_tensor(result)
+
+    def test_two_symbolic_sizes(self):
+        """One of ``n`` and ``m`` may be 1, so the result is neither."""
+        t = broadcast_op(make_tensor([TDim("n")]), make_tensor([TDim("m")]))
+        assert is_fresh_dim(t.dims[0][0])
+
+    def test_incompatible_shapes(self):
+        """Different known sizes other than 1 cannot broadcast."""
+        for left, right in (([3], [2]), ([2, 3], [3, 2]), ([4, 3], [4])):
+            with pytest.raises(TypeError, match="broadcast-compatible"):
+                broadcast_op(make_tensor(left), make_tensor(right))
+
     def test_both_tensors_returns_t1(self):
-        """tensor OP tensor should return t1."""
-        # Shape verified by unify step.
+        """tensor OP tensor of the same shape should return t1."""
         t1 = TTensor(((3, "invariant"), ))
         t2 = TTensor(((3, "invariant"), ))
         assert broadcast_op(t1, t2) is t1
 
     def test_none_returns(self):
         """
-        Unknown left operand should return propagate t2.
-        Unknown right operand should return t1.
-        Both unknown should return None.
+        An operand without a type gives a result without a type: it may be a
+        tensor of higher rank than the other operand.
         """
         t = TTensor(((5, "invariant"), ))
-        assert broadcast_op(None, t) == t
-        assert broadcast_op(None, T_REAL) == T_REAL
+        assert broadcast_op(None, t) is None
+        assert broadcast_op(t, None) is None
+        assert isinstance(broadcast_op(TVar("α0"), t), TVar)
 
-        t = TTensor(((5, "invariant"), ))
-        assert broadcast_op(t, None) == t
-        assert broadcast_op(T_REAL, None) == T_REAL
+        assert broadcast_op(None, T_REAL) is None
+        assert broadcast_op(T_REAL, None) is None
 
         assert broadcast_op(None, None) is None
 
@@ -568,27 +595,21 @@ class TestMatmulResult:
 
     def test_matrix_vector(self):
         """
-        ℝ[m,n] @ ℝ[n] should raise an error (mixed rank)
+        ℝ[m,n] @ ℝ[n] should return ℝ[m], and ℝ[n] @ ℝ[n,p] ℝ[p].
         """
-        m, n = 2, 3
-        t1 = TTensor(((m, "invariant"), (n, "invariant")))
-        t2 = TTensor(((n, "invariant"), ))
         errors, cb = self.fresh_errors()
-        assert matmul_op(t1, t2, cb) is None
-        assert len(errors) == 1
-        assert "rank mismatch" in errors[0]
-        err_msg = "; use ℝ[%s,%s] @ ℝ[%s,1]" % (m, n, n)
-        assert err_msg in errors[0]
+        matrix, left, right = make_tensor([2, 3]), make_tensor(
+            [2]), make_tensor([3])
+        assert matmul_op(matrix, right, cb) == left
+        assert matmul_op(left, matrix, cb) == right
+        assert errors == []
 
-        n, p = 3, 4
-        t1 = TTensor(((n, "invariant"), ))
-        t2 = TTensor(((n, "invariant"), (p, "invariant")))
-        errors, cb = self.fresh_errors()
-        assert matmul_op(t1, t2, cb) is None
-        assert len(errors) == 1
-        assert "rank mismatch" in errors[0]
-        err_msg = "; use ℝ[1,%s] @ ℝ[%s,%s]" % (n, n, p)
-        assert err_msg in errors[0]
+        # swapped operands have different inner dimensions
+        matmul_op(matrix, left, cb)
+        matmul_op(right, matrix, cb)
+        assert len(errors) == 2
+        assert "different dims 3 ≠ 2" in errors[0]
+        assert "different dims 3 ≠ 2" in errors[1]
 
     def test_2d_2d(self):
         """
@@ -621,25 +642,13 @@ class TestMatmulResult:
         assert matmul_op(t1, t2, cb) == make_tensor([b, m, p])
         assert errors == []
 
-        # ℝ[n] @ ℝ[b,n,p] should raise an error (mixed rank)
-        b, n, p = 5, 3, 4
-        t1 = TTensor(((n, "invariant"), ))
-        t2 = TTensor(((b, "invariant"), (n, "invariant"), (p, "invariant")))
-        errors, cb = self.fresh_errors()
-        assert matmul_op(t1, t2, cb) is None
-        assert len(errors) == 1
-        assert "rank mismatch" in errors[0]
-        err_msg = "; use ℝ[1,1,%s] @ ℝ[%s,%s,%s]" % (n, b, n, p)
-        assert err_msg in errors[0]
-
-        # ℝ[b,m,n] @ ℝ[n] should raise an error (mixed rank)
-        b, m, n = 5, 2, 3
-        t1 = TTensor(((b, "invariant"), (m, "invariant"), (n, "invariant")))
-        t2 = TTensor(((n, "invariant"), ))
-        errors, cb = self.fresh_errors()
-        assert matmul_op(t1, t2, cb) is None
-        assert len(errors) == 1
-        assert "rank mismatch" in errors[0]
+        # A vector is applied to every matrix of the batch:
+        # ℝ[n] @ ℝ[b,n,p] should return ℝ[b,p]
+        # ℝ[b,m,n] @ ℝ[n] should return ℝ[b,m]
+        assert matmul_op(make_tensor([n]), t2, cb) == make_tensor([b, p])
+        assert matmul_op(make_tensor([b, m, n]), make_tensor([n]),
+                         cb) == make_tensor([b, m])
+        assert errors == []
 
     def test_symbolic_dims_preserved(self):
         """
@@ -688,16 +697,19 @@ class TestMatmulResult:
 
     def test_unequal_batch_rank(self):
         """
-        ℝ[6,2,3] @ ℝ[4,6,2,3,4] should raise an error
+        Missing batch dimensions broadcast, if the others match.
         """
-        t1 = TTensor(((6, "invariant"), (2, "invariant"), (3, "invariant")))
-        t2 = TTensor(((4, "invariant"), (6, "invariant"), (2, "invariant"),
-                      (3, "invariant"), (4, "invariant")))
         errors, cb = self.fresh_errors()
-        assert matmul_op(t1, t2, cb) is None
+        t = make_tensor([4, 6, 3, 5])
+        assert matmul_op(make_tensor([2, 3]), t,
+                         cb) == make_tensor([4, 6, 2, 5])
+        assert matmul_op(make_tensor([6, 2, 3]), t,
+                         cb) == make_tensor([4, 6, 2, 5])
+        assert errors == []
+
+        assert matmul_op(make_tensor([4, 2, 3]), t, cb) is None
         assert len(errors) == 1
-        assert "batch rank mismatch" in errors[0]
-        assert "1 vs 3 batch dims, use explicit 1s to broadcast" in errors[0]
+        assert "batch dims 4 and 6 are not broadcast-compatible" in errors[0]
 
     def test_explicit_1_batch_broadcast_valid(self):
         """

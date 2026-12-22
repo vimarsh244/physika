@@ -1,7 +1,7 @@
 from typing import Any, Callable, Optional, Tuple, Union, cast
 from physika.utils.types import (Substitution, Type, TVar, TDim, TTensor,
                                  TInstance, TFunc, TScalar, T_NAT, T_REAL,
-                                 T_COMPLEX, TList, new_dim)
+                                 T_COMPLEX, TList, new_dim, new_var)
 from physika.utils.ast_utils import ASTNode
 from physika.elf import REGISTRY
 
@@ -169,7 +169,8 @@ def expr_var(node: Any,
     """
     Look up a variable in the current environment.
 
-    Returns ``(None, s)`` when the variable is not yet in scope.
+    Returns ``(None, s)`` when the variable is not yet in scope. A name that
+    nothing in the program defines is reported.
 
     Parameters
     ----------
@@ -198,9 +199,15 @@ def expr_var(node: Any,
     >>> t is None
     True
     """
+    from physika.utils.type_checker_utils import check_defined
+
     t = ctx.env.get(node[1])
+    if t is None:
+        check_defined(node[1], ctx.env, ctx.func_env, ctx.class_env,
+                      ctx.add_error)
+        return None, ctx.s
     # Apply pending substitutions so the caller sees the most-resolved type.
-    return (ctx.s.apply(t), ctx.s) if t is not None else (None, ctx.s)
+    return ctx.s.apply(t), ctx.s
 
 
 def expr_array(node: Any,
@@ -269,10 +276,14 @@ def expr_array(node: Any,
             except TypeError as e:
                 ctx.add_error(
                     f"Inconsistent array element types at index {i}: {e}")
+    base = cur.apply(base) if base is not None else None
     n = len(elements)
     # For a nested array, prepend the outer length as a new leading dimension.
     if isinstance(base, TTensor):
         return TTensor(((n, "invariant"), ) + base.dims), cur
+    # The rank of the array depends on the rank of its elements.
+    if isinstance(base, TVar):
+        return new_var(), cur
     return make_tensor([n]), cur
 
 
@@ -345,7 +356,7 @@ def expr_list(node: Any,
                 ctx.func_env,
                 ctx.class_env,
                 ctx.add_error,
-                type_info=TList(()),
+                type_info=TList(None),
             )
         else:
             et, cur = infer_expr(e, ctx.env, cur, ctx.func_env, ctx.class_env,
@@ -396,7 +407,8 @@ def expr_chain_index(node: Any,
     >>> t
     ℝ
     """
-    from physika.utils.type_checker_utils import get_tensor_shape, make_tensor
+    from physika.utils.type_checker_utils import (get_tensor_shape,
+                                                  list_element, make_tensor)
     # Infer the type of the inner sub-expression first.
     obj_t, cur = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env,
                             ctx.class_env, ctx.add_error)
@@ -404,6 +416,13 @@ def expr_chain_index(node: Any,
     # Inner inference failed entirely
     if obj_t is None:
         return None, cur
+
+    obj_t = cur.apply(obj_t)
+    if isinstance(obj_t, TVar):
+        return new_var(), cur
+    if isinstance(obj_t, TList):
+        idx_node = node[2] if len(node) > 2 else None
+        return list_element(obj_t, idx_node, "list", ctx.add_error), cur
 
     shape = get_tensor_shape(obj_t)
     if shape is None and isinstance(
@@ -479,16 +498,22 @@ def expr_slice(node: Any,
     >>> t
     ℝ[2,4]
     """
-    from physika.utils.type_checker_utils import get_tensor_shape, make_tensor
+    from physika.utils.type_checker_utils import (check_defined,
+                                                  get_tensor_shape,
+                                                  make_tensor)
     from physika.utils.types import VarCounter
 
     # example node: ("slice", "A", ("num", 0.0), ("num", 2.0))
     arr_name = node[1]
     if arr_name not in ctx.env:
+        check_defined(arr_name, ctx.env, ctx.func_env, ctx.class_env,
+                      ctx.add_error)
         return None, ctx.s
 
     # Apply pending substitutions to get latest resolved type of arr_name
     arr_t = ctx.s.apply(ctx.env[arr_name])
+    if isinstance(arr_t, TVar):
+        return new_var(), ctx.s
     shape = get_tensor_shape(arr_t)
 
     # If arr_name is a scalar or not in scope, we cannot slice it. Return None.
@@ -542,6 +567,33 @@ def expr_slice(node: Any,
     return make_tensor([fresh_dim] + list(shape[1:])), ctx.s
 
 
+def elementwise_type(op: str, t1: Optional[Type], t2: Optional[Type],
+                     add_error: Callable) -> Optional[Type]:
+    """
+    Return the type of the elementwise operation ``t1 op t2``.
+
+    Shapes that cannot broadcast are reported, and the result is then
+    ``None`` so that they cause no further error.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import elementwise_type
+    >>> from physika.utils.type_checker_utils import make_tensor
+    >>> elementwise_type("mul", make_tensor([2, 1]), make_tensor([3]), print)
+    ℝ[2,3]
+    >>> elementwise_type("mul", make_tensor([2]), make_tensor([3]), print)
+    Shape mismatch in mul: ℝ[2] vs ℝ[3]
+    """
+    from physika.utils.type_checker_utils import broadcast_op, type_to_str
+
+    try:
+        return broadcast_op(t1, t2)
+    except TypeError:
+        add_error(f"Shape mismatch in {op}: {type_to_str(t1)} vs "
+                  f"{type_to_str(t2)}")
+        return None
+
+
 def expr_add_sub(node: Any,
                  ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
     """
@@ -549,10 +601,9 @@ def expr_add_sub(node: Any,
 
     Both operand types are inferred with the substitution, so bindings
     made while inferring the left operand are visible when inferring the
-    right. For two tensor operands their shapes are unified to catch
-    mismatches. The result shape equals the unified shape.  When one
-    operand is scalar (``ℝ``) and the other is a tensor, broadcasting
-    applies and the tensor shape is returned.
+    right. The shapes of two tensor operands broadcast as in PyTorch.  When
+    one operand is scalar (``ℝ``) and the other is a tensor, the tensor shape
+    is returned.
 
     Parameters
     ----------
@@ -568,8 +619,7 @@ def expr_add_sub(node: Any,
     -------
     tuple[Optional[Type], Substitution]
         ``(tensor_type, s)`` when either operand is a tensor, the tensor
-        shape is the broadcast result (unified shape for tensor+tensor and
-        tensor shape for tensor+scalar).
+        shape is the broadcast result.
         ``(T_REAL, s)`` when both operands are scalars.
         ``(None, s)`` when both operand types could not be determined.
 
@@ -588,8 +638,6 @@ def expr_add_sub(node: Any,
     >>> t
     ℝ
     """
-    from physika.utils.type_checker_utils import broadcast_op, unify, type_to_str  # noqa: E501
-
     op = node[0]  # "add" or "sub"
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
@@ -600,17 +648,7 @@ def expr_add_sub(node: Any,
     from typing import cast
     t1 = s.apply(cast(Type, t1)) if t1 is not None else t1
     t2 = s.apply(cast(Type, t2)) if t2 is not None else t2
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)  # apply any new dim bindings in t1
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in {op}: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-    # Scalar + Tensor → Tensor
-    # Scalar + Scalar → Scalar.
-    return broadcast_op(t1, t2), s
+    return elementwise_type(op, t1, t2, ctx.add_error), s
 
 
 def expr_mul(node: Any,
@@ -618,8 +656,7 @@ def expr_mul(node: Any,
     """
     Infer the type of multiplication ``t1 * t2``.
 
-    As same as ``expr_add_sub``, shapes must match for tensor operands, and
-    follows broadcast rules.
+    As in ``expr_add_sub``, the shapes of tensor operands broadcast.
 
     Parameters
     ----------
@@ -650,8 +687,6 @@ def expr_mul(node: Any,
     >>> t
     ℝ
     """
-    from physika.utils.type_checker_utils import unify, type_to_str, broadcast_op  # noqa: E501
-
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
     t2, s = infer_expr(node[2], ctx.env, s, ctx.func_env, ctx.class_env,
@@ -664,15 +699,7 @@ def expr_mul(node: Any,
     if t2:
         t2 = s.apply(t2)
 
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)  # register any new dim bindings in t1
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in mul: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-    return broadcast_op(t1, t2), s
+    return elementwise_type("mul", t1, t2, ctx.add_error), s
 
 
 def expr_div(node: Any,
@@ -684,8 +711,7 @@ def expr_div(node: Any,
 
     - **tensor / scalar** broadcasts and result has the shape of ``t1``.
     - **scalar / scalar** result is ``ℝ``.
-    - **tensor / tensor** must match dimensions for element-wise operation,
-      else a type error is reported.
+    - **tensor / tensor** shapes broadcast, else a type error is reported.
 
     Parameters
     ----------
@@ -724,8 +750,6 @@ def expr_div(node: Any,
     >>> errors
     ['Shape mismatch in div: ℝ[3] vs ℝ[2]']
     """
-    from physika.utils.type_checker_utils import unify, type_to_str, broadcast_op  # noqa: E501
-
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
     t2, s = infer_expr(node[2], ctx.env, s, ctx.func_env, ctx.class_env,
@@ -737,15 +761,7 @@ def expr_div(node: Any,
     if t2:
         t2 = s.apply(t2)
 
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in div: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-    return broadcast_op(t1, t2), s
+    return elementwise_type("div", t1, t2, ctx.add_error), s
 
 
 def expr_mod(node: Any,
@@ -788,8 +804,6 @@ def expr_mod(node: Any,
     >>> errors
     ['Shape mismatch in mod: ℝ[3] vs ℝ[2]']
     """
-    from physika.utils.type_checker_utils import unify, type_to_str, broadcast_op  # noqa: E501
-
     t1, s = infer_expr(
         node[1],
         ctx.env,
@@ -814,16 +828,7 @@ def expr_mod(node: Any,
     if t2 is not None:
         t2 = s.apply(t2)
 
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in mod: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-
-    return broadcast_op(t1, t2), s
+    return elementwise_type("mod", t1, t2, ctx.add_error), s
 
 
 def expr_matmul(node: Any,
@@ -885,23 +890,20 @@ def expr_pow(node: Any,
              ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
     """Infer the result type of exponentiation ``t1 ** t2``.
 
-    The result has the same shape as the base. The exponent type is inferred
-    to accumulate substitutions but does not affect the output shape.
+    The base and the exponent broadcast like the operands of ``*``.
 
     Parameters
     ----------
     node : ASTNode
         AST node of the form ``("pow", base_expr, exp_expr)``.
     ctx : ExprContext
-        Current inference context.  Only the base expression is used to
-        determine the result type; ``ctx.s`` is threaded through the base
-        inference and the result has the base's type after substitution.
+        Current inference context.  ``ctx.s`` is threaded through the
+        inference of both operands.
 
     Returns
     -------
     tuple[Optional[Type], Substitution]
-        ``(base_type, s)``. Same type as the base expression after applying
-        the accumulated substitution.
+        The result type after applying the accumulated substitution.
         ``(None, s)`` when the base type could not be determined.
 
     Examples
@@ -918,11 +920,16 @@ def expr_pow(node: Any,
     """
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
+    t2, s = infer_expr(node[2], ctx.env, s, ctx.func_env, ctx.class_env,
+                       ctx.add_error)
 
     if t1:
         t1 = s.apply(t1)
 
-    return t1, s
+    if t2:
+        t2 = s.apply(t2)
+
+    return elementwise_type("pow", t1, t2, ctx.add_error), s
 
 
 def expr_neg(node: Any,
@@ -973,13 +980,18 @@ def expr_call(node: Any,
 
     1. Built-in elementwise functions (``exp``, ``sin``, ``cos``, ``sqrt``,
        ``abs``, ``tanh``, ``log``, ``real``, ``imag``) — preserve the shape
-       of their first argument.
-    2. Built-in reduction (``sum``) → ``ℝ``.
-    3. ``grad(f, x)`` → same shape as ``x``.
-    4. User-defined functions in ``func_env`` — arity and argument types
+       of their first argument. ``abs``, ``real`` and ``imag`` map ``ℂ`` to
+       ``ℝ``.
+    2. Built-in reduction (``sum``) → ``ℝ``, and ``len`` → ``ℕ``.
+    3. ``zeros(n, m)`` → ``ℝ[n,m]`` and ``reshape(x, m)`` → ``ℝ[m]``.
+    4. ``grad(f, x)`` → same type as ``x``. For a list of parameters this is
+       the list of their types.
+    5. User-defined functions in ``func_env`` — arity and argument types
        are checked; each argument is unified against its declared parameter
        type; the declared return type is returned.
+    6. Runtime helpers and other foreign functions → a fresh ``TVar``.
 
+    A name that is none of these is reported as undefined.
 
     Parameters
     ----------
@@ -997,7 +1009,7 @@ def expr_call(node: Any,
     tuple[Optional[Type], Substitution]
         ``(result_type, s)`` where *result_type* depends on the solved
         path and type.
-        ``(None, s)`` when the call target is unrecognised.
+        ``(TVar, s)`` when nothing is known about the result.
 
     Examples
     --------
@@ -1019,73 +1031,91 @@ def expr_call(node: Any,
     >>> t
     ℝ[3]
     """
-    from physika.utils.type_checker_utils import from_typespec, unify
+    from physika.utils.type_checker_utils import (from_typespec, instantiate,
+                                                  is_defined_name, is_unknown,
+                                                  class_dims,
+                                                  scalar_list_as_array, unify,
+                                                  with_declared_dims)
 
     func_name, args = node[1], node[2]
+
+    param_types: list = []
+    ret: Any = None
+    fresh_dims: dict = {}
+    if func_name in ctx.func_env:
+        signature = [
+            t if isinstance(t, (TVar, TScalar, TTensor, TFunc, TInstance,
+                                TList)) else from_typespec(t)
+            for t in (*ctx.func_env[func_name][0], ctx.func_env[func_name][1])
+        ]
+        signature, fresh_dims = instantiate(signature)
+        param_types, ret = signature[:-1], signature[-1]
+
     # Infer all argument types first
     arg_types = []
     s = ctx.s
     for a in args:
         at, s = infer_expr(a, ctx.env, s, ctx.func_env, ctx.class_env,
                            ctx.add_error)
-        arg_types.append(at)
+        arg_types.append(s.apply(at) if at is not None else None)
 
     # Built-in functions
     elementwise_ops = ("exp", "log", "sin", "cos", "sqrt", "abs", "tanh",
                        "real", "imag")
     if func_name in elementwise_ops:
         # Element-wise ops preserve the shape of their argument
-        if arg_types:
-            return arg_types[0], s
-        else:
+        if not arg_types:
             return T_REAL, s
+        arg_t = arg_types[0]
+        if func_name in ("abs", "real", "imag"):
+            if arg_t == T_COMPLEX:
+                return T_REAL, s
+            if is_unknown(arg_t):
+                return new_var(), s
+        return arg_t, s
 
-    if func_name in ("sum"):
+    if func_name == "sum":
         return T_REAL, s
+    if func_name == "len" and func_name not in ctx.func_env:
+        return T_NAT, s
+    if func_name == "zeros":
+        dims = tuple((size_dim(a, ctx.env), "invariant") for a in args)
+        return TTensor(dims) if dims else T_REAL, s
+    if func_name == "reshape":
+        # `reshape(x, m)` flattens to m elements. Any other target shape is
+        # only known at runtime.
+        if len(args) == 2 and isinstance(arg_types[1], (TScalar, TDim)):
+            return TTensor(((size_dim(args[1], ctx.env), "invariant"), )), s
+        return new_var(), s
     if func_name == "grad":
         # TODO: We should add support to get the tangent space type (e.g. Tₓ)
-        return (arg_types[1] if len(arg_types) >= 2 else None), s
+        wrt_t = arg_types[1] if len(arg_types) >= 2 else None
+        return (wrt_t if wrt_t is not None else new_var()), s
 
     # User defined functions
     if func_name in ctx.func_env:
-        param_types, ret_type = ctx.func_env[func_name]
         if len(args) != len(param_types):
             ctx.add_error(
                 f"Function '{func_name}' expects {len(param_types)} args, got {len(args)}"  # noqa: E501
             )
         else:
             for i, (pt, at) in enumerate(zip(param_types, arg_types)):
-                # Convert raw typespec to Type when needed.
-                if not isinstance(
-                        pt, (TVar, TScalar, TTensor, TFunc, TInstance, TList)):
-                    pt = from_typespec(pt)
                 if pt is not None and at is not None:
+                    at = scalar_list_as_array(pt, at)
                     try:
                         s = unify(pt, at, s)
                     except TypeError as e:
-                        ctx.add_error(f"Arg {i} of '{func_name}': {e}")
-        # return the inferred type (no errors catched during unifcation)
-        if not isinstance(ret_type,
-                          (TVar, TScalar, TTensor, TFunc, TInstance, TList,
-                           type(None))):  # noqa: E125
-            ret = from_typespec(ret_type)
-        else:
-            ret = ret_type
-        # Resolve symbolic dimension names (e.g. TDim("n") or "n") to their
-        # concrete integer values from env so unification catches mismatches.
-        if isinstance(ret, TTensor):
-            resolved_dims = []
-            for dim, variance in ret.dims:
-                dim_name = dim.name if isinstance(
-                    dim, TDim) else (dim if isinstance(dim, str) else None)
-                if dim_name is not None:
-                    val = ctx.env.get(("__val__", dim_name))
-                    resolved_dims.append(
-                        (int(val) if val is not None else dim, variance))
-                else:
-                    resolved_dims.append((dim, variance))
-            ret = TTensor(tuple(resolved_dims))
-        return ret, s
+                        ctx.add_error(
+                            f"Arg {i} of '{func_name}': "
+                            f"{with_declared_dims(str(e), fresh_dims)}")
+        # A dimension that no argument determines may still be a named value
+        # of the caller, as in `n : ℕ = 3` followed by `f(n)` with result
+        # ℝ[n].
+        for dim_name, dim in fresh_dims.items():
+            val = ctx.env.get(("__val__", dim_name))
+            if val is not None and isinstance(s.apply_dim(dim), TDim):
+                s = Substitution({s.apply_dim(dim).name: int(val)}).compose(s)
+        return (s.apply(ret) if ret is not None else new_var()), s
 
     if func_name == "this":
         this_type = ctx.env.get("this")
@@ -1099,9 +1129,50 @@ def expr_call(node: Any,
                     lambda_info = methods["λ"]
 
                     ret_type = from_typespec(lambda_info.get("return_type"))
-                    return ret_type, s
-    # Unknown call
-    return None, s
+                    if ret_type is None:
+                        return new_var(), s
+                    fixed = class_dims(this_type.class_name, ctx.class_env)
+                    return instantiate([ret_type], fixed)[0][0], s
+
+    if not is_defined_name(func_name, ctx.env, ctx.func_env, ctx.class_env):
+        ctx.add_error(f"Undefined function '{func_name}'")
+    return new_var(), s
+
+
+def size_dim(node: Any, env: dict) -> Union[int, TDim]:
+    """
+    Return the dimension given by a size argument, as in ``zeros(n, 3)``.
+
+    Parameters
+    ----------
+    node : ASTNode
+        The size expression.
+    env : dict
+        Type environment. ``env[("__dim__", name)]`` holds the dimension
+        that a name stands for, while its value is known to be fixed.
+
+    Returns
+    -------
+    int or TDim
+        The size when it is known, otherwise a fresh symbolic dimension.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import size_dim
+    >>> from physika.utils.types import TDim
+    >>> size_dim(("num", 3), {})
+    3
+    >>> size_dim(("var", "n"), {("__dim__", "n"): TDim("n")})
+    n
+    >>> isinstance(size_dim(("add", ("var", "n"), ("num", 1)), {}), TDim)
+    True
+    """
+    dim = None
+    if isinstance(node, tuple) and node[0] == "num":
+        dim = int(node[1])
+    elif isinstance(node, tuple) and node[0] == "var":
+        dim = env.get(("__dim__", node[1]))
+    return dim if dim is not None else new_dim()
 
 
 def expr_for_expr(
@@ -1166,6 +1237,7 @@ def expr_for_expr(
                            func_env=ctx.func_env,
                            class_env=ctx.class_env,
                            add_error=ctx.add_error)
+    body_t = s.apply(body_t) if body_t is not None else None
 
     # Use a concrete dim when the size is a literal, otherwise a fresh TDim.
     outer_dim: Union[int, TDim]
@@ -1177,9 +1249,12 @@ def expr_for_expr(
     # Prepend the outer dimension:
     # scalar body → ℝ[n]
     # tensor body → ℝ[n, etc]
+    # unknown body  → unknown, its rank decides the rank of the result
     # for 1-level for loops body_t ==  ℕ -> True
     if isinstance(body_t, TTensor):
         return TTensor(((outer_dim, "invariant"), ) + body_t.dims), s
+    if isinstance(body_t, TVar):
+        return new_var(), s
     return make_tensor([outer_dim]), s
 
 
@@ -1243,6 +1318,7 @@ def expr_for_expr_range(
                            func_env=ctx.func_env,
                            class_env=ctx.class_env,
                            add_error=ctx.add_error)
+    body_t = s.apply(body_t) if body_t is not None else None
 
     outer_dim: Union[int, TDim]
     if (isinstance(start_expr, tuple) and start_expr[0] == "num"
@@ -1254,6 +1330,8 @@ def expr_for_expr_range(
     # Case nested for-loops
     if isinstance(body_t, TTensor):
         return TTensor(((outer_dim, "invariant"), ) + body_t.dims), s
+    if isinstance(body_t, TVar):
+        return new_var(), s
     return make_tensor([outer_dim]), s
 
 
@@ -1284,10 +1362,10 @@ def expr_cond(node, ctx):
     -------
     tuple[Type | None, Substitution]
         ``(t, s)`` where *t* is the inferred type of operand
-        (``T_REAL`` as a safe fallback).  Reports an error when the two
-        operand types differ so type checker can continue.
+        (``T_REAL`` as a safe fallback).  Reports an error when
+        ``comparison_error`` rejects the operand types.
     """
-    from physika.utils.type_checker_utils import type_to_str
+    from physika.utils.type_checker_utils import comparison_error
 
     op, left, right = node
     t1, s = infer_expr(left, ctx.env, ctx.s, ctx.func_env, ctx.class_env,
@@ -1299,10 +1377,9 @@ def expr_cond(node, ctx):
     if t2 is not None:
         t2 = s.apply(cast(Type, t2))
 
-    if t1 != t2:
-        ctx.add_error(
-            f"{type_to_str(t1)} is not comparable with {type_to_str(t2)} at '{op}' expression"  # noqa: E501
-        )
+    message = comparison_error(op, t1, t2)
+    if message:
+        ctx.add_error(message)
     if t1 is not None:
 
         result_t = t1

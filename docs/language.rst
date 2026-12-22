@@ -69,6 +69,10 @@ list
    simple_nested_list: list = [x, y]
    nested_list: list = [1, 2, x, [x, y]]
 
+A parameter that receives a list must be declared ``list``. This includes
+``∇(L, params)`` for a list of parameters: the result is a list with one
+gradient per parameter.
+
 string
 ~~~~~~
 
@@ -185,6 +189,10 @@ Output::
 Output::
 
    2.0 ∈ ℝ
+
+``ℕ``, ``ℤ`` and ``ℝ`` values are compared as real numbers, so ``j < 0.5`` is
+valid for ``j : ℕ`` and holds for ``j = 0`` only. ``ℂ`` values can be compared
+with ``==`` and ``!=`` but have no order.
 
 
 Gradients
@@ -341,7 +349,9 @@ Type Representations
 Every expression is assigned one of these types:
 
 - ``TScalar`` — A scalar ground type: ``ℝ``, ``ℕ``, ``ℂ``, or ``string``.
-- ``TVar`` — An unknown type variable used during unification, (``α0``, ``α1``, etc).
+- ``TVar`` — An unknown type variable used during unification, (``α0``, ``α1``, etc). It is also the type of a result
+  that the checker cannot know, such as ``torch.cumsum(x, 0)``. Arithmetic, indexing and calls on an unknown value give an
+  unknown value, never ``ℝ`` by default.
 - ``TDim`` — An unknown dimension resolved at unification step (``δ0``, ``δ1``, etc).
 - ``TTensor`` — A tensor type ``ℝ[d0, d1, ...]`` whose dimensions are one of:
 
@@ -479,11 +489,12 @@ a for-expression loop variable that shadows the imaginary unit::
 **expr_var** (Variable reference ``("var", name)``)
 
 Looks up *name* in ``env`` and applies pending substitutions.  Returns
-``(None, s)`` when the variable is not in scope::
+``(None, s)`` when the variable is not in scope. A name that nothing in the
+program defines is an error::
 
    # env = {"x": ℝ[3]}
    expr_var(("var", "x"), ctx)   →  (ℝ[3], s)
-   expr_var(("var", "y"), ctx)   →  (None, s)   # not in scope
+   expr_var(("var", "y"), ctx)   →  (None, s) + "Undefined variable 'y'"
 
 **expr_array** (Array literal ``("array", [e0, e1, ...])``)
 
@@ -514,7 +525,7 @@ the leading dimension, which may bind that variable (depending on ``Substitution
    expr_index(("index","A",("num",0)), ctx)    →  (ℝ[4], s)
 
 Errors:
-   - unknown variable → ``(None, s)``
+   - undefined variable → ``add_error("Undefined variable 'name'")``.
    - indexing a scalar → ``add_error``.
 
 **expr_indexN** (ND subscript ``("indexN", arr_name, [i0, i1, ...])``)
@@ -578,10 +589,11 @@ a loop binder that knows ``i ∈ [0, n)``) is propagated.
 
 **expr_add_sub** (Addition / subtraction ``("add" or "sub", left, right)``)
 
-Infers both operands (threading the substitution left-to-right) and unifies
-their shapes.  Broadcasting rules:
+Infers both operands (threading the substitution left-to-right).
+Broadcasting rules:
 
-- Tensor + Tensor → shapes must match. Mismatch calls ``add_error``.
+- Tensor + Tensor → shapes broadcast from the right, as in PyTorch: ``ℝ[2,1] + ℝ[1,3]`` is ``ℝ[2,3]``. ``add_error`` is
+  called only if they fail for every value of the symbolic sizes.
 - Tensor + Scalar (either order) → tensor shape returned.
 - Scalar + Scalar → ``ℝ``::
 
@@ -594,10 +606,9 @@ their shapes.  Broadcasting rules:
 
 **expr_mul** (Multiplication ``("mul", left, right)``)
 
-Infers both operands and unifies shapes for tensor operands.  Broadcasting
-rules same as ``expr_add_sub``:
+Broadcasting rules same as ``expr_add_sub``:
 
-- Tensor × Tensor: shapes must match, a mismatch calls ``add_error``.
+- Tensor × Tensor: the shapes broadcast, otherwise ``add_error`` is called.
 - Tensor × Scalar (either order): tensor shape returned.
 - Scalar × Scalar: ``ℝ``::
 
@@ -615,8 +626,7 @@ rules same as ``expr_add_sub``:
 
 - Tensor / Scalar: result has the shape of the numerator.
 - Scalar / Scalar: ``ℝ``.
-- Tensor / Tensor: shapes must match for elementwise division. A mismatch
-  calls ``add_error``::
+- Tensor / Tensor: the shapes broadcast, otherwise ``add_error`` is called::
 
    # x : ℝ[3]
    # x / 2
@@ -636,13 +646,11 @@ rules same as ``expr_add_sub``:
 
 **expr_mod** (Modulo ``("mod", dividend, divisor)``)
 
-Infers both operands and unifies shapes for tensor operands.  Broadcasting
-rules same as ``expr_div``:
+Broadcasting rules same as ``expr_div``:
 
 - Tensor % Scalar: result has the shape of the dividend.
 - Scalar % Scalar: ``ℝ``.
-- Tensor % Tensor: shapes must match for elementwise modulo. A mismatch
-  calls ``add_error``::
+- Tensor % Tensor: the shapes broadcast, otherwise ``add_error`` is called::
 
    # x : ℝ[3]
    # x % 2
@@ -665,7 +673,9 @@ rules same as ``expr_div``:
 Inner dimensions must match.  Supported rank combinations:
 
 - Vector @ Vector (same length) → scalar ``ℝ`` (dot product).
-- Matrix @ Matrix (ℝ[m,n] @ ℝ[n,p]) → ℝ[m,p]. (And so on for higher ranks)
+- Matrix @ Vector (ℝ[m,n] @ ℝ[n]) → ℝ[m], and Vector @ Matrix (ℝ[m] @ ℝ[m,n]) → ℝ[n].
+- Matrix @ Matrix (ℝ[m,n] @ ℝ[n,p]) → ℝ[m,p].
+- With leading batch dimensions, these broadcast (ℝ[b,m,n] @ ℝ[n,p] → ℝ[b,m,p]).
 - Incompatible shapes calls ``add_error``::
 
    # A : ℝ[2,3],  B : ℝ[3,4]
@@ -675,7 +685,7 @@ Inner dimensions must match.  Supported rank combinations:
 
 **expr_pow** (Exponentiation ``("pow", base, exponent)``)
 
-The result has the same type as the base.  The exponent is inferred and it should not affect the output shape::
+The base and the exponent broadcast like the operands of ``expr_mul``, so ``2.0 ** x`` has the shape of ``x``::
 
    # x : ℝ[3]
    # x ** 2
@@ -697,14 +707,17 @@ The result type equals the operand type::
 
 Resolution order:
 
-1. **Built-in elementwise** (``exp``, ``sin``, ``cos``, ``sqrt``, ``abs``,
-   ``tanh``, ``log``, ``real``, ``imag``): preserve the shape of their
-   first argument.
+1. **Built-in functions**: ``exp``, ``sin``, ``cos``, ``sqrt``, ``tanh`` and
+   ``log`` keep the type of their first argument. ``abs``, ``real`` and
+   ``imag`` also turn ``ℂ`` into ``ℝ``. ``zeros(n, m)`` is ``ℝ[n, m]``,
+   ``reshape(x, m)`` is ``ℝ[m]`` and ``len`` is ``ℕ``.
 2. **Built-in reduction** (``sum``): ``ℝ``.
-3. **grad(f, x)**: same type as ``x``.
+3. **grad(f, x)**: same type as ``x``. For a list, the list of the element types.
 4. **User-defined functions** in ``func_env``: each argument is unified against its declared parameter type and
    the declared return type is returned. The number of arguments received and declared are also checked.
-5. Unknown call target returns ``(None, s)``.
+5. A name that the generated code can call (runtime helpers, Python built-ins, values of the program) but whose type is not
+   known returns a fresh ``TVar``.
+6. Any other name is an error: ``Undefined function 'name'``.
 
 ::
 
@@ -756,7 +769,8 @@ introduced instead:
 Handles six comparison operators: ``cond_eq`` (``==``), ``cond_neq`` (``!=``),
 ``cond_lt`` (``<``), ``cond_gt`` (``>``), ``cond_leq`` (``<=``), ``cond_geq`` (``>=``).
 
-Both operands are inferred and their resolved types are unified (type error reported if unification fails).
+Both operands are inferred and checked by ``comparison_error``: ``ℕ`` and ``ℝ`` are comparable, ``ℂ`` only with ``==`` and
+``!=``, an unknown operand is accepted, and any other pair must have the same type.
 The return type is the inferred left operand type. If this is ``None`` the right operand type is used. Finally, if both are ``None`` the
 fallback is ``ℝ``::
 

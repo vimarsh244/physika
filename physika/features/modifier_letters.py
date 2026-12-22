@@ -1,6 +1,6 @@
 from physika.elf import ELF
 from typing import Callable, Optional
-from physika.utils.types import TTensor, Substitution
+from physika.utils.types import TTensor, TVar, Type, Substitution, new_var
 
 
 def make_parser_rules():
@@ -136,8 +136,8 @@ class ModifierLetters(ELF):
 
         def expr_transpose(
                 node: tuple, env: dict, s: Substitution, func_env: dict,
-                class_env: dict, add_error: Callable, infer_expr: Callable
-        ) -> tuple[Optional[TTensor], Substitution]:
+                class_env: dict, add_error: Callable,
+                infer_expr: Callable) -> tuple[Optional[Type], Substitution]:
             """
             Type rules for ``transpose`` AST node.
 
@@ -199,6 +199,8 @@ class ModifierLetters(ELF):
                 return None, s
 
             operand_type = s.apply(operand_type)
+            if isinstance(operand_type, TVar):
+                return new_var(), s
 
             if not isinstance(operand_type, TTensor):
                 add_error("Transpose requires a tensor")

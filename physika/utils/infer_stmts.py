@@ -1,5 +1,5 @@
 from typing import Any, Callable, Optional, Tuple
-from physika.utils.types import Substitution, Type, T_NAT, TList, new_var, new_dim  # noqa: E501
+from physika.utils.types import Substitution, Type, T_NAT, TList, TTensor, new_var, new_dim  # noqa: E501
 from physika.elf import REGISTRY
 
 
@@ -126,6 +126,32 @@ class StmtContext:
         return t
 
 
+def is_gradient_list(declared: Optional[Type], inferred: Optional[Type],
+                     expr: Any) -> bool:
+    """
+    Return ``True`` for ``g : ℝ[P] = ∇(L, params)`` where ``params`` is a list.
+
+    The gradients form a list of ``P`` arrays. Existing programs annotate it
+    as ``ℝ[P]``, which works because an annotation converts nothing. The
+    variable keeps the list type, so the elements stay typed and passing it
+    to an ``ℝ[P]`` parameter, which does convert, is still reported.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import is_gradient_list
+    >>> from physika.utils.types import TDim, TList, TTensor
+    >>> grad = ("call", "grad", [("var", "L"), ("var", "ps")])
+    >>> declared = TTensor(((TDim("P"), "invariant"),))
+    >>> is_gradient_list(declared, TList(None), grad)
+    True
+    >>> is_gradient_list(declared, TList(None), ("var", "xs"))
+    False
+    """
+    return (isinstance(declared, TTensor) and len(declared.dims) == 1
+            and isinstance(inferred, TList) and isinstance(expr, tuple)
+            and expr[:2] == ("call", "grad"))
+
+
 def stmt_body_decl(stmt: Tuple, ctx: StmtContext) -> None:
     """
     Infer type of declaration statements inside functions.
@@ -182,10 +208,12 @@ def stmt_body_decl(stmt: Tuple, ctx: StmtContext) -> None:
     # example stmt node: ('body_decl', var, var_type, expr)
     _, var_name, var_type_spec, expr = stmt
     if var_type_spec == "list":
-        inferred = ctx.infer_type(expr, type_info=TList(()))
+        inferred = ctx.infer_type(expr, type_info=TList(None))
     else:
         inferred = ctx.infer_type(expr)
     declared = from_typespec(var_type_spec)
+    if is_gradient_list(declared, inferred, expr):
+        declared = inferred
     mismatch = False
     if declared is not None and inferred is not None:
         try:
@@ -312,11 +340,11 @@ def stmt_body_if_return(stmt: Any, ctx: StmtContext) -> None:
     >>> errors
     []
     """
-    from physika.utils.type_checker_utils import unify, type_to_str
+    from physika.utils.type_checker_utils import returned_type, unify, type_to_str  # noqa: E501
 
     _, cond, ret_expr = stmt
     ctx.infer_type(cond)
-    ret_t = ctx.infer_type(ret_expr)
+    ret_t = returned_type(ctx.return_type, ctx.infer_type(ret_expr))
     if ctx.return_type is not None and ret_t is not None:
         try:
             ctx.s = unify(ctx.return_type, ctx.s.apply(ret_t), ctx.s)
@@ -382,12 +410,12 @@ def stmt_body_if_else_return(stmt: Any, ctx: StmtContext) -> None:
     >>> errors
     []
     """
-    from physika.utils.type_checker_utils import unify, type_to_str
+    from physika.utils.type_checker_utils import returned_type, unify, type_to_str  # noqa: E501
 
     _, cond, then_expr, else_expr = stmt
     ctx.infer_type(cond)
-    then_t = ctx.infer_type(then_expr)
-    else_t = ctx.infer_type(else_expr)
+    then_t = returned_type(ctx.return_type, ctx.infer_type(then_expr))
+    else_t = returned_type(ctx.return_type, ctx.infer_type(else_expr))
 
     # Phase 1: branch consistency — then and else must agree
     if then_t is not None and else_t is not None:
@@ -636,10 +664,7 @@ def stmt_for_assign(stmt: Any, ctx: StmtContext) -> None:
     _, var_name, rhs = stmt
     rhs_t, ctx.s = infer_expr(rhs, ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                               ctx.add_error)
-    if rhs_t is not None:
-        ctx.env[var_name] = rhs_t
-    else:
-        new_var()
+    ctx.env[var_name] = ctx.s.apply(rhs_t) if rhs_t is not None else new_var()
 
 
 def stmt_decl(stmt: Any, ctx: StmtContext) -> None:
@@ -676,10 +701,12 @@ def stmt_decl(stmt: Any, ctx: StmtContext) -> None:
     from physika.utils.type_checker_utils import from_typespec, unify, type_to_str  # noqa: E501
     _, name, ts, expr, *_ = stmt
     if ts == "list":
-        inferred = ctx.infer_type(expr, type_info=TList(()))
+        inferred = ctx.infer_type(expr, type_info=TList(None))
     else:
         inferred = ctx.infer_type(expr)
     declared = from_typespec(ts)
+    if is_gradient_list(declared, inferred, expr):
+        declared = inferred
     mismatch = False
     if declared is not None and inferred is not None:
         try:
@@ -739,7 +766,10 @@ def stmt_assign(stmt: tuple, ctx: StmtContext) -> None:
     """
     _, name, expr, *_ = stmt
     inferred = ctx.infer_type(expr)
-    ctx.env[name] = inferred if inferred is not None else new_var()
+    if inferred is None:
+        inferred = new_var()
+    # Top-level statements do not share a substitution
+    ctx.env[name] = ctx.s.apply(inferred)
 
 
 def stmt_expr(stmt: Any, ctx: StmtContext) -> None:
@@ -770,13 +800,44 @@ def stmt_expr(stmt: Any, ctx: StmtContext) -> None:
     ctx.infer_type(stmt[1])
 
 
+def stmt_call(stmt: Any, ctx: StmtContext) -> None:
+    """
+    Type-check a function call used as a statement, whose value is ignored.
+
+    Parameters
+    ----------
+    stmt : tuple
+        AST node of the form ``("body_call", func_name, args)``. The tag is
+        ``loop_call`` or ``for_call`` inside loops.
+    ctx : StmtContext
+        Current inference context.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import StmtContext, stmt_call
+    >>> from physika.utils.types import Substitution
+    >>> errors = []
+    >>> ctx = StmtContext({}, Substitution(), {}, {}, errors.append)
+    >>> stmt_call(("body_call", "pritn", [("num", 1.0)]), ctx)
+    >>> errors
+    ["Undefined function 'pritn'"]
+    """
+    ctx.infer_type(("call", stmt[1], stmt[2]))
+
+
 STMT_DISPATCH: dict = {
     "body_decl": stmt_body_decl,
+    "for_decl": stmt_body_decl,
+    "loop_decl": stmt_body_decl,
     "body_assign": stmt_body_assign,
     "body_zeros_decl": stmt_body_zeros_decl,
     "decl": stmt_decl,
     "assign": stmt_assign,
     "expr": stmt_expr,
+    "body_expr": stmt_expr,
+    "body_call": stmt_call,
+    "loop_call": stmt_call,
+    "for_call": stmt_call,
     "body_if_return": stmt_body_if_return,
     "body_if_else_return": stmt_body_if_else_return,
     "body_if": stmt_if,
@@ -860,9 +921,9 @@ def infer_stmts(
     >>> errors
     []
     >>> stmts = [("num", 1.0), ('body_assign', 'y', ('add', ('var', 'x'), ('num', 1.0)))]  # noqa: E501
-    >>> infer_stmts(stmts, env={}, s=Substitution(), func_env={},
+    >>> infer_stmts(stmts, env={"x": T_REAL}, s=Substitution(), func_env={},
     ...                   class_env={}, add_error=errors.append)
-    ({'y': ℝ}, {})
+    ({'x': ℝ, 'y': ℝ}, {})
     """
     ctx = StmtContext(
         env=dict(env),
