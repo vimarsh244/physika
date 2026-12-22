@@ -9,6 +9,7 @@ from physika.utils.types import (
 )
 from physika.utils.type_checker_utils import (fixed_sizes, local_names,
                                               order_errors_only, result_spec)
+from physika.utils.user_functions import with_source_names
 
 # Type aliases used in annotations throughout this module.
 ASTExpr = Any  # tagged tuple, scalar, or None
@@ -189,4 +190,4 @@ class TypeChecker:
                 check_statement(stmt, self.type_env, self.func_env,
                                 self.class_env, self.errors.append)
 
-        return self.errors
+        return with_source_names(self.errors, self.unified_ast)

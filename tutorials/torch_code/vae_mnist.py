@@ -6,7 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 
 # === Functions ===
-def tanh(z):
+def user__tanh(z):
     num = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) - torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
     denom = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
     res = (num / denom)
@@ -18,9 +18,6 @@ def sigmoid(z):
 
 def rand_array(n, m, μ):
     return torch.stack([torch.stack([(μ * torch.distributions.Normal(0.0, 1.0).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-
-def zeros(n, m):
-    return torch.stack([torch.stack([0.0 for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 # === Classes ===
 class Encoder(nn.Module):
@@ -37,7 +34,7 @@ class Encoder(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        he = tanh(((x @ self.We) + self.be))
+        he = user__tanh(((x @ self.We) + self.be))
         μ = ((he @ self.Wμ) + self.bμ)
         lv = ((he @ self.Wl) + self.bl)
         return (μ, lv)
@@ -70,7 +67,7 @@ class Decoder(nn.Module):
     def forward(self, z):
         this = self
         z = torch.as_tensor(z, device=DEVICE).to(torch.get_default_dtype())
-        hid = tanh(((z @ self.Wa) + self.ba))
+        hid = user__tanh(((z @ self.Wa) + self.ba))
         return sigmoid(((hid @ self.Wo) + self.bo))
 
     def update_params(self, lr, learnable_grads):
