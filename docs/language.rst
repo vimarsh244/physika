@@ -1457,8 +1457,8 @@ Names with the same renamed form
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``x²`` and ``x_sq`` both become ``x_sq`` in the generated Python code, and
-``𝘓`` and ``L`` are one identifier to Python. A program that uses two such
-spellings is rejected:
+``𝘓`` and ``L`` are one identifier to Python. Two such spellings in the same
+scope are rejected, as one would replace the other:
 
 .. code-block:: text
 
@@ -1467,10 +1467,19 @@ spellings is rejected:
    # SyntaxError: 'x²' (line 1) and 'x_sq' (line 2) are both compiled to
    # 'x_sq'; use one spelling or rename one of them
 
-The check covers the whole file, even if the two names are in different
-functions, and the definitions that its imports bring in. Names used only
-inside an imported function are not compared with the names of the file. Names
-after a dot (``p.x²``) are compared only with each other.
+A function is a scope of its own, so a Lagrangian can have a length as its
+parameter:
+
+.. code-block:: text
+
+   def 𝘓(θ: ℝ, ω: ℝ, L: ℝ): ℝ:
+       return 0.5 * L**2 * ω**2 + 9.81 * L * cos(θ)
+
+It is an error if a function with a parameter or local variable ``L`` also calls
+``𝘓``, because the call would reach the local ``L``. The definitions that
+imports bring in share the scope of the program. The fields and methods of a
+class are compared with each other, and with the names its methods use. ``p.x²``
+is rejected if the only classes with such a field call it ``x_sq``.
 
 
 Modifier letters

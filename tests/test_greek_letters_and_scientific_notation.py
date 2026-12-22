@@ -5,8 +5,7 @@ from tests.conftest import exec_phyk, run_phyk
 import torch
 
 from physika.lexer import lexer
-from physika.parser import parser, symbol_table
-from physika.utils.import_manager import resolve_imports
+from physika.parser import parser
 
 
 @pytest.fixture(scope="module")
@@ -181,6 +180,12 @@ class TestBarredLetters:
                       "y: ℝ = i\u0302 * i\u0304\n")
         assert float(ns["y"]) == 6.0
 
+    def test_accented_λ(self):
+        # `λ` alone starts the forward method of a class
+        ns = run_phyk("λ\u0302: ℝ = 2.0\nλ\u0307: ℝ = 3.0 * λ\u0302\n")
+        assert float(ns["λ_hat"]) == 2.0
+        assert float(ns["λ\u0307"]) == 6.0
+
     def test_type_letters(self):
         # `R`, `Z`, `N` are types, but not with a mark
         ns = run_phyk("R\u0304: ℝ = 2.0\nN\u0302: ℝ = 3.0\n")
@@ -239,11 +244,61 @@ class TestNameCollisions:
             f"'{first}' (line 1) and '{second}' (line 3) are both compiled "
             f"to '{name}'; use one spelling or rename one of them")
 
-    def test_whole_program_is_checked(self):
-        # the two names are in different functions
-        src = ("def f(x²: ℝ): ℝ:\n    return x²\n"
-               "def g(x_sq: ℝ): ℝ:\n    return x_sq\n")
-        with pytest.raises(SyntaxError, match="line 1.*line 3"):
+    @pytest.mark.parametrize("src, value", [
+        ("def 𝘓(θ: ℝ, ω: ℝ, L: ℝ): ℝ:\n"
+         "    return 0.5 * L**2 * ω**2 + 9.81 * L * cos(θ)\n"
+         "y: ℝ = 𝘓(0.0, 1.0, 2.0)\n", 21.62),
+        ("def f(x²: ℝ): ℝ:\n    return x²\n"
+         "def g(x_sq: ℝ): ℝ:\n    return x_sq\n"
+         "y: ℝ = f(1.0) + g(2.0)\n", 3.0),
+        ("xᵢ: ℝ = 5.0\n"
+         "def f(v: ℝ): ℝ:\n    xi: ℝ = v + 1.0\n    return xi\n"
+         "y: ℝ = f(1.0) + xᵢ\n", 7.0),
+        ("def f(xᵢ: ℝ[L]): ℝ:\n    return xᵢ[0]\n"
+         "𝘓: ℝ = 5.0\n"
+         "y: ℝ = f([1.0, 2.0]) + 𝘓\n", 6.0),
+        ("class A:\n    x²: ℝ\n    def f(): ℝ:\n        return this.x²\n"
+         "class B:\n    x_sq: ℝ\n    def f(): ℝ:\n"
+         "        return this.x_sq\n"
+         "a: A = A(1.0)\nb: B = B(2.0)\n"
+         "y: ℝ = a.f() + b.f() + a.x² + b.x_sq\n", 6.0),
+        ("def 𝘓(x: ℝ): ℝ:\n    return 10.0 * x\n"
+         "class P:\n    L: ℝ\n    def f(): ℝ:\n"
+         "        return 𝘓(this.L)\n"
+         "p: P = P(2.0)\ny: ℝ = p.f()\n", 20.0),
+    ])
+    def test_separate_scopes(self, src, value):
+        """Names that never share a scope do not clash."""
+        assert float(run_phyk(src)["y"]) == pytest.approx(value)
+
+    @pytest.mark.parametrize(
+        "src",
+        [
+            # a recursive call would call the parameter
+            "def 𝘓(L: ℝ): ℝ:\n    return 𝘓(L - 1.0)\n",
+            "def 𝘓(x: ℝ): ℝ:\n    return x\n"
+            "def f(L: ℝ): ℝ:\n    return 𝘓(L)\n",
+            "def 𝘓(x: ℝ): ℝ:\n    return x\n"
+            "def f(v: ℝ[L]): ℝ:\n    return 𝘓(v[0])\n",
+            "xᵢ: ℝ = 1.0\n"
+            "def f(v: ℝ): ℝ:\n    xi: ℝ = v\n    return xi + xᵢ\n",
+            # the function would read the variable of the program
+            "x²: ℝ = 1.0\ndef f(v: ℝ): ℝ:\n    return v + x_sq\n",
+            "def h²(x: ℝ): ℝ:\n    return x\nh_sq: ℝ = 2.0\n",
+            "x²: ℝ = 1.0\nfor j: ℕ(2):\n    x_sq = 2.0\n",
+            # one attribute, a member read without `this`, and an unknown field
+            "class A:\n    x²: ℝ\n    x_sq: ℝ\n    def f(): ℝ:\n"
+            "        return this.x²\n",
+            "class A:\n    x²: ℝ\n    def f(): ℝ:\n        return this.x_sq\n",
+            "class A:\n    x²: ℝ\n    def f(): ℝ:\n        return x_sq\n",
+            # inside the method, the parameter would be read as the field
+            "class A:\n    x²: ℝ\n    def f(x_sq: ℝ): ℝ:\n"
+            "        return this.x² + x_sq\n",
+            "class A:\n    x²: ℝ\n    def f(): ℝ:\n        return this.x²\n"
+            "a: A = A(1.0)\na.x_sq\n",
+        ])
+    def test_shared_scope(self, src):
+        with pytest.raises(SyntaxError, match="are both compiled to"):
             run_phyk(src)
 
     def test_next_program_starts_clean(self):
@@ -259,11 +314,13 @@ class TestNameCollisions:
         assert ast[0][-1] == 1
 
     def test_attributes_are_separate(self):
-        # the field `x²` and the parameter `x_sq` cannot be confused
-        src = ("p.x²\nx_sq: ℝ = 1.0\n")
-        parser.parse(src, lexer=lexer)
-        with pytest.raises(SyntaxError):
-            parser.parse("p.x²\np.x_sq\n", lexer=lexer)
+        # the field `x²` and the variable `x_sq` cannot be confused
+        src = ("class A:\n    x²: ℝ\n"
+               "    def f(y: ℝ): ℝ:\n        return this.x² + y\n"
+               "a: A = A(1.0)\n"
+               "x_sq: ℝ = 5.0\n"
+               "y: ℝ = a.f(2.0) + a.x² + x_sq\n")
+        assert float(run_phyk(src)["y"]) == 9.0
 
     def test_square_in_solve_is_an_exponent(self):
         parser.parse("x_sq: ℝ = 4.0\nsolve x : ℤ where x² == 4\n", lexer=lexer)
@@ -275,12 +332,20 @@ class TestNameCollisions:
             "def h²(x: ℝ): ℝ:\n    return x\n"
             "def f(x: ℝ): ℝ:\n    return h²(x)\n",
             encoding="utf-8")
+        main = str(tmp_path / "main.phyk")
 
-        def load(src):
-            symbol_table.clear()
-            ast = parser.parse(src, lexer=lexer)
-            return resolve_imports(ast, tmp_path / "main.phyk", lexer.names)
-
-        load("from helpers import f\nf(1.0)\n")
-        with pytest.raises(SyntaxError, match="line 2.*'helpers', line 1"):
-            load("from helpers import f\nh_sq: ℝ = f(1.0)\n")
+        ns = run_phyk("from helpers import f\ny: ℝ = f(1.0)\n", main)
+        assert float(ns["y"]) == 1.0
+        # one definition, imported with the other spelling
+        ns = run_phyk("from helpers import h_sq, f\ny: ℝ = h_sq(f(1.0))\n",
+                      main)
+        assert float(ns["y"]) == 1.0
+        # a local name does not reach it
+        ns = run_phyk(
+            "from helpers import f\n"
+            "def g(h_sq: ℝ): ℝ:\n    return f(h_sq)\n"
+            "y: ℝ = g(3.0)\n", main)
+        assert float(ns["y"]) == 3.0
+        with pytest.raises(SyntaxError,
+                           match="line 2.*module 'helpers', line 1"):
+            run_phyk("from helpers import f\nh_sq: ℝ = f(1.0)\n", main)
