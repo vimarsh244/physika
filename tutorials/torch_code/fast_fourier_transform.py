@@ -5,6 +5,7 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import _math_tensor
+from physika.runtime import concat
 from physika.runtime import compute_grad
 from physika.runtime import _physika_index
 from physika.runtime import _loop_range
@@ -31,7 +32,7 @@ def ct_fft(x, s):
     twiddle = torch.stack([(torch.cos(_math_tensor((((2 * π) * k) / s))) - (1j * torch.sin(_math_tensor((((2 * π) * k) / s))))) for _fi_k, k in _loop_range(0, int(half_size))])
     first_half = torch.stack([(E[int(_fi_k)] + (twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
     second_half = torch.stack([(E[int(_fi_k)] - (twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
-    return torch.cat([first_half, second_half])
+    return concat(first_half, second_half)
 
 def ict_fft(X, total_size):
     s = len(X)
@@ -45,7 +46,7 @@ def ict_fft(X, total_size):
     inv_twiddle = torch.stack([(torch.cos(_math_tensor((((2 * π) * k) / s))) + (1j * torch.sin(_math_tensor((((2 * π) * k) / s))))) for _fi_k, k in _loop_range(0, int(half_size))])
     first_half = torch.stack([(E[int(_fi_k)] + (inv_twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
     second_half = torch.stack([(E[int(_fi_k)] - (inv_twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
-    combined = torch.cat([first_half, second_half])
+    combined = concat(first_half, second_half)
     if s == total_size:
         return (combined / total_size)
     return combined

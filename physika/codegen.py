@@ -302,7 +302,7 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
     imports = ["from physika.runtime import print"]
     if any(ast_uses_func(unified_ast, name) for name in UNARY_MATH):
         imports.append("from physika.runtime import _math_tensor")
-    for name in ("tanh", "imag", "atan2"):
+    for name in ("tanh", "imag", "atan2", "reshape", "concat"):
         if name not in unified_ast["functions"] and ast_uses_func(
                 unified_ast, name):
             imports.append(f"from physika.runtime import {name}")
