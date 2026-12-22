@@ -44,8 +44,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                      help="type check and generate code, but do not run it")
     cli.add_argument("--verbose",
                      action="store_true",
-                     help="also list what the CIC checker left to the "
-                     "fallback type checker")
+                     help="also list what the CIC checker did not verify")
     args = cli.parse_args(argv)
 
     source_file_path = args.file.resolve()
@@ -106,10 +105,12 @@ def main(argv: Optional[List[str]] = None) -> None:
                 print(f"    - {e}")
 
         deferred = cic_result.get("deferred", [])
-        if args.verbose and deferred:
-            print(f"(CIC: {len(deferred)} definition(s) or statement(s) use "
-                  "constructs it does not support yet; checked by the HM type "
-                  "checker instead)")
+        if deferred:
+            hint = "" if args.verbose else "; --verbose lists them"
+            print(f"(CIC: {len(deferred)} definition(s) or statement(s) not "
+                  "verified, left to the fallback type checker"
+                  f"{hint})")
+        if args.verbose:
             for note in deferred:
                 print(f"    - {note}")
 
