@@ -226,6 +226,7 @@ class _Importer:
         source = path.read_text(encoding="utf-8")
         saved_symbols = symbol_table.copy()
         saved_lineno = lexer.lexer.lineno
+        importer, lexer.module = lexer.module, path.stem
         symbol_table.clear()
         lexer.lexer.lineno = 1
         try:
@@ -235,6 +236,7 @@ class _Importer:
             symbol_table.clear()
             symbol_table.update(saved_symbols)
             lexer.lexer.lineno = saved_lineno
+            lexer.module = importer
 
     def _load(self, path: Path) -> _Module:
         if path in self.modules:
@@ -466,6 +468,8 @@ class _Importer:
                 if definition in self._copied:
                     names.append(definition.name)
                 for name in names:
+                    if name == definition.name:
+                        name = definition.name  # knows its spelling and line
                     symbol_table[name] = rename_definition(
                         item.node, self._renaming(module, item))
                     program.append((item.tag, name))

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Collection, Literal, Union, cast, Optional
 from physika.utils.macro_utils import declared_names, subnodes
+from physika.utils.name_check import check_names
 from physika.utils.print_utils import print_unified_ast
 from physika.elf import REGISTRY
 from physika.units import infer_unit, unit_to_str, UnitError
@@ -2131,6 +2132,7 @@ def build_unified_ast(
     by the parser) with the ``symbol_table`` (function and class
     definitions accumulated during parsing) into a single dict with
     three sections: ``"functions"``, ``"classes"``, and ``"program"``.
+    Names that would clash in the generated code are rejected.
 
     Parameters
     ----------
@@ -2176,6 +2178,8 @@ def build_unified_ast(
     for stmt in program_ast:
         if stmt is not None:
             unified["program"].append(stmt)
+
+    check_names(unified)
 
     if print_ast:
         print("\n=== UNIFIED AST ===")

@@ -1493,7 +1493,7 @@ Mathematical Alphanumeric Symbols
      - Mathematical Sans-Serif Italic Capital L
    * - 𝜕
      - U+1D715
-     - Mathematical Italic Partial Differential
+     - Mathematical Italic Partial Differential (renamed to ``partial_``)
 
 
 Additional Identifier Characters
@@ -1501,21 +1501,68 @@ Additional Identifier Characters
 
 .. list-table::
    :header-rows: 1
-   :widths: 10 15 30
+   :widths: 10 15 30 20
 
    * - Symbol
      - Unicode
      - Name
+     - Renamed To
    * - ᵢ
      - U+1D62
      - Latin Subscript Small Letter I
+     -
+   * - ◌̄
+     - U+0304
+     - Combining Macron (bar, e.g - x̄)
+     - ``_bar``
+   * - ◌̂
+     - U+0302
+     - Combining Circumflex Accent (hat, e.g - m̂)
+     - ``_hat``
    * - ◌̇
      - U+0307
      - Combining Dot Above (e.g - q̇)
+     -
    * - ◌̈
      - U+0308
      - Combining Diaeresis (e.g - q̈)
+     -
 
+A letter that Unicode also has with the mark built in, such as Ā (U+0100) or
+ê (U+00EA), can be written either way: both are the same name.
+
+.. code-block:: text
+
+   x̄ : ℝ = 2.0          # x_bar in the generated code
+   m̂ : ℝ = x̄ / 0.9      # m_hat
+
+Names with the same renamed form
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``x²`` and ``x_sq`` both become ``x_sq`` in the generated Python code, and
+``𝘓`` and ``L`` are one identifier to Python. Two such spellings in the same
+scope are rejected, as one would replace the other:
+
+.. code-block:: text
+
+   x² : ℝ = 1.0
+   x_sq : ℝ = 2.0
+   # SyntaxError: 'x²' (line 1) and 'x_sq' (line 2) are both compiled to
+   # 'x_sq'; use one spelling or rename one of them
+
+A function is a scope of its own, so a Lagrangian can have a length as its
+parameter:
+
+.. code-block:: text
+
+   def 𝘓(θ: ℝ, ω: ℝ, L: ℝ): ℝ:
+       return 0.5 * L**2 * ω**2 + 9.81 * L * cos(θ)
+
+It is an error if a function with a parameter or local variable ``L`` also calls
+``𝘓``, because the call would reach the local ``L``. The definitions that
+imports bring in share the scope of the program. The fields and methods of a
+class are compared with each other, and with the names its methods use. ``p.x²``
+is rejected if the only classes with such a field call it ``x_sq``.
 
 
 Modifier letters

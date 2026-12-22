@@ -1,6 +1,7 @@
 import ply.lex as lex
 from ply.lex import TOKEN
-from physika.utils.lexer_utils import ASCII_TYPES, mangle_identifier
+from physika.utils.lexer_utils import (ASCII_TYPES, Name,
+                                       precomposed_letters)
 
 tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
           "TIMES", "DIVIDE", "INTDIV", "MATMUL", "POWER", "EQUALS", "EQEQ",
@@ -70,9 +71,12 @@ t_NABLA = r"∇"
 t_SUMMATION = r"∑"
 t_PIPE = r"\|"
 
+# combining macron, circumflex, dot above and diaeresis: x̄ x̂ ẋ ẍ
+MARKS = "\u0302\u0304\u0307\u0308"
 
+
+@TOKEN(rf"λ(?![{MARKS}])")
 def t_LAMBDA(t):
-    r"λ"
     return t
 
 
@@ -166,8 +170,10 @@ GREEK = r"\u0391-\u03A9\u03B1-\u03C9"
 MATH = r"\U0001D40B\U0001D613\U0001D715"
 SPECIAL = r"\u210F\u2202"
 
-ID_START = LETTERS + GREEK + MATH + SPECIAL
-ID_CONT = ID_START + r"0-9\u0307\u0308\u00B2\u2044\u1D62"
+PRECOMPOSED = precomposed_letters(MARKS)  # Ā, ê, ẋ, ... as one character
+
+ID_START = LETTERS + GREEK + MATH + SPECIAL + PRECOMPOSED
+ID_CONT = ID_START + MARKS + r"0-9\u00B2\u2044\u1D62"
 
 
 @TOKEN(rf"[{ID_START}][{ID_CONT}]*")
@@ -184,7 +190,7 @@ def t_ID(t):
         t.type = reserved.get(t.value, "ID")
     if t.type == "ID":
         t.raw = t.value  # as written, before mangling (`x²`)
-        t.value = mangle_identifier(t.value)
+        t.value = Name.written(t.raw, t.lineno)
     return t
 
 
@@ -208,12 +214,14 @@ class IndentLexer:
         self.last_type = None  # Type of the last token returned
         # indentation of the `solve` statement being lexed, None outside one
         self.solve_indent = None
+        self.module = ""  # imported module being parsed, "" for the program
 
     def input(self, data):
         # Ensure file ends with newline for proper DEDENT handling
         if not data.endswith('\n'):
             data += '\n'
         self.lexer.input(data)
+        self.lexer.lineno = 1
         self.indent_stack = [0]
         self.token_queue = []
         self.pending_newline = None
@@ -224,6 +232,10 @@ class IndentLexer:
 
     def token(self):
         tok = self._token()
+        if tok and tok.type == "ID":
+            if not isinstance(tok.value, Name):  # `solve` or `where`
+                tok.value = Name.written(tok.value, tok.lineno)
+            tok.value.module = self.module
         self.last_type = tok.type if tok else None
         return tok
 
@@ -255,7 +267,7 @@ class IndentLexer:
                 and len(tok.raw) > 1):
             # inside a solve statement a trailing `²` is an exponent,
             # `x²` = `x**2`; elsewhere `x²` is a name (`x_sq`)
-            tok.value = mangle_identifier(tok.raw[:-1])
+            tok.value = Name.written(tok.raw[:-1], tok.lineno)
             for type_, value in (("POWER", "**"), ("NUMBER", 2)):
                 extra = lex.LexToken()
                 extra.type, extra.value = type_, value
