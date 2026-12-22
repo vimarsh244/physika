@@ -9,6 +9,7 @@ from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def len1d(x):
@@ -25,7 +26,7 @@ def linear(x, W, b):
     in_dim = len1d(x)
     col = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(1))]) for _fi_i in range(int(in_dim))])
     col[:, int(0)] = x
-    res = (W @ col)
+    res = phyk_matmul(W, col)
     return (res[:, int(0)] + b)
 
 def flatten(img, rows, cols):

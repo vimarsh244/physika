@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d_array(len):
@@ -91,13 +92,13 @@ def adjoint_grad(θ):
         state = phyk_stack([u1, v1, u2, v2])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
-        L = L + (s @ J_theta)
+        L = L + phyk_matmul(s, J_theta)
         r1 = ((u1_array[int(idx)] - true_u1[int(idx)]) / m)
         r2 = ((v1_array[int(idx)] - true_v1[int(idx)]) / m)
         r3 = ((u2_array[int(idx)] - true_u2[int(idx)]) / m)
         r4 = ((v2_array[int(idx)] - true_v2[int(idx)]) / m)
         residual = phyk_stack([r1, r2, r3, r4])
-        s = (residual + (s @ J_state))
+        s = (residual + phyk_matmul(s, J_state))
     return L
 
 # === Program ===

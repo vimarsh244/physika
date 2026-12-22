@@ -8,6 +8,7 @@ from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
+from physika.runtime import phyk_matmul
 
 # === Classes ===
 class Conv1d(nn.Module):
@@ -20,7 +21,7 @@ class Conv1d(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        z = ((self.W @ x) + self.b)
+        z = (phyk_matmul(self.W, x) + self.b)
         return z
 
     def update_params(self, lr, learnable_grads):
@@ -43,9 +44,9 @@ class MLP(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        z1 = ((self.W1 @ x) + self.b1)
+        z1 = (phyk_matmul(self.W1, x) + self.b1)
         a1 = torch.nn.functional.gelu(z1)
-        z2 = ((self.W2 @ a1) + self.b2)
+        z2 = (phyk_matmul(self.W2, a1) + self.b2)
         return z2
 
     def update_params(self, lr, learnable_grads):

@@ -7,6 +7,7 @@ from physika.runtime import print
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d_array(len):
@@ -113,8 +114,8 @@ def adjoint_grad(θ):
         state = phyk_stack([w1, w2, w3, w4, w5, w6, w7])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
-        L = L + (s @ J_theta)
-        s = (s @ J_state)
+        L = L + phyk_matmul(s, J_theta)
+        s = phyk_matmul(s, J_state)
     return L
 
 # === Program ===

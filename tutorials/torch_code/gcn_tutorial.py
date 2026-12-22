@@ -9,6 +9,7 @@ from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -69,7 +70,7 @@ def normalize_adj(A):
     deg = phyk_stack([get_sum_of_1d_array(A_plus[int(_fi_i)]) for _fi_i in range(int(sz))])
     d_inv_sqrt = phyk_stack([(1.0 / torch.sqrt(phyk_math_arg(deg[int(_fi_i)]))) for _fi_i in range(int(sz))])
     D = diag_matrix(d_inv_sqrt)
-    return ((D @ A_plus) @ D)
+    return phyk_matmul(phyk_matmul(D, A_plus), D)
 
 def masked_graph_sum_pool(H, sz):
     cols = get_1d_array_length(H[int(0)])
@@ -106,9 +107,9 @@ class GCNModel(nn.Module):
         H = torch.as_tensor(H, device=DEVICE).to(torch.get_default_dtype())
         sz = torch.as_tensor(sz, device=DEVICE).to(torch.get_default_dtype())
         A_hat = normalize_adj(A)
-        H1 = sigma((A_hat @ (H @ self.W1)))
+        H1 = sigma(phyk_matmul(A_hat, phyk_matmul(H, self.W1)))
         pooled = masked_graph_sum_pool(H1, sz)
-        pred = (pooled @ self.W2)
+        pred = phyk_matmul(pooled, self.W2)
         return pred
 
     def train(self, epochs, lr):

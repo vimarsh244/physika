@@ -605,7 +605,7 @@ def ast_to_torch_expr(node: ASTNode,
     elif op == "matmul":
         left = ast_to_torch_expr(node[1], indent, current_loop_var)
         right = ast_to_torch_expr(node[2], indent, current_loop_var)
-        return f"({left} @ {right})"
+        return f"phyk_matmul({left}, {right})"
 
     elif op == "pow":
         left = ast_to_torch_expr(node[1], indent, current_loop_var)

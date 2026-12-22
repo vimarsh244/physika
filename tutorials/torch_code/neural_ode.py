@@ -9,6 +9,7 @@ from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d_array(len):
@@ -140,8 +141,8 @@ class ODEFunc(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        h1 = tanh(((self.W1 @ x) + self.B1))
-        out = ((self.W2 @ h1) + self.B2)
+        h1 = tanh((phyk_matmul(self.W1, x) + self.B1))
+        out = (phyk_matmul(self.W2, h1) + self.B2)
         return out
 
 class AdamOptimizer(nn.Module):

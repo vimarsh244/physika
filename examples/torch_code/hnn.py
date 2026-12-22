@@ -9,6 +9,7 @@ from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def hamiltonian(x):
@@ -48,7 +49,7 @@ class HamiltonianNet(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype()).requires_grad_(True)
-        H = ((self.W2 @ tanh(((self.W1 @ x) + self.b1))) + self.b2)
+        H = (phyk_matmul(self.W2, tanh((phyk_matmul(self.W1, x) + self.b1))) + self.b2)
         partial_H_over_partial_x = compute_grad(H, x)
         partial_h_over_partial_q = partial_H_over_partial_x[int(0), int(0)]
         partial_h_over_partial_p = partial_H_over_partial_x[int(1), int(0)]

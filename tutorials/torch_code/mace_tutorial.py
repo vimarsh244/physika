@@ -8,6 +8,7 @@ from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def one_hot(numbers, table):
@@ -43,7 +44,7 @@ def neighbor_search(positions, cutoff):
     return edge_index
 
 def node_embedding(node_attrs, w):
-    return ((node_attrs @ w) / torch.sqrt(phyk_math_arg(num_elements)))
+    return (phyk_matmul(node_attrs, w) / torch.sqrt(phyk_math_arg(num_elements)))
 
 def edge_vectors(positions, edge_index):
     num_edges = len(edge_index[int(0)])
@@ -111,16 +112,16 @@ def spherical_harmonics(vectors, lengths):
     return edge_attrs
 
 def linear_up(node_feats, w):
-    return ((node_feats @ w) / torch.sqrt(phyk_math_arg(num_channels)))
+    return (phyk_matmul(node_feats, w) / torch.sqrt(phyk_math_arg(num_channels)))
 
 def silu(x):
     return ((silu_norm * x) / (1.0 + torch.exp(phyk_math_arg((-x)))))
 
 def radial_mlp(edge_feats, w1, w2, w3, w4):
-    h1 = silu(((edge_feats @ w1) / torch.sqrt(phyk_math_arg(num_bessel))))
-    h2 = silu(((h1 @ w2) / torch.sqrt(phyk_math_arg(radial_hidden))))
-    h3 = silu(((h2 @ w3) / torch.sqrt(phyk_math_arg(radial_hidden))))
-    return ((h3 @ w4) / torch.sqrt(phyk_math_arg(radial_hidden)))
+    h1 = silu((phyk_matmul(edge_feats, w1) / torch.sqrt(phyk_math_arg(num_bessel))))
+    h2 = silu((phyk_matmul(h1, w2) / torch.sqrt(phyk_math_arg(radial_hidden))))
+    h3 = silu((phyk_matmul(h2, w3) / torch.sqrt(phyk_math_arg(radial_hidden))))
+    return (phyk_matmul(h3, w4) / torch.sqrt(phyk_math_arg(radial_hidden)))
 
 def conv_tp(node_feats_up, edge_attrs, tp_weights, edge_index):
     num_edges = len(edge_attrs)
@@ -149,10 +150,10 @@ def neighbor_sum(mji, edge_index, num_atoms):
 def linear(message, w0, w1, w2, w3):
     num_atoms = len(message)
     out = torch.zeros(int(num_atoms), int(num_channels), int(16), device=DEVICE)
-    out[:, :, int(0):int(1)] = ((w0 @ message[:, :, int(0):int(1)]) / torch.sqrt(phyk_math_arg(num_channels)))
-    out[:, :, int(1):int(4)] = ((w1 @ message[:, :, int(1):int(4)]) / torch.sqrt(phyk_math_arg(num_channels)))
-    out[:, :, int(4):int(9)] = ((w2 @ message[:, :, int(4):int(9)]) / torch.sqrt(phyk_math_arg(num_channels)))
-    out[:, :, int(9):int(16)] = ((w3 @ message[:, :, int(9):int(16)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(0):int(1)] = (phyk_matmul(w0, message[:, :, int(0):int(1)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(1):int(4)] = (phyk_matmul(w1, message[:, :, int(1):int(4)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(4):int(9)] = (phyk_matmul(w2, message[:, :, int(4):int(9)]) / torch.sqrt(phyk_math_arg(num_channels)))
+    out[:, :, int(9):int(16)] = (phyk_matmul(w3, message[:, :, int(9):int(16)]) / torch.sqrt(phyk_math_arg(num_channels)))
     return (out / avg_num_neighbors)
 
 def B_features_1(A, U):
@@ -160,7 +161,7 @@ def B_features_1(A, U):
     num_paths = len(U[int(0)])
     B1 = torch.zeros(int(num_atoms), int(num_channels), int(num_paths), device=DEVICE)
     for atom in range(int(0), int(num_atoms)):
-        B1[int(atom)] = (A[int(atom)] @ U)
+        B1[int(atom)] = phyk_matmul(A[int(atom)], U)
     return B1
 
 def B_features_2(A, U):
@@ -169,7 +170,7 @@ def B_features_2(A, U):
     B2 = torch.zeros(int(num_atoms), int(num_channels), int(num_paths), device=DEVICE)
     for atom in range(int(0), int(num_atoms)):
         for i in range(int(0), int(16)):
-            M = (A[int(atom)] @ U[int(i)])
+            M = phyk_matmul(A[int(atom)], U[int(i)])
             for p in range(int(0), int(num_paths)):
                 B2[int(atom), :, int(p)] = (B2[int(atom), :, int(p)] + (A[int(atom), :, int(i)] * M[:, int(p)]))
     return B2
@@ -181,7 +182,7 @@ def B_features_3(A, U):
     for atom in range(int(0), int(num_atoms)):
         for i in range(int(0), int(16)):
             for j in range(int(0), int(16)):
-                M = (A[int(atom)] @ U[int(i), int(j)])
+                M = phyk_matmul(A[int(atom)], U[int(i), int(j)])
                 for p in range(int(0), int(num_paths)):
                     B3[int(atom), :, int(p)] = (B3[int(atom), :, int(p)] + ((A[int(atom), :, int(i)] * A[int(atom), :, int(j)]) * M[:, int(p)]))
     return B3
@@ -190,11 +191,11 @@ def weighted_sum(B1, B2, B3, node_attrs, wp1, wp2, wp3):
     num_atoms = len(B1)
     m = torch.zeros(int(num_atoms), int(num_channels), device=DEVICE)
     for p in range(int(0), int(len(B1[int(0), int(0)]))):
-        m = (m + ((node_attrs @ wp1[:, int(p), :]) * B1[:, :, int(p)]))
+        m = (m + (phyk_matmul(node_attrs, wp1[:, int(p), :]) * B1[:, :, int(p)]))
     for p in range(int(0), int(len(B2[int(0), int(0)]))):
-        m = (m + ((node_attrs @ wp2[:, int(p), :]) * B2[:, :, int(p)]))
+        m = (m + (phyk_matmul(node_attrs, wp2[:, int(p), :]) * B2[:, :, int(p)]))
     for p in range(int(0), int(len(B3[int(0), int(0)]))):
-        m = (m + ((node_attrs @ wp3[:, int(p), :]) * B3[:, :, int(p)]))
+        m = (m + (phyk_matmul(node_attrs, wp3[:, int(p), :]) * B3[:, :, int(p)]))
     return m
 
 def scalar_product(A, node_attrs):
@@ -213,27 +214,27 @@ def skip_tp(node_feats, node_attrs, w):
     for atom in range(int(0), int(num_atoms)):
         for z in range(int(0), int(num_elements)):
             if node_attrs[int(atom), int(z)] == 1.0:
-                sc[int(atom)] = ((node_feats[int(atom)] @ w[:, int(z), :]) / torch.sqrt(phyk_math_arg((num_channels * num_elements))))
+                sc[int(atom)] = (phyk_matmul(node_feats[int(atom)], w[:, int(z), :]) / torch.sqrt(phyk_math_arg((num_channels * num_elements))))
     return sc
 
 def node_update(m, sc, wp):
-    return (((m @ wp) / torch.sqrt(phyk_math_arg(num_channels))) + sc)
+    return ((phyk_matmul(m, wp) / torch.sqrt(phyk_math_arg(num_channels))) + sc)
 
 def node_update_vectors(mv, wp):
     num_atoms = len(mv)
     out = torch.zeros(int(num_atoms), int(num_channels), int(3), device=DEVICE)
     for atom in range(int(0), int(num_atoms)):
-        out[int(atom)] = ((wp @ mv[int(atom)]) / torch.sqrt(phyk_math_arg(num_channels)))
+        out[int(atom)] = (phyk_matmul(wp, mv[int(atom)]) / torch.sqrt(phyk_math_arg(num_channels)))
     return out
 
 def readout(node_feats, w):
-    return ((node_feats @ w) / torch.sqrt(phyk_math_arg(num_channels)))
+    return (phyk_matmul(node_feats, w) / torch.sqrt(phyk_math_arg(num_channels)))
 
 def linear_up_vectors(node_vecs, w):
     num_atoms = len(node_vecs)
     out = torch.zeros(int(num_atoms), int(num_channels), int(3), device=DEVICE)
     for atom in range(int(0), int(num_atoms)):
-        out[int(atom)] = ((w @ node_vecs[int(atom)]) / torch.sqrt(phyk_math_arg(num_channels)))
+        out[int(atom)] = (phyk_matmul(w, node_vecs[int(atom)]) / torch.sqrt(phyk_math_arg(num_channels)))
     return out
 
 def neighbor_sum_second(mji, edge_index, num_atoms):
@@ -256,22 +257,22 @@ def conv_tp_second(up, up_vecs, edge_attrs, tp_weights, edge_index):
         y1[:, int(0)] = edge_attrs[int(edge), int(1):int(4)]
         y2[:, int(0)] = edge_attrs[int(edge), int(4):int(9)]
         y3[:, int(0)] = edge_attrs[int(edge), int(9):int(16)]
-        d = (v @ y1)
+        d = phyk_matmul(v, y1)
         mji[int(edge), :, int(0)] = ((tp_weights[int(edge), int(0):int(128)] * s) * edge_attrs[int(edge), int(0)])
         mji[int(edge), :, int(1)] = ((tp_weights[int(edge), int(128):int(256)] * d[:, int(0)]) / torch.sqrt(phyk_math_arg(3.0)))
         for m in range(int(0), int(3)):
-            a = (v @ (cg_121[:, :, int(m)] @ y2))
+            a = phyk_matmul(v, phyk_matmul(cg_121[:, :, int(m)], y2))
             mji[int(edge), :, int((2 + m))] = ((tp_weights[int(edge), int(256):int(384)] * s) * y1[int(m), int(0)])
             mji[int(edge), :, int((5 + m))] = ((tp_weights[int(edge), int(384):int(512)] * v[:, int(m)]) * edge_attrs[int(edge), int(0)])
             mji[int(edge), :, int((8 + m))] = ((tp_weights[int(edge), int(512):int(640)] * torch.sqrt(phyk_math_arg(3.0))) * a[:, int(0)])
         for m in range(int(0), int(5)):
-            b = (v @ (cg_112[:, :, int(m)] @ y1))
-            c = (v @ (cg_132[:, :, int(m)] @ y3))
+            b = phyk_matmul(v, phyk_matmul(cg_112[:, :, int(m)], y1))
+            c = phyk_matmul(v, phyk_matmul(cg_132[:, :, int(m)], y3))
             mji[int(edge), :, int((11 + m))] = ((tp_weights[int(edge), int(640):int(768)] * s) * y2[int(m), int(0)])
             mji[int(edge), :, int((16 + m))] = ((tp_weights[int(edge), int(768):int(896)] * torch.sqrt(phyk_math_arg(5.0))) * b[:, int(0)])
             mji[int(edge), :, int((21 + m))] = ((tp_weights[int(edge), int(896):int(1024)] * torch.sqrt(phyk_math_arg(5.0))) * c[:, int(0)])
         for m in range(int(0), int(7)):
-            d3 = (v @ (cg_123[:, :, int(m)] @ y2))
+            d3 = phyk_matmul(v, phyk_matmul(cg_123[:, :, int(m)], y2))
             mji[int(edge), :, int((26 + m))] = ((tp_weights[int(edge), int(1024):int(1152)] * s) * y3[int(m), int(0)])
             mji[int(edge), :, int((33 + m))] = ((tp_weights[int(edge), int(1152):int(1280)] * torch.sqrt(phyk_math_arg(7.0))) * d3[:, int(0)])
     return mji
@@ -279,15 +280,15 @@ def conv_tp_second(up, up_vecs, edge_attrs, tp_weights, edge_index):
 def linear_second(message, w0, w1, w2, w3, w4, w5, w6, w7, w8, w9):
     num_atoms = len(message)
     out = torch.zeros(int(num_atoms), int(num_channels), int(16), device=DEVICE)
-    out[:, :, int(0):int(1)] = (((w0 @ message[:, :, int(0):int(1)]) + (w1 @ message[:, :, int(1):int(2)])) / torch.sqrt(phyk_math_arg(256.0)))
-    out[:, :, int(1):int(4)] = ((((w2 @ message[:, :, int(2):int(5)]) + (w3 @ message[:, :, int(5):int(8)])) + (w4 @ message[:, :, int(8):int(11)])) / torch.sqrt(phyk_math_arg(384.0)))
-    out[:, :, int(4):int(9)] = ((((w5 @ message[:, :, int(11):int(16)]) + (w6 @ message[:, :, int(16):int(21)])) + (w7 @ message[:, :, int(21):int(26)])) / torch.sqrt(phyk_math_arg(384.0)))
-    out[:, :, int(9):int(16)] = (((w8 @ message[:, :, int(26):int(33)]) + (w9 @ message[:, :, int(33):int(40)])) / torch.sqrt(phyk_math_arg(256.0)))
+    out[:, :, int(0):int(1)] = ((phyk_matmul(w0, message[:, :, int(0):int(1)]) + phyk_matmul(w1, message[:, :, int(1):int(2)])) / torch.sqrt(phyk_math_arg(256.0)))
+    out[:, :, int(1):int(4)] = (((phyk_matmul(w2, message[:, :, int(2):int(5)]) + phyk_matmul(w3, message[:, :, int(5):int(8)])) + phyk_matmul(w4, message[:, :, int(8):int(11)])) / torch.sqrt(phyk_math_arg(384.0)))
+    out[:, :, int(4):int(9)] = (((phyk_matmul(w5, message[:, :, int(11):int(16)]) + phyk_matmul(w6, message[:, :, int(16):int(21)])) + phyk_matmul(w7, message[:, :, int(21):int(26)])) / torch.sqrt(phyk_math_arg(384.0)))
+    out[:, :, int(9):int(16)] = ((phyk_matmul(w8, message[:, :, int(26):int(33)]) + phyk_matmul(w9, message[:, :, int(33):int(40)])) / torch.sqrt(phyk_math_arg(256.0)))
     return (out / avg_num_neighbors)
 
 def readout2(node_feats, w1, w2):
-    hidden = silu(((node_feats @ w1) / torch.sqrt(phyk_math_arg(num_channels))))
-    return ((hidden @ w2) / torch.sqrt(phyk_math_arg(16.0)))
+    hidden = silu((phyk_matmul(node_feats, w1) / torch.sqrt(phyk_math_arg(num_channels))))
+    return (phyk_matmul(hidden, w2) / torch.sqrt(phyk_math_arg(16.0)))
 
 def mace_energy(positions, numbers):
     num_atoms = len(positions)
@@ -313,7 +314,7 @@ def mace_energy(positions, numbers):
     sc2 = skip_tp(node_feats1, node_attrs, w2_sc)
     node_feats2 = node_update(weighted_sum(B_features_1(message2, U1), B_features_2(message2, U2), B_features_3(message2, U3), node_attrs, w2_prod1, w2_prod2, w2_prod3), sc2, w2_p)
     node_energies2 = readout2(node_feats2, w2_ro1, w2_ro2)
-    atom_energies = (node_attrs @ atomic_energies)
+    atom_energies = phyk_matmul(node_attrs, atomic_energies)
     energy = ((torch.sum(phyk_math_arg(atom_energies)) + (scale * (torch.sum(phyk_math_arg(node_energies)) + torch.sum(phyk_math_arg(node_energies2))))) + (shift * num_atoms))
     return energy
 
