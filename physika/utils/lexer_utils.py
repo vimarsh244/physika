@@ -52,6 +52,30 @@ def mangle_identifier(name: str) -> str:
     return "".join(_MANGLE.get(ch, ch) for ch in name)
 
 
+def without_power(name: str, suffix: str) -> str:
+    """
+    Remove a power suffix from a name and, if it has one, its spelling.
+
+    Examples
+    --------
+    >>> from physika.utils.lexer_utils import Name, without_power
+    >>> base = without_power(Name.written("x̄²", 3), "_sq")
+    >>> base, base.spelling == "x̄"
+    ('x_bar', True)
+    >>> without_power("r_sq", "_sq"), without_power("r", "_sq")
+    ('r', 'r')
+    """
+    if not name.endswith(suffix):
+        return name
+    if not isinstance(name, Name):
+        return name.removesuffix(suffix)
+    written = name.spelling
+    for char, (mangled, _) in POWERS.items():
+        if mangled == suffix:
+            written = written.removesuffix(char).removesuffix(suffix)
+    return Name.written(written, name.line, name.module)
+
+
 def resolve_powers(node: Any, declared: set[str]) -> Any:
     """
     Resolve mangled superscript identifiers into power expressions.
@@ -97,7 +121,7 @@ def resolve_powers(node: Any, declared: set[str]) -> Any:
     if node[0] == "var":
         name = node[1]
         for suffix, exponent in POWERS.values():
-            base = name.removesuffix(suffix)
+            base = without_power(name, suffix)
             if base != name and name not in declared and base in declared:
                 # match the node your parser builds for `r**2`
                 return ("pow", ("var", base), ("num", float(exponent)))
@@ -108,7 +132,7 @@ def resolve_powers(node: Any, declared: set[str]) -> Any:
         obj, name = node[1], node[2]
         if obj == ("var", "this"):
             for suffix, exponent in POWERS.values():
-                base = name.removesuffix(suffix)
+                base = without_power(name, suffix)
                 if base != name and name not in declared and base in declared:
                     return (
                         "pow",
@@ -248,74 +272,42 @@ def precomposed_letters(marks: str) -> str:
     return "".join(found)
 
 
-class NameTable:
+class Name(str):
     """
-    Spellings of the names in one program, keyed by generated Python name.
+    An identifier of the generated code that remembers how it was written.
 
-    Several spellings can lead to the same Python name: ``x²`` and
-    ``x_sq`` by ``mangle_identifier``, ``𝘓`` and ``L`` because Python
-    applies NFKC normalisation to identifiers. Using two of them in one
-    program would silently merge two variables, so ``add`` rejects it.
+    It is the plain mangled string everywhere in the AST; only
+    ``check_names`` looks at the attributes.
+
+    Attributes
+    ----------
+    spelling : str
+        The name in the program, with combining marks (``Ā`` is ``A`` and
+        U+0304, however the file stores it).
+    line : int
+        Line of this use.
+    module : str
+        The imported module it is from, empty for the program itself.
 
     Examples
     --------
-    >>> names = NameTable()
-    >>> names.add("x²", "line 1")
-    >>> names.add("x²", "line 2")
-    >>> names.add("x_sq", "line 3")
-    Traceback (most recent call last):
-        ...
-    SyntaxError: 'x²' (line 1) and 'x_sq' (line 3) are both compiled to \
-'x_sq'; use one spelling or rename one of them
+    >>> name = Name.written("x²", 3)
+    >>> name, name.spelling, name.line
+    ('x_sq', 'x²', 3)
     """
 
-    def __init__(self) -> None:
-        self._seen: dict = {}  # Python name -> (spelling, where)
+    spelling: str
+    line: int
+    module: str
 
-    def add(self, spelling: str, where: str) -> None:
-        """
-        Record a use of a name.
-
-        Parameters
-        ----------
-        spelling : str
-            The name as written in the program.
-        where : str
-            Position to show in the error message, e.g. ``"line 3"``.
-
-        Raises
-        ------
-        SyntaxError
-            If another spelling of the same Python name was recorded.
-        """
-        # precomposed and combining forms are the same spelling
-        written = unicodedata.normalize("NFD", spelling)
-        key = python_name(mangle_identifier(written))
-        first, first_where = self._seen.setdefault(key, (written, where))
-        if first != written:
-            raise SyntaxError(
-                f"'{first}' ({first_where}) and '{written}' ({where}) are "
-                f"both compiled to '{key}'; use one spelling or rename one "
-                "of them")
-
-    def add_imported(self, name: str, module: str,
-                     module_names: "NameTable") -> None:
-        """
-        Record a definition copied from another module into this program.
-
-        Parameters
-        ----------
-        name : str
-            The mangled name of the definition.
-        module : str
-            Module name for the error message.
-        module_names : NameTable
-            The names of that module.
-        """
-        entry = module_names._seen.get(python_name(name))
-        if entry is not None:
-            spelling, where = entry
-            self.add(spelling, f"module '{module}', {where}")
+    @classmethod
+    def written(cls, spelling: str, line: int, module: str = "") -> "Name":
+        """Build the name for an identifier found by the lexer."""
+        name = cls(mangle_identifier(spelling))
+        name.spelling = unicodedata.normalize("NFD", spelling)
+        name.line = line
+        name.module = module
+        return name
 
 
 def python_name(name: str) -> str:

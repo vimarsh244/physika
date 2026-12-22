@@ -1,9 +1,7 @@
 from physika.parser import parser
 from physika.lexer import lexer
 from pathlib import Path
-from typing import Optional
 from physika.parser import symbol_table
-from physika.utils.lexer_utils import NameTable
 import physika
 
 STDLIB_PATH = Path(physika.__file__).resolve().parent / "std"
@@ -131,9 +129,7 @@ def collect_func_dependencies(func_name: str, module_symbols: dict,
     return visited
 
 
-def resolve_imports(local_program_ast: list,
-                    source_file_path: Path,
-                    names: Optional[NameTable] = None) -> list:
+def resolve_imports(local_program_ast: list, source_file_path: Path) -> list:
     """
     Resolve imported Physika symbols from external ``.phyk`` modules.
 
@@ -143,10 +139,6 @@ def resolve_imports(local_program_ast: list,
         Parsed AST nodes of the current Physika source file.
     source_file_path: Path
         current file path
-    names: NameTable, optional
-        Names written in the current file (``lexer.names`` after parsing
-        it). When given, an imported definition whose spelling differs from
-        that of a local name with the same generated name is rejected.
 
     Returns
     -------
@@ -184,8 +176,11 @@ def resolve_imports(local_program_ast: list,
                 source = f.read()
 
             saved_symbols = symbol_table.copy()
-            module_ast = parser.parse(source, lexer=lexer)
-            module_names = lexer.names
+            importer, lexer.module = lexer.module, module_name
+            try:
+                module_ast = parser.parse(source, lexer=lexer)
+            finally:
+                lexer.module = importer
             module_symbols = symbol_table.copy()
             # restore original symbol table
             symbol_table.clear()
@@ -204,9 +199,6 @@ def resolve_imports(local_program_ast: list,
 
                         if name == symbol:
                             found = True
-
-                        if names is not None:
-                            names.add_imported(name, module_name, module_names)
 
                         if module_node in extra_nodes:
                             continue
