@@ -20,7 +20,8 @@ Physika is designed to simplify the representation of equations governing divers
 The `dev` branch already includes PHY-01 through PHY-09. Run `physika` normally
 to use those fixes. Use `physika-patch` to compare the same program before
 and after a fix. Each run uses a temporary copy and leaves your checkout
-unchanged. [PHY-10 through PHY-15](PHYSIKA_BUGS.md) are open findings.
+unchanged. [PHYSIKA_BUGS.md](PHYSIKA_BUGS.md) lists
+the later findings and where each was fixed.
 
 ### Verify the bundled patches
 
