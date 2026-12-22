@@ -8,7 +8,7 @@ import torch.nn as nn
 import torch.optim as optim
 
 from physika.tensors import (  # noqa: F401 (generated code imports them)
-    DEVICE, phyk_math_arg, phyk_params, phyk_stack, phyk_tensor)
+    DEVICE, phyk_math_arg, phyk_params, phyk_range, phyk_stack, phyk_tensor)
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
 

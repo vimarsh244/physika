@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 
 # === Functions ===
@@ -17,7 +18,7 @@ def tanh(z):
 
 def H(J, h, spins, n):
     n = (n - 1)
-    nn_bulk = torch.stack([(spins[int(i)] * spins[int((i + 1))]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    nn_bulk = phyk_stack([(spins[int(_fi_i)] * spins[int((_fi_i + 1))]) for _fi_i in range(int(n))])
     nn_sum = (torch.sum(phyk_math_arg(nn_bulk)) + (spins[int(n)] * spins[int(0)]))
     field_sum = torch.sum(phyk_math_arg(spins))
     return (((-J) * nn_sum) - (h * field_sum))
@@ -45,7 +46,7 @@ class MeanFieldIsing(nn.Module):
         _dist_b_s = torch.distributions.Bernoulli(*phyk_params(p))
         b_s = _dist_b_s.sample((int(n),)).detach()
         log_prob = _dist_b_s.log_prob(b_s)
-        spins = torch.stack([((2.0 * b_s[int(i)]) - 1.0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+        spins = phyk_stack([((2.0 * b_s[int(_fi_i)]) - 1.0) for _fi_i in range(int(n))])
         return (spins, log_prob)
 
     def loss(self, spins, log_prob, J, h, β, size):

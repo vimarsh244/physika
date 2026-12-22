@@ -5,6 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import phyk_tensor
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def unpack_simple_array(arr):
@@ -12,7 +14,7 @@ def unpack_simple_array(arr):
     return a
 
 def return_array(n):
-    results = torch.stack([(i * 1) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 1) for _fi_i, i in phyk_range(0, int(n))])
     return results
 
 def unpack_array_in_function_call(n):
@@ -78,7 +80,7 @@ class Grid(nn.Module):
 
     def compute(self, n):
         this = self
-        arr = torch.stack([self.v for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+        arr = phyk_stack([self.v for _fi_i in range(int(3))])
         total = 0.0
         for k in range(int(0), int(n)):
             a, b, c = arr

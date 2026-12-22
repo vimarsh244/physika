@@ -16,7 +16,8 @@ from physika.elf import REGISTRY
 from physika.units import update_unit_env
 
 # Runtime helpers that place values on DEVICE, imported when used
-DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params")
+DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params",
+                  "phyk_range")
 
 
 def check_reserved_names(code: str) -> None:

@@ -8,10 +8,11 @@ from physika.runtime import atan2
 from physika.runtime import compute_grad
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def zero_array(length):
-    values = torch.stack([(index * 0.0) for _fi_index in range(int(length)) for index in [torch.tensor(float(_fi_index), device=DEVICE)]])
+    values = phyk_stack([(index * 0.0) for _fi_index, index in phyk_range(0, int(length))])
     return values
 
 def morse_model_potential(dissociation_eV, α_inverse_angstrom, equilibrium_angstrom):
@@ -50,7 +51,7 @@ def adam(parameter, gradient_value, first_moment, second_moment, step, learning_
     return phyk_stack([new_parameter, new_first_moment, new_second_moment, (step + 1.0)])
 
 def zero_matrix(rows, columns):
-    values = torch.stack([torch.stack([((index + column_index) * 0.0) for _fi_column_index in range(int(columns)) for column_index in [torch.tensor(float(_fi_column_index), device=DEVICE)]]) for _fi_index in range(int(rows)) for index in [torch.tensor(float(_fi_index), device=DEVICE)]])
+    values = phyk_stack([phyk_stack([((index + column_index) * 0.0) for _fi_column_index, column_index in phyk_range(0, int(columns))]) for _fi_index, index in phyk_range(0, int(rows))])
     return values
 
 def linspace(start, end, number):

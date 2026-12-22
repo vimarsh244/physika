@@ -877,14 +877,8 @@ def ast_to_torch_expr(node: ASTNode,
             (set({current_loop_var}) if current_loop_var else set()))
         active_vars = outer_active | set({loop_var})
         n_code = ast_to_torch_expr(size_expr, indent, outer_active or None)
-        body_code = ast_to_torch_expr(body_expr, indent, active_vars)
-        tmp = f"_fi_{loop_var}"
-        return (
-            f"torch.stack(["
-            f"{body_code} "
-            f"for {tmp} in range(int({n_code})) "
-            f"for {loop_var} in [torch.tensor(float({tmp}), device=DEVICE)]])"  # noqa
-        )
+        return _for_expr_code(loop_var, "0", n_code, body_expr, indent,
+                              active_vars)
 
     elif op == "for_expr_range":
         # for i : ℕ(start, end) → body  — range(start, end), end-exclusive
@@ -899,14 +893,8 @@ def ast_to_torch_expr(node: ASTNode,
         start_code = ast_to_torch_expr(start_expr, indent, outer_active
                                        or None)
         end_code = ast_to_torch_expr(end_expr, indent, outer_active or None)
-        body_code = ast_to_torch_expr(body_expr, indent, active_vars)
-        tmp = f"_fi_{loop_var}"
-        return (
-            f"torch.stack(["
-            f"{body_code} "
-            f"for {tmp} in range(int({start_code}), int({end_code})) "
-            f"for {loop_var} in [torch.tensor(float({tmp}), device=DEVICE)]])"  # noqa
-        )
+        return _for_expr_code(loop_var, start_code, end_code, body_expr,
+                              indent, active_vars)
 
     elif op == "equation_string":
         return repr(node[1])
@@ -929,6 +917,133 @@ def ast_to_torch_expr(node: ASTNode,
     if call_fallback is not None:
         return call_fallback
     return f"/* unknown: {node} */"
+
+
+def _is_exact_index(node: Any, loop_vars: frozenset[str]) -> bool:
+    """
+    Check that ``node`` is integer arithmetic on ``loop_vars`` and literals.
+
+    Such an expression has the same value for Python ``int`` loop indices as
+    for tensor ones. Division, powers and other names are left out: they can
+    round differently or raise where a tensor gives ``inf``.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _is_exact_index
+    >>> _is_exact_index(("add", ("var", "j"), ("num", 1)), frozenset("j"))
+    True
+    >>> _is_exact_index(("div", ("var", "j"), ("num", 2)), frozenset("j"))
+    False
+    """
+    if not isinstance(node, tuple) or not node:
+        return False
+    tag = node[0]
+    if tag == "num":
+        return float(node[1]).is_integer()
+    if tag == "var":
+        return node[1] in loop_vars or node[1].startswith("_fi_")
+    if tag == "imaginary":
+        return "i" in loop_vars
+    if tag == "neg":
+        return _is_exact_index(node[1], loop_vars)
+    if tag == "mod":
+        # the divisor must be known to be nonzero
+        return (node[2][0] == "num" and node[2][1] != 0
+                and _is_exact_index(node[2], loop_vars)
+                and _is_exact_index(node[1], loop_vars))
+    if tag in ("add", "sub", "mul"):
+        return (_is_exact_index(node[1], loop_vars)
+                and _is_exact_index(node[2], loop_vars))
+    return False
+
+
+# Positions of the children that generated code passes through ``int(...)``
+_INT_POSITIONS: dict[str, tuple[int, ...]] = {
+    "index": (2, ),
+    "chain_index": (2, ),
+    "call_index": (3, ),
+    "slice": (2, 3),
+    "index_item": (1, ),
+    "slice_item": (1, 2),
+    "for_expr": (2, ),
+    "for_expr_range": (2, 3),
+}
+
+
+def _use_int_index(node: Any,
+                   loop_vars: frozenset[str],
+                   is_index: bool = False) -> Any:
+    """
+    Replace loop variables by the Python integers ``_fi_<name>`` in indices.
+
+    Only subscripts and loop bounds that are exact integer arithmetic
+    (``_is_exact_index``) change. Everywhere else a loop variable stays the
+    tensor it has always been.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _use_int_index
+    >>> j = ("var", "j")
+    >>> _use_int_index(("mul", ("index", "x", j), j), frozenset("j"))
+    ('mul', ('index', 'x', ('var', '_fi_j')), ('var', 'j'))
+    """
+    if is_index and _is_exact_index(node, loop_vars):
+        if node[0] == "var":
+            name = node[1]
+            return ("var", f"_fi_{name}" if name in loop_vars else name)
+        if node[0] == "imaginary":
+            return ("var", "_fi_i")
+        if node[0] == "num":
+            return node
+        return (node[0], *(_use_int_index(child, loop_vars, True)
+                           for child in node[1:]))
+    if isinstance(node, list):
+        return [_use_int_index(child, loop_vars) for child in node]
+    if isinstance(node, tuple) and node and isinstance(node[0], str):
+        positions = _INT_POSITIONS.get(node[0], ())
+        children = [
+            _use_int_index(child, loop_vars, pos in positions)
+            for pos, child in enumerate(node[:-1])
+        ]
+        if node[0] in ("for_expr", "for_expr_range"):
+            # the body also sees the variable of this nested loop
+            loop_vars = loop_vars | {node[1]}
+        last = len(node) - 1
+        return (*children,
+                _use_int_index(node[last], loop_vars, last in positions))
+    return node
+
+
+def _for_expr_code(loop_var: str, start_code: str, end_code: str,
+                   body: ASTNode, indent: int, active_vars: set[str]) -> str:
+    """
+    Emit the comprehension for ``for loop_var : ℕ(start, end) → body``.
+
+    The loop variable is a 0-d tensor with the default dtype, so arithmetic
+    on it rounds, overflows and divides by zero as tensors do. It is created
+    only when the body uses it outside of an index.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _for_expr_code
+    >>> x_j = ("chain_index", ("var", "x"), ("var", "j"))
+    >>> _for_expr_code("j", "0", "n", x_j, 0, {"j"})
+    'phyk_stack([x[int(_fi_j)] for _fi_j in range(int(n))])'
+    >>> _for_expr_code("j", "0", "n", ("mul", x_j, ("var", "j")), 0, {"j"})
+    'phyk_stack([(x[int(_fi_j)] * j) for _fi_j, j in phyk_range(0, int(n))])'
+    """
+    body_code = ast_to_torch_expr(_use_int_index(body, frozenset({loop_var})),
+                                  indent, active_vars)
+    index = f"_fi_{loop_var}"
+    if re.search(rf"\b{re.escape(loop_var)}\b", body_code):
+        start = "0" if start_code == "0" else f"int({start_code})"
+        source = (f"{index}, {loop_var} in "
+                  f"phyk_range({start}, int({end_code}))")
+    elif start_code == "0":
+        source = f"{index} in range(int({end_code}))"
+    else:
+        source = f"{index} in range(int({start_code}), int({end_code}))"
+    return f"phyk_stack([{body_code} for {source}])"
 
 
 def condition_to_expr(cond: ASTNode,
