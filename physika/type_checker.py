@@ -7,47 +7,13 @@ from physika.utils.types import (
     TInstance,
     counter,
 )
-from physika.utils.type_checker_utils import bound_names, fixed_sizes
+from physika.utils.type_checker_utils import (fixed_sizes, local_names,
+                                              order_errors_only, result_spec)
 
 # Type aliases used in annotations throughout this module.
 ASTExpr = Any  # tagged tuple, scalar, or None
 TypeSpec = Any  # "ℝ", "ℕ", ("tensor", [...]), ("func_type", ...), None
 UnifiedAST = Dict[str, Any]
-
-
-def mentions(node: Any, *names: str) -> bool:
-    """
-    Return ``True`` if any of ``names`` occurs in a definition.
-
-    Examples
-    --------
-    >>> from physika.type_checker import mentions
-    >>> fdef = {"params": [("z", "ℂ")], "body": ("var", "z")}
-    >>> mentions(fdef, "ℂ"), mentions(fdef, "cond_lt", "cond_gt")
-    (True, False)
-    """
-    if isinstance(node, dict):
-        return any(mentions(v, *names) for v in node.values())
-    if isinstance(node, (tuple, list)):
-        return any(mentions(v, *names) for v in node)
-    return isinstance(node, str) and node in names
-
-
-def may_order_complex(node: Any) -> bool:
-    """
-    Return ``True`` if a definition has both a ``ℂ`` and an order comparison.
-
-    Examples
-    --------
-    >>> from physika.type_checker import may_order_complex
-    >>> cond = ("cond_lt", ("var", "z"), ("num", 1.0))
-    >>> may_order_complex({"params": [("z", "ℂ")], "body": cond})
-    True
-    >>> may_order_complex({"params": [("x", "ℝ")], "body": cond})
-    False
-    """
-    return mentions(node, "ℂ") and mentions(node, "cond_lt", "cond_gt",
-                                            "cond_leq", "cond_geq")
 
 
 class TypeChecker:
@@ -190,7 +156,7 @@ class TypeChecker:
                 "methods": {
                     m["name"]: {
                         "params": m.get("params", []),
-                        "return_type": m.get("return_type")
+                        "return_type": result_spec(m)
                     }
                     for m in methods
                 },
@@ -200,30 +166,15 @@ class TypeChecker:
                 TInstance(name),
             )
 
-        # The CIC elaborator represents ℂ by Real and accepts an order
-        # comparison on it, so check those definitions here as well.
-        functions, classes = (self.unified_ast["functions"],
-                              self.unified_ast["classes"])
-        skip_functions = {
-            name
-            for name in self.skip_functions
-            if not may_order_complex(functions.get(name))
-        }
-        skip_methods = {
-            name
-            for name in self.skip_methods
-            if not may_order_complex(classes.get(name.split(".")[0]))
-        }
-
         program = self.unified_ast["program"]
-        self.func_env[("__globals__", )] = {n for n, _ in bound_names(program)}
+        self.func_env[("__globals__", )] = local_names([], program)
         self.type_env.update(fixed_sizes([], program))
 
         for name, fdef in self.unified_ast["functions"].items():
-            if name in skip_functions:
-                continue
-            check_function(name, fdef, self.func_env, self.class_env,
-                           self.errors.append)
+            check_function(
+                name, fdef, self.func_env, self.class_env,
+                order_errors_only(self.errors.append)
+                if name in self.skip_functions else self.errors.append)
 
         for name, cdef in self.unified_ast["classes"].items():
             check_class(name,
@@ -231,7 +182,7 @@ class TypeChecker:
                         self.func_env,
                         self.class_env,
                         self.errors.append,
-                        skip_methods=skip_methods)
+                        skip_methods=self.skip_methods)
 
         for stmt in program:
             if stmt and stmt[0] not in ("func_def", "class_def"):

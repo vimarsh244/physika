@@ -1396,7 +1396,7 @@ class ClassFeature(ELF):
             >>> t
             ('scalar',)
             """
-            from physika.utils.type_checker_utils import instantiate, make_tensor, unify, with_declared_dims
+            from physika.utils.type_checker_utils import class_dims, instantiate, scalar_list_as_array, unify, with_declared_dims
             _, obj_expr, method_name, args = node
 
             obj_type, s = infer_expr(obj_expr, env, s, func_env, class_env,
@@ -1421,9 +1421,14 @@ class ClassFeature(ELF):
                     if method_name in methods:
                         method_info = methods[method_name]
                         expected_params = method_info.get("params", [])
+                        # Another instance may have other sizes, `this` has
+                        # the ones that the calling method sees.
+                        fixed = (class_dims(obj_type.class_name, class_env)
+                                 if obj_expr == ("var", "this") else ())
                         signature, fresh_dims = instantiate([
                             from_typespec(spec) for _, spec in expected_params
-                        ] + [from_typespec(method_info.get("return_type"))])
+                        ] + [from_typespec(method_info.get("return_type"))],
+                                                            fixed)
                         *expected_types, return_type = signature
 
                         # check args matches
@@ -1440,18 +1445,8 @@ class ClassFeature(ELF):
                                     arg, env, s, func_env, class_env,
                                     add_error)
                                 if arg_type is not None:
-                                    arg_type = s.apply(arg_type)
-
-                                # A method converts its array parameters
-                                # with as_tensor, which accepts a list of
-                                # scalars.
-                                if (isinstance(expected_type, TTensor)
-                                        and isinstance(arg_type, TList)
-                                        and arg_type.elements
-                                        and all(t == T_REAL
-                                                for t in arg_type.elements)):
-                                    arg_type = make_tensor(
-                                        [len(arg_type.elements)])
+                                    arg_type = scalar_list_as_array(
+                                        expected_type, s.apply(arg_type))
 
                                 # skip if either type is unknown
                                 if expected_type is None or arg_type is None:

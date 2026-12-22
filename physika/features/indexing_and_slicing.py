@@ -2,7 +2,7 @@ from physika.elf import ELF
 from typing import Callable, Optional, Tuple
 from physika.utils.types import (Substitution, Type, TVar, TDim, T_REAL, T_NAT,
                                  TTensor, TList, T_STRING, new_var)
-from physika.utils.type_checker_utils import get_tensor_shape, is_unknown, list_element, unify_dim, make_tensor  # noqa
+from physika.utils.type_checker_utils import check_defined, get_tensor_shape, is_unknown, list_element, unify_dim, make_tensor  # noqa
 
 
 def make_parser_rules():
@@ -495,6 +495,7 @@ class IndexingandSlicing(ELF):
             # example node: ("index", "A", ("num", 0.0))
             arr_name = node[1]
             if arr_name not in env:
+                check_defined(arr_name, env, func_env, class_env, add_error)
                 return None, s
 
             # Apply pending substitutions to get latest resolved type
@@ -650,6 +651,7 @@ class IndexingandSlicing(ELF):
             # Apply pending substitutions to get latest resolved type
             # of arr_name
             arr_t = s.apply(env[arr_name]) if arr_name in env else None
+            check_defined(arr_name, env, func_env, class_env, add_error)
             shape = get_tensor_shape(arr_t)
 
             s = s

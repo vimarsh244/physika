@@ -169,7 +169,8 @@ def expr_var(node: Any,
     """
     Look up a variable in the current environment.
 
-    Returns ``(None, s)`` when the variable is not yet in scope.
+    Returns ``(None, s)`` when the variable is not yet in scope. A name that
+    nothing in the program defines is reported.
 
     Parameters
     ----------
@@ -198,9 +199,15 @@ def expr_var(node: Any,
     >>> t is None
     True
     """
+    from physika.utils.type_checker_utils import check_defined
+
     t = ctx.env.get(node[1])
+    if t is None:
+        check_defined(node[1], ctx.env, ctx.func_env, ctx.class_env,
+                      ctx.add_error)
+        return None, ctx.s
     # Apply pending substitutions so the caller sees the most-resolved type.
-    return (ctx.s.apply(t), ctx.s) if t is not None else (None, ctx.s)
+    return ctx.s.apply(t), ctx.s
 
 
 def expr_array(node: Any,
@@ -491,12 +498,16 @@ def expr_slice(node: Any,
     >>> t
     ℝ[2,4]
     """
-    from physika.utils.type_checker_utils import get_tensor_shape, make_tensor
+    from physika.utils.type_checker_utils import (check_defined,
+                                                  get_tensor_shape,
+                                                  make_tensor)
     from physika.utils.types import VarCounter
 
     # example node: ("slice", "A", ("num", 0.0), ("num", 2.0))
     arr_name = node[1]
     if arr_name not in ctx.env:
+        check_defined(arr_name, ctx.env, ctx.func_env, ctx.class_env,
+                      ctx.add_error)
         return None, ctx.s
 
     # Apply pending substitutions to get latest resolved type of arr_name
@@ -556,6 +567,33 @@ def expr_slice(node: Any,
     return make_tensor([fresh_dim] + list(shape[1:])), ctx.s
 
 
+def elementwise_type(op: str, t1: Optional[Type], t2: Optional[Type],
+                     add_error: Callable) -> Optional[Type]:
+    """
+    Return the type of the elementwise operation ``t1 op t2``.
+
+    Shapes that cannot broadcast are reported, and the result is then
+    ``None`` so that they cause no further error.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import elementwise_type
+    >>> from physika.utils.type_checker_utils import make_tensor
+    >>> elementwise_type("mul", make_tensor([2, 1]), make_tensor([3]), print)
+    ℝ[2,3]
+    >>> elementwise_type("mul", make_tensor([2]), make_tensor([3]), print)
+    Shape mismatch in mul: ℝ[2] vs ℝ[3]
+    """
+    from physika.utils.type_checker_utils import broadcast_op, type_to_str
+
+    try:
+        return broadcast_op(t1, t2)
+    except TypeError:
+        add_error(f"Shape mismatch in {op}: {type_to_str(t1)} vs "
+                  f"{type_to_str(t2)}")
+        return None
+
+
 def expr_add_sub(node: Any,
                  ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
     """
@@ -563,10 +601,9 @@ def expr_add_sub(node: Any,
 
     Both operand types are inferred with the substitution, so bindings
     made while inferring the left operand are visible when inferring the
-    right. For two tensor operands their shapes are unified to catch
-    mismatches. The result shape equals the unified shape.  When one
-    operand is scalar (``ℝ``) and the other is a tensor, broadcasting
-    applies and the tensor shape is returned.
+    right. The shapes of two tensor operands broadcast as in PyTorch.  When
+    one operand is scalar (``ℝ``) and the other is a tensor, the tensor shape
+    is returned.
 
     Parameters
     ----------
@@ -582,8 +619,7 @@ def expr_add_sub(node: Any,
     -------
     tuple[Optional[Type], Substitution]
         ``(tensor_type, s)`` when either operand is a tensor, the tensor
-        shape is the broadcast result (unified shape for tensor+tensor and
-        tensor shape for tensor+scalar).
+        shape is the broadcast result.
         ``(T_REAL, s)`` when both operands are scalars.
         ``(None, s)`` when both operand types could not be determined.
 
@@ -602,8 +638,6 @@ def expr_add_sub(node: Any,
     >>> t
     ℝ
     """
-    from physika.utils.type_checker_utils import broadcast_op, unify, type_to_str  # noqa: E501
-
     op = node[0]  # "add" or "sub"
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
@@ -614,17 +648,7 @@ def expr_add_sub(node: Any,
     from typing import cast
     t1 = s.apply(cast(Type, t1)) if t1 is not None else t1
     t2 = s.apply(cast(Type, t2)) if t2 is not None else t2
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)  # apply any new dim bindings in t1
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in {op}: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-    # Scalar + Tensor → Tensor
-    # Scalar + Scalar → Scalar.
-    return broadcast_op(t1, t2), s
+    return elementwise_type(op, t1, t2, ctx.add_error), s
 
 
 def expr_mul(node: Any,
@@ -632,8 +656,7 @@ def expr_mul(node: Any,
     """
     Infer the type of multiplication ``t1 * t2``.
 
-    As same as ``expr_add_sub``, shapes must match for tensor operands, and
-    follows broadcast rules.
+    As in ``expr_add_sub``, the shapes of tensor operands broadcast.
 
     Parameters
     ----------
@@ -664,8 +687,6 @@ def expr_mul(node: Any,
     >>> t
     ℝ
     """
-    from physika.utils.type_checker_utils import unify, type_to_str, broadcast_op  # noqa: E501
-
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
     t2, s = infer_expr(node[2], ctx.env, s, ctx.func_env, ctx.class_env,
@@ -678,15 +699,7 @@ def expr_mul(node: Any,
     if t2:
         t2 = s.apply(t2)
 
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)  # register any new dim bindings in t1
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in mul: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-    return broadcast_op(t1, t2), s
+    return elementwise_type("mul", t1, t2, ctx.add_error), s
 
 
 def expr_div(node: Any,
@@ -698,8 +711,7 @@ def expr_div(node: Any,
 
     - **tensor / scalar** broadcasts and result has the shape of ``t1``.
     - **scalar / scalar** result is ``ℝ``.
-    - **tensor / tensor** must match dimensions for element-wise operation,
-      else a type error is reported.
+    - **tensor / tensor** shapes broadcast, else a type error is reported.
 
     Parameters
     ----------
@@ -738,8 +750,6 @@ def expr_div(node: Any,
     >>> errors
     ['Shape mismatch in div: ℝ[3] vs ℝ[2]']
     """
-    from physika.utils.type_checker_utils import unify, type_to_str, broadcast_op  # noqa: E501
-
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
     t2, s = infer_expr(node[2], ctx.env, s, ctx.func_env, ctx.class_env,
@@ -751,15 +761,7 @@ def expr_div(node: Any,
     if t2:
         t2 = s.apply(t2)
 
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in div: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-    return broadcast_op(t1, t2), s
+    return elementwise_type("div", t1, t2, ctx.add_error), s
 
 
 def expr_mod(node: Any,
@@ -802,8 +804,6 @@ def expr_mod(node: Any,
     >>> errors
     ['Shape mismatch in mod: ℝ[3] vs ℝ[2]']
     """
-    from physika.utils.type_checker_utils import unify, type_to_str, broadcast_op  # noqa: E501
-
     t1, s = infer_expr(
         node[1],
         ctx.env,
@@ -828,16 +828,7 @@ def expr_mod(node: Any,
     if t2 is not None:
         t2 = s.apply(t2)
 
-    if isinstance(t1, TTensor) and isinstance(t2, TTensor):
-        try:
-            s = unify(t1, t2, s)
-            t1 = s.apply(t1)
-        except TypeError:
-            ctx.add_error(
-                f"Shape mismatch in mod: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
-            )
-
-    return broadcast_op(t1, t2), s
+    return elementwise_type("mod", t1, t2, ctx.add_error), s
 
 
 def expr_matmul(node: Any,
@@ -899,8 +890,7 @@ def expr_pow(node: Any,
              ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
     """Infer the result type of exponentiation ``t1 ** t2``.
 
-    The result has the same shape as the base, unless the base is a scalar:
-    then the exponent decides, as in ``2.0 ** x``.
+    The base and the exponent broadcast like the operands of ``*``.
 
     Parameters
     ----------
@@ -928,8 +918,6 @@ def expr_pow(node: Any,
     >>> t
     ℝ
     """
-    from physika.utils.type_checker_utils import broadcast_op
-
     t1, s = infer_expr(node[1], ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
     t2, s = infer_expr(node[2], ctx.env, s, ctx.func_env, ctx.class_env,
@@ -938,9 +926,10 @@ def expr_pow(node: Any,
     if t1:
         t1 = s.apply(t1)
 
-    if isinstance(t1, TScalar) and t2 is not None:
-        return broadcast_op(t1, s.apply(t2)), s
-    return t1, s
+    if t2:
+        t2 = s.apply(t2)
+
+    return elementwise_type("pow", t1, t2, ctx.add_error), s
 
 
 def expr_neg(node: Any,
@@ -1044,7 +1033,9 @@ def expr_call(node: Any,
     """
     from physika.utils.type_checker_utils import (from_typespec, instantiate,
                                                   is_defined_name, is_unknown,
-                                                  unify, with_declared_dims)
+                                                  class_dims,
+                                                  scalar_list_as_array, unify,
+                                                  with_declared_dims)
 
     func_name, args = node[1], node[2]
 
@@ -1110,6 +1101,7 @@ def expr_call(node: Any,
         else:
             for i, (pt, at) in enumerate(zip(param_types, arg_types)):
                 if pt is not None and at is not None:
+                    at = scalar_list_as_array(pt, at)
                     try:
                         s = unify(pt, at, s)
                     except TypeError as e:
@@ -1139,7 +1131,8 @@ def expr_call(node: Any,
                     ret_type = from_typespec(lambda_info.get("return_type"))
                     if ret_type is None:
                         return new_var(), s
-                    return instantiate([ret_type])[0][0], s
+                    fixed = class_dims(this_type.class_name, ctx.class_env)
+                    return instantiate([ret_type], fixed)[0][0], s
 
     if not is_defined_name(func_name, ctx.env, ctx.func_env, ctx.class_env):
         ctx.add_error(f"Undefined function '{func_name}'")

@@ -284,7 +284,7 @@ class TupleUnpackFeature(ELF):
         >>> "x" in env3 and "y" in env3
         True
         """
-        from physika.utils.types import T_REAL, TList, TTensor, new_var
+        from physika.utils.types import T_COMPLEX, T_NAT, T_REAL, TFunc, TInstance, TList, TTensor, new_var  # noqa: E501
 
         def check_tuple_return(node: tuple, env: dict, s: Substitution,
                                func_env: dict, class_env: dict,
@@ -305,7 +305,8 @@ class TupleUnpackFeature(ELF):
         def element_types(rhs_type, count: int) -> Optional[list]:
             """
             Types of the values that ``rhs_type`` unpacks to, or ``None``
-            when unknown. An array yields ``count`` equal elements.
+            when unknown. An array yields ``count`` equal elements. A scalar
+            or an instance is a single value.
             """
             if isinstance(rhs_type, tuple) and rhs_type[0] == "tuple_type":
                 return list(rhs_type[1])
@@ -314,6 +315,9 @@ class TupleUnpackFeature(ELF):
             if isinstance(rhs_type, TTensor) and rhs_type.dims:
                 rest = rhs_type.dims[1:]
                 return [TTensor(rest) if rest else T_REAL] * count
+            if rhs_type in (T_NAT, T_REAL, T_COMPLEX) or isinstance(
+                    rhs_type, (TFunc, TInstance)):
+                return [rhs_type]
             return None
 
         def check_tuple_unpack(node: tuple, env: dict, s: Substitution,
