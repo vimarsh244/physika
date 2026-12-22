@@ -68,12 +68,26 @@ def test_bad_arguments_are_usage_errors(program, tmp_path):
         assert result.stdout == ""
 
 
-def test_verbose_lists_deferred_constructs(tmp_path):
+def test_unverified_definitions_are_counted_and_listed(tmp_path):
     path = tmp_path / "deferred.phyk"
     path.write_text("def f(x: ℝ): ℝ:\n    return real(x)\nf(2.0)\n",
                     encoding="utf-8")
+    summary = "(CIC: 1 definition(s) or statement(s) not verified"
     note = "In function 'f': call to 'real'"
-    quiet = _physika(path)
-    assert "CIC" not in quiet.stdout
-    assert "MVar" not in quiet.stdout
-    assert note in _physika(path, "--verbose").stdout
+    quiet = _physika(path).stdout
+    assert summary in quiet and "--verbose" in quiet
+    assert note not in quiet and "MVar" not in quiet
+    verbose = _physika(path, "--verbose").stdout
+    assert summary in verbose and note in verbose
+
+
+def test_error_missed_by_both_checkers_keeps_a_notice(tmp_path):
+    """The fallback checker does not know the result type of ``roll``."""
+    path = tmp_path / "missed.phyk"
+    path.write_text("def g(x: ℝ[4]): ℝ[5]:\n    return roll(x, 1)\n",
+                    encoding="utf-8")
+    assert "not verified" in _physika(path).stdout
+
+
+def test_verified_program_prints_no_notice(program):
+    assert "CIC" not in _physika(program).stdout

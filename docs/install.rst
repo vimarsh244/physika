@@ -39,6 +39,8 @@ Flags
     the flags above to only print.
 
 ``--verbose``
-    Also list the functions, methods and statements whose constructs the CIC
-    checker does not support yet. The Hindley-Milner type checker covers those,
-    so this is not an error report.
+    Also list the functions, methods and statements that the CIC checker did
+    not verify because they use constructs it does not support yet. Without
+    the flag, Physika prints only how many there are. The Hindley-Milner type
+    checker examines them instead. It accepts values whose type it cannot
+    infer, so an error in such a definition may only show up at run time.
