@@ -297,8 +297,23 @@ class TestTransitiveImports:
         with pytest.raises(ImportError, match="cannot import 'nope' from 'c'"):
             run_modules(tmp_path,
                         c=self.SQ,
-                        b="from c import nope\n" + self.SQ,
-                        main="from b import sq\n")
+                        b=("from c import nope\n"
+                           "def f(x: ℝ): ℝ:\n"
+                           "    return nope(x)\n"),
+                        main="from b import f\n")
+
+    def test_unused_import_of_a_module_is_not_loaded(self, tmp_path):
+        """Only what the program needs has to be importable."""
+        ns = run_modules(tmp_path,
+                         c="def sq(x: ℝ): ℝ:\n    return -x\n",
+                         b=("from notthere import zzz\n"
+                            "from c import sq, nope\n" + self.SQ +
+                            "def dbl(x: ℝ): ℝ:\n"
+                            "    return x * 2.0\n"),
+                         main="from b import dbl\ny: ℝ = dbl(2.0)\n")
+        assert ns["y"] == 4.0
+        with pytest.raises(ImportError, match="'sq' .* also defined in"):
+            run_modules(tmp_path, main="from b import sq\n")
 
 
 class TestImportedConstants:
@@ -380,10 +395,43 @@ class TestImportedConstants:
         assert ns["y"] == 6.0
         assert not {"x", "n", "s", "k"} & ns.keys()
 
+    @pytest.mark.parametrize("change", [
+        "for j: ℕ(3):\n    s += 1.0\n",
+        "if s < 1.0:\n    s = 2.0\n",
+    ])
+    @pytest.mark.parametrize("name", ["f", "s", "t"])
+    def test_value_finished_by_other_statements(self, tmp_path, change, name):
+        """Those statements do not run, so the value would be wrong."""
+        with pytest.raises(ImportError, match=r"value of 's' \(.*b.phyk\)"):
+            run_modules(tmp_path,
+                        b=("s: ℝ = 0.0\n" + change + "t: ℝ = s\n"
+                           "def f(x: ℝ): ℝ:\n"
+                           "    return s + x\n"),
+                        main=f"from b import {name}\n")
+
+    def test_array_finished_by_element_assignment(self, tmp_path):
+        with pytest.raises(ImportError, match="value of 'v'"):
+            run_modules(tmp_path,
+                        b="v: ℝ[2] = [1.0, 2.0]\nv[0] = 9.0\n",
+                        main="from b import v\n")
+
+    def test_later_change_does_not_matter(self, tmp_path):
+        """``t`` is computed before the loop, and ``s`` set after it."""
+        ns = run_modules(tmp_path,
+                         b=("s: ℝ = 1.0\n"
+                            "t: ℝ = s + 1.0\n"
+                            "for j: ℕ(3):\n"
+                            "    s += 1.0\n"
+                            "s = 7.0\n"
+                            "def f(): ℝ:\n"
+                            "    return 10.0 * s + t\n"),
+                         main="from b import f\ny: ℝ = f()\n")
+        assert ns["y"] == 72.0
+
     def test_cycle_between_constants(self, tmp_path):
         with pytest.raises(ImportError,
-                           match=r"circular import.*'b' \(q.phyk\) -> "
-                           r"'a' \(p.phyk\) -> 'b' \(q.phyk\)"):
+                           match=r"circular import.*'a' \(p.phyk\) -> "
+                           r"'b' \(q.phyk\) -> 'a' \(p.phyk\)"):
             run_modules(tmp_path,
                         p="from q import b\na: ℝ = b + 1.0\n",
                         q="from p import a\nb: ℝ = a + 1.0\n",
@@ -481,19 +529,91 @@ class TestNameClashes:
         assert ns["y"] == 109.0
 
     def test_program_variable_does_not_change_a_constant(self, tmp_path):
-        """Neither its own variable nor a rebound import reaches b."""
-        k = "k: ℝ = 2.0\ndef f(x: ℝ): ℝ:\n    return k * x\n"
+        """A variable of the program that is not imported is another one."""
         ns = run_modules(tmp_path,
-                         b=k,
+                         b="k: ℝ = 2.0\ndef f(x: ℝ): ℝ:\n    return k * x\n",
                          main="from b import f\nk: ℝ = 50.0\ny: ℝ = f(1.0)\n")
         assert ns["y"] == 2.0
+
+    @pytest.mark.parametrize("names", ["w, pred", "pred, w"])
+    def test_imported_variable_is_shared(self, tmp_path, names):
+        """The module's functions see what the program assigns to it."""
+        par = ("w: ℝ = 1.0\n"
+               "half: ℝ = w / 2.0\n"
+               "def pred(x: ℝ): ℝ:\n"
+               "    return w * x\n")
         ns = run_modules(tmp_path,
-                         b=k,
-                         main=("from b import f, k\n"
-                               "k = k + 1.0\n"
-                               "y: ℝ = f(1.0)\n"))
-        assert ns["y"] == 2.0
-        assert ns["k"] == 3.0
+                         par=par,
+                         main=(f"from par import {names}, half\n"
+                               "for step: ℕ(100):\n"
+                               "    w = w - 0.1 * (pred(1.0) - 3.0)\n"
+                               "y: ℝ = pred(1.0)\n"
+                               "w = 5.0\n"
+                               "z: ℝ = pred(1.0)\n"))
+        assert ns["y"] == pytest.approx(3.0, abs=1e-3)
+        assert ns["z"] == 5.0
+        assert ns["half"] == 0.5
+
+    def test_imported_array_is_shared(self, tmp_path):
+        ns = run_modules(tmp_path,
+                         b=("v: ℝ[2] = [1.0, 2.0]\n"
+                            "def total(): ℝ:\n"
+                            "    return v[0] + v[1]\n"),
+                         main=("from b import v, total\n"
+                               "v[0] = 5.0\n"
+                               "y: ℝ = total()\n"
+                               "v = [10.0, 20.0]\n"
+                               "z: ℝ = total()\n"))
+        assert ns["y"] == 7.0
+        assert ns["z"] == 30.0
+
+    def test_module_cannot_change_an_imported_variable(self, tmp_path):
+        with pytest.raises(ImportError,
+                           match=r"'k' is imported from 'c' .* and changed "
+                           r"in .*b.phyk"):
+            run_modules(tmp_path,
+                        c="k: ℝ = 1.0\n",
+                        b=("from c import k\n"
+                           "k = 2.0\n"
+                           "def f(): ℝ:\n"
+                           "    return k\n"),
+                        main="from b import f\n")
+
+    def test_variable_replaces_an_imported_function(self, tmp_path):
+        """Other functions still call the function."""
+        b = ("def count(x: ℝ): ℝ:\n"
+             "    if x < 0.5:\n"
+             "        return 0.0\n"
+             "    else:\n"
+             "        return 1.0 + count(x - 1.0)\n"
+             "def twice(x: ℝ): ℝ:\n"
+             "    return 2.0 * count(x)\n")
+        ns = run_modules(tmp_path,
+                         b=b,
+                         main=("from b import count, twice\n"
+                               "count = count(3.0)\n"
+                               "y: ℝ = twice(4.0) + count\n"))
+        assert ns["count"] == 3.0
+        assert ns["y"] == 11.0
+
+    def test_module_replaces_an_imported_function(self, tmp_path):
+        """``f = f(3)`` in a module: a variable, and the function it calls."""
+        ns = run_modules(tmp_path,
+                         c="def f(x: ℝ): ℝ:\n    return 2.0 * x\n",
+                         b=("from c import f\n"
+                            "f = f(3.0)\n"
+                            "def g(x: ℝ): ℝ:\n"
+                            "    return f + x\n"),
+                         main=("from b import g\n"
+                               "from c import f\n"
+                               "y: ℝ = g(1.0) + f(10.0)\n"))
+        assert ns["y"] == 27.0
+
+    def test_variable_replaces_a_std_function(self, tmp_path):
+        ns = run_modules(tmp_path,
+                         main=("from std.linear_solvers import arange\n"
+                               "arange = arange(3)\n"))
+        assert ns["arange"].tolist() == [0.0, 1.0, 2.0]
 
     def test_symbolic_size_renamed_with_its_constant(self, tmp_path):
         ns = run_modules(tmp_path,

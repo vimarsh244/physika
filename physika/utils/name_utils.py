@@ -56,6 +56,12 @@ _BINDERS: dict[str, tuple[int, ...]] = {
     "typed_sample_expr": (1, ),
 }
 
+# Statements that change an element of the array they name.
+_ELEMENT_ASSIGNMENTS = ("index_assign", "index_assign_nd",
+                        "for_index_assign_nd", "loop_index_assign_nd",
+                        "loop_index_pluseq", "body_index_assign",
+                        "body_index_assign_nd")
+
 # Every position that holds a name, or a list of names.
 _NAME_SLOTS: dict[str, tuple[int, ...]] = {
     **_BINDERS,
@@ -140,6 +146,36 @@ def bound_names(node: Any) -> set[str]:
                 names.update(_flatten_names(node[i]))
         for child in node:
             names |= bound_names(child)
+    return names
+
+
+def changed_names(node: Any) -> set[str]:
+    """
+    Names whose value ``node`` changes: assigned, or changed in place.
+
+    Calls are not followed: a function can change an array it is given.
+
+    Examples
+    --------
+    >>> from physika.utils.name_utils import changed_names
+    >>> changed_names(("index_assign", "v", ("num", 0), ("num", 5.0), 2))
+    {'v'}
+    >>> changed_names(("expr", ("var", "v"), 3))
+    set()
+    """
+    names = bound_names(node)
+    if isinstance(node, (list, tuple)):
+        if isinstance(node, tuple) and node:
+            if node[0] in _ELEMENT_ASSIGNMENTS:
+                names.add(node[1])
+            elif node[0] in ("for_field_assign", "body_field_assign"):
+                target = node[1]  # model.layer in model.layer.w = ...
+                while isinstance(target, tuple) and target[0] != "var":
+                    target = target[1]
+                if isinstance(target, tuple):
+                    names.add(target[1])
+        for child in node:
+            names |= changed_names(child)
     return names
 
 
