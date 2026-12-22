@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import re
 from typing import Any, Callable, Collection, Literal, Union, cast, Optional
+from physika.utils.macro_utils import declared_names, subnodes
+from physika.utils.name_check import check_names
 from physika.utils.print_utils import print_unified_ast
 from physika.elf import REGISTRY
 from physika.units import infer_unit, unit_to_str, UnitError
+from physika.utils.user_functions import Notation, separate_builtins
 # AST TYPE DEFINITIONS
 # The parser produces a tree of tagged tuples.  Every non-leaf node is a
 # tuple whose first element is a string (tag) and whose remaining elements are
@@ -68,7 +71,6 @@ BodyStmtTag = Literal[
 
 TypeTag = Literal[
     "func_type",  # R -> R                -> (tag, input_type, output_type)
-    "tangent",  # T_x M                -> (tag, point_id, manifold_type)
     "tensor",  # R[3,3]               -> (tag, [(dim, variance), ...])
 ]
 
@@ -122,7 +124,8 @@ def ast_uses_solve(node: ASTNode) -> bool:
     return False
 
 
-def ast_uses_func(node: ASTNode, func_name: str) -> bool:
+def ast_uses_func(node: Union[ASTNode, dict[str, Any]],
+                  func_name: str) -> bool:
     """Check whether an AST subtree contains a call to *func_name*.
 
     Recursively walks *node* looking for both ``("call", func_name, ...)``
@@ -131,8 +134,8 @@ def ast_uses_func(node: ASTNode, func_name: str) -> bool:
 
     Parameters
     ----------
-    node : ASTNode
-        A tagged tuple, list, or scalar leaf of an AST.
+    node : ASTNode or dict
+        A tagged tuple, list, or scalar leaf of an AST, or the unified AST.
     func_name : str
         The function identifier to search for (e.g. ``"train"``,
         ``"grad"``, ``"simulate"``).
@@ -305,8 +308,8 @@ def _is_loop_var(expr: ASTNode, var: str) -> bool:
     """Return True if `expr` represents the loop variable.
 
     Handles both the ``("var", name)`` form and the special
-    ``("imaginary",)`` form, which is used when the loop variable is
-    named ``"i"`` (since the lexer emits ``IMAGINARY`` for the token ``i``).
+    ``("imaginary",)`` form in place of a loop variable named ``"i"``. The
+    parser itself writes ``("var", "i")`` for a loop variable.
 
     Parameters
     ----------
@@ -337,60 +340,107 @@ def _is_loop_var(expr: ASTNode, var: str) -> bool:
                 and expr[0] == "imaginary"))
 
 
-def _decompose_chain(expr: ASTNode) -> tuple[str | None, list[ASTNode]]:
-    """Decompose a chain-index or 1-D index node into (array_name, [idx_expr, ...]).
+def subscript_parts(node: ASTNode) -> Optional[tuple[ASTNode, list[ASTNode]]]:
+    """
+    Split a subscripted expression into its base and its index of each axis.
 
-    Recursively walks left-associative ``("chain_index", base, idx)``
-    nodes back to the underlying array name and collects all index
-    expressions in order. The base case is 1-D indexing ``("index", arr, idx)``.
+    ``A[i, k]``, ``A[i][k]`` and ``this.A[i][k]`` all index axis 0 with ``i``
+    and axis 1 with ``k``.
 
     Parameters
     ----------
-    expr : ASTNode
-        A ``("chain_index", ...)`` or ``("index", ...)`` node, or any
-        other node (returns ``(None, [])`` for unrecognised shapes).
+    node : ASTNode
+        Expression, or indexed assignment statement, to split.
 
     Returns
     -------
-    array_name : str or None
-        The name of the array being indexed, or ``None`` if the
-        expression is not a recognised index form.
-    idx_exprs : list of ASTNode
-        Index expressions in outermost-to-innermost order, matching the
-        dimension order of the underlying array.
+    tuple[ASTNode, list[ASTNode]] or None
+        Base expression and indices, with ``None`` in place of a slice, or
+        ``None`` if ``node`` has no subscript.
 
     Examples
     --------
-    >>> from physika.utils.ast_utils import _decompose_chain
-    >>> _decompose_chain(("index", "A", ("var", "i")))
-    ('A', [('var', 'i')])
-    >>> _decompose_chain(("chain_index", ("index", "A", ("var", "i")), ("var", "k")))  # noqa: E501
-    ('A', [('var', 'i'), ('var', 'k')])
+    >>> from physika.utils.ast_utils import subscript_parts
+    >>> subscript_parts(("chain_index", ("index", "A", ("var", "i")),
+    ...                  ("var", "k")))
+    (('var', 'A'), [('var', 'i'), ('var', 'k')])
+    >>> subscript_parts(("var", "A")) is None
+    True
     """
-    if not isinstance(expr, tuple):
-        return None, []
-    if expr[0] == "index":
-        _, arr, idx = expr
-        if isinstance(arr, str):
-            return arr, [idx]
-        return None, []
-    if expr[0] == "chain_index":
-        base_name, base_idxs = _decompose_chain(expr[1])
-        return base_name, base_idxs + [expr[2]]
-    return None, []
+    if not isinstance(node, tuple) or not node:
+        return None
+    tag = node[0]
+    if tag in ("index", "chain_index"):
+        items = [node[2]]
+    elif tag in ("indexN",
+                 "chain_indexN") or (isinstance(tag, str) and tag.endswith(
+                     ("_index_assign_nd", "_index_pluseq"))):
+        items = [
+            None
+            if i[0] == "slice_item" else i[1] if i[0] == "index_item" else i
+            for i in node[2]
+        ]
+    elif tag == "call_index":
+        # f(x)[k]
+        return ("call", node[1], node[2]), [node[3]]
+    else:
+        return None
+    base = ("var", node[1]) if isinstance(node[1], str) else node[1]
+    inner = subscript_parts(base)
+    if inner is None:
+        return base, items
+    if None in inner[1]:
+        # A[0:2][i]: the axes after a slice are no longer those of A
+        return base, items
+    return inner[0], inner[1] + items
 
 
-def _infer_range(var: str, expr: ASTNode, skip: str) -> str | None:
+def declared_in(node: ASTNode) -> set[str]:
+    """
+    Names bound by the statements and expressions in ``node``.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import declared_in
+    >>> declared_in([("loop_assign", "t", ("var", "x"))])
+    {'t'}
+    """
+    names: set[str] = set()
+    for sub in subnodes(node):
+        names.update(declared_names(sub))
+    return names
+
+
+def unknown_range(loop_var: str, reason: str) -> SyntaxError:
+    """
+    Error for a loop without a range that cannot be inferred.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import unknown_range
+    >>> print(unknown_range("k", "no array is indexed by it"))
+    cannot infer the range of loop variable 'k': no array is indexed by it, give a range as in `for k : ℕ(n)`
+    """  # noqa: E501
+    return SyntaxError(
+        f"cannot infer the range of loop variable '{loop_var}': {reason}, "
+        f"give a range as in `for {loop_var} : ℕ(n)`")
+
+
+# Operators of an expression that may be evaluated twice, once for its shape
+_PURE_OPS = ("var", "num", "field_access", "add", "sub", "mul", "div", "mod",
+             "pow", "matmul", "neg", "transpose")
+
+
+def _infer_range(var: str,
+                 expr: ASTNode,
+                 skip: str,
+                 loop_vars: Collection[str] = ()) -> str | None:
     """Walk an AST expression and return a ``shape`` string for *var*.
 
-    Searches the expression tree for array-index nodes where *var*
-    appears as a subscript, then returns the corresponding
-    shape as string.  The array named *skip* is excluded from
+    Searches the expression tree for a subscript by *var* and returns the
+    length of that axis. What is subscripted can be a variable, a field or
+    an expression built from them. The array named *skip* is excluded from
     the search as it is the accumulation target being defined.
-
-    Handles ``("indexN", arr, [idx, ...])``,
-    ``("index", arr, idx)`` (1-D indexing), and
-    ``("chain_index", ...)`` (chained bracket indexing A[i][k]).
 
     Parameters
     ----------
@@ -400,6 +450,9 @@ def _infer_range(var: str, expr: ASTNode, skip: str) -> str | None:
         The RHS AST expression to search.
     skip : str
         Name of the tensor being accumulated into.
+    loop_vars : collection of str
+        All variables of the loop. An array computed from them is not known
+        where the range is evaluated.
 
     Returns
     -------
@@ -415,33 +468,61 @@ def _infer_range(var: str, expr: ASTNode, skip: str) -> str | None:
     'A.shape[0]'
     >>> _infer_range("k", rhs, "C")
     'A.shape[1]'
+    >>> squares = ("mul", ("var", "A"), ("var", "A"))
+    >>> _infer_range("k", ("chain_index", squares, ("var", "k")), "C")
+    '(A * A).shape[0]'
     """
-    if not isinstance(expr, tuple):
-        return None
-    op = expr[0]
-    if op == "indexN":
-        arr = expr[1]
-        if arr != skip:
-            for dim, ie in enumerate(expr[2]):
-                if _is_loop_var(ie, var):
-                    return f"{arr}.shape[{dim}]"
-    elif op == "index":
-        _, arr, ie = expr
-        if isinstance(arr, str) and arr != skip:
-            if _is_loop_var(ie, var):
-                return f"{arr}.shape[0]"
-    elif op == "chain_index":
-        base_name, idx_exprs = _decompose_chain(expr)
-        if base_name and base_name != skip:
-            for dim, ie in enumerate(idx_exprs):
-                if _is_loop_var(ie, var):
-                    return f"{base_name}.shape[{dim}]"
-    for child in expr[1:]:
-        if isinstance(child, tuple):
-            r = _infer_range(var, child, skip)
-            if r is not None:
-                return r
+    unknown = {skip, var, *loop_vars} | declared_in(expr)
+    for node in subnodes(expr):
+        parts = subscript_parts(node)
+        if parts is None:
+            continue
+        base, indices = parts
+        for dim, index in enumerate(indices):
+            if (index is not None and _is_loop_var(index, var)
+                    and all(n[0] in _PURE_OPS
+                            and not (n[0] == "var" and n[1] in unknown)
+                            for n in subnodes(base))):
+                return f"{ast_to_torch_expr(base)}.shape[{dim}]"
     return None
+
+
+def multi_loop_ranges(loop_vars: list[str], expr: ASTNode,
+                      target: str) -> dict[str, str]:
+    """
+    Range of every variable of a ``for i j k:`` loop, as Python code.
+
+    Parameters
+    ----------
+    loop_vars : list[str]
+        Variables of the loop.
+    expr : ASTNode
+        Right hand side of the loop's statement.
+    target : str
+        Array the statement assigns.
+
+    Raises
+    ------
+    SyntaxError
+        If no known array in ``expr`` is indexed by one of the variables.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import multi_loop_ranges
+    >>> rhs = ("indexN", "A", [("var", "r"), ("var", "c")])
+    >>> multi_loop_ranges(["r", "c"], rhs, "B")
+    {'r': 'A.shape[0]', 'c': 'A.shape[1]'}
+    """
+    ranges = {}
+    for v in loop_vars:
+        size = _infer_range(v, expr, target, loop_vars)
+        if size is None:
+            raise SyntaxError(
+                f"cannot infer the range of loop variable '{v}': the value "
+                f"assigned to '{target}' has no array known before the loop "
+                f"that is indexed by '{v}'")
+        ranges[v] = size
+    return ranges
 
 
 def _lhs_var_name(expr: ASTNode) -> str | None:
@@ -537,8 +618,9 @@ def ast_to_torch_expr(node: ASTNode,
     current_loop_var : str or None, default None
         When set, an ``("imaginary",)`` node whose loop variable is
         ``"i"`` will emit the loop variable name instead of
-        ``torch.tensor(1j)``, disambiguating the complex unit from
-        the loop index.
+        ``torch.tensor(1j, device=DEVICE)``. The parser writes
+        ``("var", "i")`` for the loop index, so this only applies to an
+        AST built by hand.
 
     Returns
     -------
@@ -550,12 +632,8 @@ def ast_to_torch_expr(node: ASTNode,
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> ast_to_torch_expr(("add", ("num", 1.0), ("var", "x")))
     '(1.0 + x)'
-    >>> expected = (
-    ...     "torch.sin(theta if isinstance(theta, torch.Tensor) "
-    ...     "else torch.tensor(float(theta)))"
-    ... )
-    >>> ast_to_torch_expr(("call", "sin", [("var", "theta")])) == expected
-    True
+    >>> ast_to_torch_expr(("call", "sin", [("var", "theta")]))
+    'torch.sin(phyk_math_arg(theta))'
     >>> ast_to_torch_expr(("array", [("num", 1.0), ("num", 2.0)]))
     'torch.tensor([1.0, 2.0], device=DEVICE)'
     """
@@ -609,7 +687,7 @@ def ast_to_torch_expr(node: ASTNode,
     elif op == "matmul":
         left = ast_to_torch_expr(node[1], indent, current_loop_var)
         right = ast_to_torch_expr(node[2], indent, current_loop_var)
-        return f"({left} @ {right})"
+        return f"phyk_matmul({left}, {right})"
 
     elif op == "pow":
         left = ast_to_torch_expr(node[1], indent, current_loop_var)
@@ -654,7 +732,7 @@ def ast_to_torch_expr(node: ASTNode,
         if all_numeric:
             if contains_complex:
                 return (f"torch.tensor([{', '.join(elem_strs)}], "
-                        f"dtype=torch.tensor(1j).dtype)")
+                        f"dtype=torch.tensor(1j).dtype, device=DEVICE)")
             return (f"torch.tensor([{', '.join(elem_strs)}], "
                     f"device=DEVICE)")
 
@@ -680,7 +758,7 @@ def ast_to_torch_expr(node: ASTNode,
 
             inner_lists = [array_to_list(e) for e in elements]
             if contains_complex:
-                return f"torch.tensor([{', '.join(inner_lists)}], dtype=torch.tensor(1j).dtype)"  # noqa
+                return f"torch.tensor([{', '.join(inner_lists)}], dtype=torch.tensor(1j).dtype, device=DEVICE)"  # noqa
             return f"torch.tensor([{', '.join(inner_lists)}], device=DEVICE)"  # noqa
         else:
             all_numeric = all(
@@ -694,20 +772,15 @@ def ast_to_torch_expr(node: ASTNode,
             ]
             if all_numeric:
                 if contains_complex:
-                    return f"torch.tensor([{', '.join(elem_strs)}], dtype=torch.tensor(1j).dtype)"  # noqa
+                    return f"torch.tensor([{', '.join(elem_strs)}], dtype=torch.tensor(1j).dtype, device=DEVICE)"  # noqa
                 return f"torch.tensor([{', '.join(elem_strs)}], device=DEVICE)"  # noqa
             else:
+                # Elements may be tensors (e.g., x[1], sin(x[0]))
+                elems = ", ".join(elem_strs)
                 if contains_complex:
-                    wrapped = [
-                        f"torch.as_tensor({s}, dtype=torch.tensor(1j).dtype)"
-                        for s in elem_strs
-                    ]
-                    return f"torch.stack([{', '.join(wrapped)}])"
-                else:
-                    # Elements may be tensors (e.g., x[1], sin(x[0]))
-                    # use torch.stack
-                    wrapped = [f"torch.as_tensor({s})" for s in elem_strs]
-                    return f"torch.stack([{', '.join(wrapped)}])"
+                    return (f"phyk_stack([{elems}], "
+                            "dtype=torch.tensor(1j).dtype)")
+                return f"phyk_stack([{elems}])"
 
     elif op == "slice":
         var_name = node[1]
@@ -722,6 +795,17 @@ def ast_to_torch_expr(node: ASTNode,
         obj = ast_to_torch_expr(node[1], indent, current_loop_var)
         idx = ast_to_torch_expr(node[2], indent, current_loop_var)
         return f"{obj}[int({idx})]"
+
+    elif op == "chain_indexN":
+        # f(x)[0, 1:]: indexN with an expression in place of the array name
+        obj = ast_to_torch_expr(node[1], indent, current_loop_var)
+        code = REGISTRY.dispatch_forward(
+            "indexN",
+            ("indexN", obj, node[2]),
+            to_expr=lambda n: ast_to_torch_expr(n, indent, current_loop_var),
+        )
+        assert code is not None
+        return code
 
     elif op == "call":
         func_name = node[1]
@@ -757,11 +841,8 @@ def ast_to_torch_expr(node: ASTNode,
             "irfft": "torch.fft.irfft",
             "gelu": "torch.nn.functional.gelu"
         }
-        list_arg_funcs = {
-            "concat": "torch.cat",
-        }
         if func_name in torch_funcs:
-            return f"{torch_funcs[func_name]}({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa: E501
+            return f"{torch_funcs[func_name]}(phyk_math_arg({arg}))"
 
         elif func_name == "zeros":
             # Shape args must be ints
@@ -769,19 +850,8 @@ def ast_to_torch_expr(node: ASTNode,
                     f"{', '.join(f'int({a})' for a in arg_strs)}, "
                     f"device=DEVICE)")
 
-        elif func_name == "reshape":
-            # tensor node
-            x = arg_strs[0]
-            # dim node
-            dim = arg_strs[1]
-            return (f"torch.reshape({x}, "
-                    f"({dim},) if isinstance({dim}, int) else {dim})")
-
         elif func_name in multi_arg_funcs:
             return f"{multi_arg_funcs[func_name]}({', '.join(arg_strs)})"
-
-        elif func_name in list_arg_funcs:
-            return f"{list_arg_funcs[func_name]}([{', '.join(arg_strs)}])"
 
         elif func_name == "grad":
             # grad(output, input) -> compute_grad(output, input)
@@ -805,12 +875,6 @@ def ast_to_torch_expr(node: ASTNode,
                 inner_call = f"{inner_func}({', '.join(new_arg_strs)})"
                 return f"compute_grad(lambda {lamb_var}: {inner_call}, {arg_strs[1]})"  # noqa
             return f"compute_grad({', '.join(arg_strs)})"
-
-        elif func_name == "sum":
-            return f"torch.sum({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa
-
-        if func_name == "abs":
-            return f"torch.abs({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa
 
         elif func_name == "subs":
             # Substitution is used in mathematical expression which replace
@@ -843,10 +907,7 @@ def ast_to_torch_expr(node: ASTNode,
             return ("(lambda *args: "
                     f"sp.lambdify({vars_code}, {expr_code}, modules='torch')"
                     "("
-                    "*[torch.as_tensor(a).to(torch.get_default_dtype()) "
-                    "if not isinstance(a, torch.Tensor) "
-                    "else a "
-                    "for a in args]"
+                    "*[phyk_math_arg(a) for a in args]"
                     "))")
 
         elif func_name == "symbolic_solve":
@@ -882,7 +943,7 @@ def ast_to_torch_expr(node: ASTNode,
         if "i" in active:
             return "i"
         # Use torch.tensor(1j) so it can be used with torch.exp
-        return "torch.tensor(1j)"
+        return "torch.tensor(1j, device=DEVICE)"
 
     elif op == "for_expr":
         # active_vars accumulates all enclosing loop var names
@@ -895,14 +956,8 @@ def ast_to_torch_expr(node: ASTNode,
             (set({current_loop_var}) if current_loop_var else set()))
         active_vars = outer_active | set({loop_var})
         n_code = ast_to_torch_expr(size_expr, indent, outer_active or None)
-        body_code = ast_to_torch_expr(body_expr, indent, active_vars)
-        tmp = f"_fi_{loop_var}"
-        return (
-            f"torch.stack(["
-            f"{body_code} "
-            f"for {tmp} in range(int({n_code})) "
-            f"for {loop_var} in [torch.tensor(float({tmp}), device=DEVICE)]])"  # noqa
-        )
+        return _for_expr_code(loop_var, "0", n_code, body_expr, indent,
+                              active_vars)
 
     elif op == "for_expr_range":
         # for i : ℕ(start, end) → body  — range(start, end), end-exclusive
@@ -917,14 +972,8 @@ def ast_to_torch_expr(node: ASTNode,
         start_code = ast_to_torch_expr(start_expr, indent, outer_active
                                        or None)
         end_code = ast_to_torch_expr(end_expr, indent, outer_active or None)
-        body_code = ast_to_torch_expr(body_expr, indent, active_vars)
-        tmp = f"_fi_{loop_var}"
-        return (
-            f"torch.stack(["
-            f"{body_code} "
-            f"for {tmp} in range(int({start_code}), int({end_code})) "
-            f"for {loop_var} in [torch.tensor(float({tmp}), device=DEVICE)]])"  # noqa
-        )
+        return _for_expr_code(loop_var, start_code, end_code, body_expr,
+                              indent, active_vars)
 
     elif op == "equation_string":
         return repr(node[1])
@@ -947,6 +996,133 @@ def ast_to_torch_expr(node: ASTNode,
     if call_fallback is not None:
         return call_fallback
     return f"/* unknown: {node} */"
+
+
+def _is_exact_index(node: Any, loop_vars: frozenset[str]) -> bool:
+    """
+    Check that ``node`` is integer arithmetic on ``loop_vars`` and literals.
+
+    Such an expression has the same value for Python ``int`` loop indices as
+    for tensor ones. Division, powers and other names are left out: they can
+    round differently or raise where a tensor gives ``inf``.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _is_exact_index
+    >>> _is_exact_index(("add", ("var", "j"), ("num", 1)), frozenset("j"))
+    True
+    >>> _is_exact_index(("div", ("var", "j"), ("num", 2)), frozenset("j"))
+    False
+    """
+    if not isinstance(node, tuple) or not node:
+        return False
+    tag = node[0]
+    if tag == "num":
+        return float(node[1]).is_integer()
+    if tag == "var":
+        return node[1] in loop_vars or node[1].startswith("_fi_")
+    if tag == "imaginary":
+        return "i" in loop_vars
+    if tag == "neg":
+        return _is_exact_index(node[1], loop_vars)
+    if tag == "mod":
+        # the divisor must be known to be nonzero
+        return (node[2][0] == "num" and node[2][1] != 0
+                and _is_exact_index(node[2], loop_vars)
+                and _is_exact_index(node[1], loop_vars))
+    if tag in ("add", "sub", "mul"):
+        return (_is_exact_index(node[1], loop_vars)
+                and _is_exact_index(node[2], loop_vars))
+    return False
+
+
+# Positions of the children that generated code passes through ``int(...)``
+_INT_POSITIONS: dict[str, tuple[int, ...]] = {
+    "index": (2, ),
+    "chain_index": (2, ),
+    "call_index": (3, ),
+    "slice": (2, 3),
+    "index_item": (1, ),
+    "slice_item": (1, 2),
+    "for_expr": (2, ),
+    "for_expr_range": (2, 3),
+}
+
+
+def _use_int_index(node: Any,
+                   loop_vars: frozenset[str],
+                   is_index: bool = False) -> Any:
+    """
+    Replace loop variables by the Python integers ``_fi_<name>`` in indices.
+
+    Only subscripts and loop bounds that are exact integer arithmetic
+    (``_is_exact_index``) change. Everywhere else a loop variable stays the
+    tensor it has always been.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _use_int_index
+    >>> j = ("var", "j")
+    >>> _use_int_index(("mul", ("index", "x", j), j), frozenset("j"))
+    ('mul', ('index', 'x', ('var', '_fi_j')), ('var', 'j'))
+    """
+    if is_index and _is_exact_index(node, loop_vars):
+        if node[0] == "var":
+            name = node[1]
+            return ("var", f"_fi_{name}" if name in loop_vars else name)
+        if node[0] == "imaginary":
+            return ("var", "_fi_i")
+        if node[0] == "num":
+            return node
+        return (node[0], *(_use_int_index(child, loop_vars, True)
+                           for child in node[1:]))
+    if isinstance(node, list):
+        return [_use_int_index(child, loop_vars) for child in node]
+    if isinstance(node, tuple) and node and isinstance(node[0], str):
+        positions = _INT_POSITIONS.get(node[0], ())
+        children = [
+            _use_int_index(child, loop_vars, pos in positions)
+            for pos, child in enumerate(node[:-1])
+        ]
+        if node[0] in ("for_expr", "for_expr_range"):
+            # the body also sees the variable of this nested loop
+            loop_vars = loop_vars | {node[1]}
+        last = len(node) - 1
+        return (*children,
+                _use_int_index(node[last], loop_vars, last in positions))
+    return node
+
+
+def _for_expr_code(loop_var: str, start_code: str, end_code: str,
+                   body: ASTNode, indent: int, active_vars: set[str]) -> str:
+    """
+    Emit the comprehension for ``for loop_var : ℕ(start, end) → body``.
+
+    The loop variable is a 0-d tensor with the default dtype, so arithmetic
+    on it rounds, overflows and divides by zero as tensors do. It is created
+    only when the body uses it outside of an index.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _for_expr_code
+    >>> x_j = ("chain_index", ("var", "x"), ("var", "j"))
+    >>> _for_expr_code("j", "0", "n", x_j, 0, {"j"})
+    'phyk_stack([x[int(_fi_j)] for _fi_j in range(int(n))])'
+    >>> _for_expr_code("j", "0", "n", ("mul", x_j, ("var", "j")), 0, {"j"})
+    'phyk_stack([(x[int(_fi_j)] * j) for _fi_j, j in phyk_range(0, int(n))])'
+    """
+    body_code = ast_to_torch_expr(_use_int_index(body, frozenset({loop_var})),
+                                  indent, active_vars)
+    index = f"_fi_{loop_var}"
+    if re.search(rf"\b{re.escape(loop_var)}\b", body_code):
+        start = "0" if start_code == "0" else f"int({start_code})"
+        source = (f"{index}, {loop_var} in "
+                  f"phyk_range({start}, int({end_code}))")
+    elif start_code == "0":
+        source = f"{index} in range(int({end_code}))"
+    else:
+        source = f"{index} in range(int({start_code}), int({end_code}))"
+    return f"phyk_stack([{body_code} for {source}])"
 
 
 def condition_to_expr(cond: ASTNode,
@@ -1378,7 +1554,9 @@ def emit_body_stmts(
             cond_code = condition_to_expr(cond)
             then_code = ast_to_torch_expr(then_expr)
             else_code = ast_to_torch_expr(else_expr)
-            if scalar_only:
+            is_tuple = isinstance(then_expr,
+                                  tuple) and then_expr[0] == "tuple_return"
+            if scalar_only or is_tuple:
                 # Scalar functions: use Python if/else so recursion works
                 lines.append(f"{prefix}if {cond_code}:")
                 lines.append(f"{prefix}    return {then_code}")
@@ -1388,7 +1566,7 @@ def emit_body_stmts(
                 # Vector functions: use torch.where for elementwise
                 # differentiability
                 lines.append(
-                    f"{prefix}return torch.where(torch.as_tensor({cond_code}), {then_code}, {else_code})"  # noqa: E501
+                    f"{prefix}return torch.where(phyk_tensor({cond_code}), {then_code}, {else_code})"  # noqa: E501
                 )
         elif stmt_op == "body_if_else":
             _, cond, then_stmts, else_stmts = stmt
@@ -1433,12 +1611,7 @@ def emit_body_stmts(
             assign_stmt = loop_body[0]
             _, tensor_name, lhs_idx_exprs, rhs_expr = assign_stmt
 
-            ranges = {
-                v:
-                _infer_range(v, rhs_expr, tensor_name)
-                or f"# range unknown for {v}"
-                for v in loop_vars
-            }
+            ranges = multi_loop_ranges(loop_vars, rhs_expr, tensor_name)
 
             rhs_code = ast_to_torch_expr(rhs_expr,
                                          current_loop_var=set(loop_vars))
@@ -1473,12 +1646,7 @@ def emit_body_stmts(
             # Generate one differentiable torch.stack expression per target
             # tensor
             for tensor_name, (lhs_idx_exprs, rhs_expr) in accums.items():
-                ranges = {
-                    v:
-                    _infer_range(v, rhs_expr, tensor_name)
-                    or f"# range unknown for {v}"
-                    for v in loop_vars
-                }
+                ranges = multi_loop_ranges(loop_vars, rhs_expr, tensor_name)
                 lhs_vars = [
                     n for n in (_lhs_var_name(e) for e in lhs_idx_exprs) if n
                 ]
@@ -1562,7 +1730,7 @@ def generate_function(
     ... }
     >>> print(generate_function("f", func_def)) # noqa: E501
     def f(x):
-        return torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
+        return torch.exp(phyk_math_arg(x))
     """
     from physika.core.torch_lowering import (
         lower_function_body,
@@ -1820,8 +1988,8 @@ def emit_for_stmts(
             elf_line = REGISTRY.dispatch_forward(
                 body_op,
                 s,
-                to_expr=lambda n: ast_to_torch_expr(n,
-                                                    current_loop_var=loop_var),
+                to_expr=lambda n, **_: ast_to_torch_expr(
+                    n, current_loop_var=loop_var),
                 indent=indent,
             )
             if elf_line is not None:
@@ -1880,7 +2048,7 @@ def generate_statement(stmt: ASTNode,
     >>> generate_statement(("decl", "x", "ℝ", ("num", 3.0), 1), set())
     'x = 3.0'
     >>> generate_statement(("decl", "t", "ℝ", ("num", 0.0), 2), {"t"})
-    't = torch.tensor(0.0, requires_grad=True)'
+    't = torch.tensor(0.0, device=DEVICE, requires_grad=True)'
     >>> generate_statement(("expr", ("var", "x"), 0), set())
     'print(x)'
     """
@@ -1911,20 +2079,20 @@ def generate_statement(stmt: ASTNode,
         # Variables used as grad targets need to be tensors with requires_grad
         if name in grad_target_vars:
             if type_spec == "\u211d":
-                return f"{name} = torch.tensor({expr_code}, requires_grad=True)"  # noqa: E501
+                return f"{name} = torch.tensor({expr_code}, device=DEVICE, requires_grad=True)"  # noqa: E501
             if isinstance(type_spec, tuple) and type_spec[0] == "tensor":
-                return f"{name} = torch.as_tensor({expr_code}).requires_grad_(True).to(DEVICE)"  # noqa: E501
+                return f"{name} = phyk_tensor({expr_code}).requires_grad_(True)"  # noqa: E501
 
         # Tensor value
         if isinstance(type_spec, tuple) and type_spec[0] == "tensor":
             dtype = type_spec[1]
             if dtype == "ℂ":
                 return (f"{name} = "
-                        f"torch.as_tensor({expr_code}, "
+                        f"phyk_tensor({expr_code}, "
                         "dtype=torch.tensor(1j).dtype)")
             if dtype == "ℝ":
                 return (f"{name} = "
-                        f"torch.as_tensor({expr_code}, "
+                        f"phyk_tensor({expr_code}, "
                         "dtype=torch.get_default_dtype())")
 
         # Scalar value
@@ -1932,7 +2100,7 @@ def generate_statement(stmt: ASTNode,
             return f"{name} = int({expr_code})"
         if type_spec == "\u2102":
             return (f"{name} = torch.tensor({expr_code}, "
-                    "dtype=torch.tensor(1j).dtype)")
+                    "dtype=torch.tensor(1j).dtype, device=DEVICE)")
 
         return f"{name} = {expr_code}"
 
@@ -2063,6 +2231,7 @@ def build_unified_ast(
     by the parser) with the ``symbol_table`` (function and class
     definitions accumulated during parsing) into a single dict with
     three sections: ``"functions"``, ``"classes"``, and ``"program"``.
+    Names that would clash in the generated code are rejected.
 
     Parameters
     ----------
@@ -2109,6 +2278,9 @@ def build_unified_ast(
         if stmt is not None:
             unified["program"].append(stmt)
 
+    check_names(unified)
+    unified = separate_builtins(unified)
+
     if print_ast:
         print("\n=== UNIFIED AST ===")
         print(print_unified_ast(unified))
@@ -2141,7 +2313,7 @@ def implicit_this_calls(node: Any, methods: Collection[str]) -> Any:
     if not isinstance(node, tuple):
         return node
     if (len(node) == 3 and node[0] in ("call", "body_call", "loop_call")
-            and node[1] in methods):
+            and node[1] in methods and not isinstance(node[1], Notation)):
         call = ("method_call", ("var", "this"), node[1],
                 implicit_this_calls(node[2], methods))
         return call if node[0] == "call" else ("body_expr", call)

@@ -264,6 +264,38 @@ def f(x: ℝ): ℝ:
         assert any("cannot determine dimension 'm' of 'y'" in e
                    for e in errors)
 
+    def test_unsupported_constructs_are_deferred_not_errors(self):
+        """
+        A body with a placeholder is left to the fallback checker. It is
+        named in ``deferred`` and is neither an error nor verified.
+        """
+        src = """
+class A(k: ℝ):
+    def m(z: ℂ) → ℝ:
+        return real(z)
+
+def f(z: ℂ): ℝ:
+    return real(z)
+
+f(2.0)
+"""
+        result = Elab(mk_builtin_env()).elaborate(parse_source_to_ast(src))
+        assert result["errors"] == []
+        assert "In function 'f': call to 'real'" in result["deferred"]
+        assert "In method 'A.m': call to 'real'" in result["deferred"]
+        assert "f" not in result["resolved_bodies"]
+        assert "A.m" not in result["resolved_methods"]
+
+    def test_kernel_rejection_is_still_an_error(self):
+        """
+        A complete but badly typed body is an error, not a deferral.
+        """
+        result = Elab(mk_builtin_env()).elaborate(
+            parse_source_to_ast("def f(x: ℝ): ℝ[2]:\n    return x\n"))
+        assert result["deferred"] == []
+        assert len(result["errors"]) == 1
+        assert "kernel check failed" in result["errors"][0]
+
 
 class TestElab:
     """

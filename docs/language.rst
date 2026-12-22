@@ -28,6 +28,26 @@ Types
 .. code-block:: text
 
    x : ℂ = 3 + 1j
+   y : ℂ = 3 + 2 * i
+
+``i`` is the imaginary unit unless a variable has this name: a parameter, the
+variable of a loop inside its body, or a variable assigned earlier. If a loop
+body assigns ``i``, that includes the whole body. After a loop over ``i`` it is
+again the imaginary unit. A program that assigns ``i`` after a function that uses
+the imaginary unit is an error, as the two cannot be told apart in a call.
+
+ASCII type names
+~~~~~~~~~~~~~~~~
+
+``R``, ``Z`` and ``N`` can be written for ``ℝ``, ``ℤ`` and ``ℕ``. They have this
+meaning only where a type is expected, elsewhere they are ordinary names:
+
+.. code-block:: text
+
+   N = 3
+   x : R[3] = [1.0, 2.0, 3.0]
+   for k : N(N):
+       print(x[k])
 
 1-D array
 ~~~~~~~~~
@@ -68,6 +88,11 @@ list
 
    simple_nested_list: list = [x, y]
    nested_list: list = [1, 2, x, [x, y]]
+
+The entries of a list may have different shapes, unlike those of an array.
+A parameter that receives a list must be declared ``list``. This includes
+``∇(L, params)`` for a list of parameters, such as ``this.learnable_params``: the
+result is a list with one gradient per parameter.
 
 string
 ~~~~~~
@@ -134,6 +159,104 @@ Output::
 
    9.0 ∈ ℝ
 
+A function can return several values, separated by commas in both the return
+type and the ``return`` statement:
+
+.. code-block:: text
+
+   def bounds(x : ℝ, dx : ℝ): ℝ, ℝ:
+       return x - dx, x + dx
+
+   lo, hi = bounds(2.0, 0.5)
+
+Reshaping and joining arrays
+----------------------------
+
+``reshape(x, d1, d2, ...)`` returns the elements of ``x``, in the same order,
+with the given sizes. The sizes can also be one array, ``reshape(x, [d1, d2])``.
+They can be any whole-number expressions, and one of them can be ``-1``, which
+means "whatever is left".
+
+``concat(a, b, ...)`` joins arrays along the first axis. If the last argument is
+a scalar, it is the axis to join along, and a negative axis counts from the last
+one. To append a number ``x`` to an array ``v``, write ``concat(v, [x])``.
+
+.. code-block:: text
+
+   x: ℝ[6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+   A: ℝ[2, 3] = reshape(x, 2, 3)
+   A
+   reshape(A, 3, -1)
+   concat(A, A, 1)
+
+Output::
+
+   [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]] ∈ ℝ[2,3]
+   [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]] ∈ ℝ[3,2]
+   [[1.0, 2.0, 3.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 4.0, 5.0, 6.0]] ∈ ℝ[2,6]
+
+An array that grows in a loop, as in ``y = concat(y, [x])``, has a size that the
+type checker does not know, during the loop and after it. The loop is checked
+with the sizes of its first iteration.
+
+Functions with the name of a builtin
+------------------------------------
+
+If a program defines a function with the name of a builtin (``exp``, ``sum``,
+``mean``, ``fft``, ``reshape``, ...), every call uses that function: before and
+after the definition, in functions and in methods. The same holds for a function
+that is imported by name. A function that an imported one only needs for itself
+does not replace the builtin in the importing program.
+
+.. code-block:: text
+
+   def sum(v: ℝ[n]): ℝ:
+       return ∑(v) / 2.0
+
+   sum([1.0, 3.0])
+   ∑([1.0, 3.0])
+
+Output::
+
+   2.0 ∈ ℝ
+   4.0 ∈ ℝ
+
+The symbols ``|x|``, ``∑`` and ``∇`` always mean the builtins ``abs``, ``sum`` and
+``grad``. The generated code writes such a function as ``user__sum``.
+
+Fields and variables in methods
+-------------------------------
+
+A method reads the fields of its class as ``this.x``, or as ``x`` if it has no
+variable of that name. Parameters, names declared with a type (``x: ℝ = ...``)
+and the variables of ``for`` loops are variables of the method:
+
+.. code-block:: text
+
+   class A(x: ℝ):
+       def f(x: ℝ) → ℝ:
+           return this.x + x
+       def g(y: ℝ) → ℝ:
+           return x + y
+
+   a: A = A(1.0)
+   a.f(5.0)
+   a.g(5.0)
+
+Output::
+
+   6.0 ∈ ℝ
+   6.0 ∈ ℝ
+
+Such a name is a variable in the whole method. Reading it before it has a value
+is an error, also if there is a field with that name: use ``this.x`` there. Only
+the variable of a for-expression, ``for x : ℕ(3) → ...``, ends with the
+expression.
+
+An assignment without a type, ``x = 2.0``, does not declare a variable. It
+changes the variable ``x`` of the method if there is one, and the field
+otherwise.
+
 Symbolic expression
 -------------------
 
@@ -185,6 +308,10 @@ Output::
 Output::
 
    2.0 ∈ ℝ
+
+``ℕ``, ``ℤ`` and ``ℝ`` values are compared as real numbers, so ``j < 0.5`` is
+valid for ``j : ℕ`` and holds for ``j = 0`` only. ``ℂ`` values can be compared
+with ``==`` and ``!=`` but have no order.
 
 
 Gradients
@@ -272,6 +399,11 @@ Output::
 
    10.0 ∈ ℝ
 
+The number of iterations is the length of the axis that the loop variable
+indexes: ``a[i]``, ``A[0, i]``, or a class field as in ``this.w[i]``. If no
+array is indexed by the loop variable the range cannot be inferred, which is a
+syntax error; give it explicitly, as in ``for i : ℕ(n):``.
+
 Multi-index loop (for i j k:)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -341,7 +473,9 @@ Type Representations
 Every expression is assigned one of these types:
 
 - ``TScalar`` — A scalar ground type: ``ℝ``, ``ℕ``, ``ℂ``, or ``string``.
-- ``TVar`` — An unknown type variable used during unification, (``α0``, ``α1``, etc).
+- ``TVar`` — An unknown type variable used during unification, (``α0``, ``α1``, etc). It is also the type of a result
+  that the checker cannot know, such as ``torch.cumsum(x, 0)``. Arithmetic, indexing and calls on an unknown value give an
+  unknown value, never ``ℝ`` by default.
 - ``TDim`` — An unknown dimension resolved at unification step (``δ0``, ``δ1``, etc).
 - ``TTensor`` — A tensor type ``ℝ[d0, d1, ...]`` whose dimensions are one of:
 
@@ -470,20 +604,20 @@ Always returns ``ℝ`` regardless of value. No environment lookup needed::
 
 **expr_imaginary** (Imaginary unit ``("imaginary",)``)
 
-Returns ``ℂ`` at the top level, but ``ℝ`` when ``"i"`` appears in ``env`` as
-a for-expression loop variable that shadows the imaginary unit::
+Always returns ``ℂ``. The parser gives an ``i`` that names a variable as
+``("var", "i")``::
 
-   expr_imaginary(("imaginary",), ctx)           →  (ℂ, s)
-   expr_imaginary(("imaginary",), ctx_with_i=ℝ)  →  (ℝ, s)
+   expr_imaginary(("imaginary",), ctx)  →  (ℂ, s)
 
 **expr_var** (Variable reference ``("var", name)``)
 
 Looks up *name* in ``env`` and applies pending substitutions.  Returns
-``(None, s)`` when the variable is not in scope::
+``(None, s)`` when the variable is not in scope. A name that nothing in the
+program defines is an error::
 
    # env = {"x": ℝ[3]}
    expr_var(("var", "x"), ctx)   →  (ℝ[3], s)
-   expr_var(("var", "y"), ctx)   →  (None, s)   # not in scope
+   expr_var(("var", "y"), ctx)   →  (None, s) + "Undefined variable 'y'"
 
 **expr_array** (Array literal ``("array", [e0, e1, ...])``)
 
@@ -514,7 +648,7 @@ the leading dimension, which may bind that variable (depending on ``Substitution
    expr_index(("index","A",("num",0)), ctx)    →  (ℝ[4], s)
 
 Errors:
-   - unknown variable → ``(None, s)``
+   - undefined variable → ``add_error("Undefined variable 'name'")``.
    - indexing a scalar → ``add_error``.
 
 **expr_indexN** (ND subscript ``("indexN", arr_name, [i0, i1, ...])``)
@@ -578,10 +712,11 @@ a loop binder that knows ``i ∈ [0, n)``) is propagated.
 
 **expr_add_sub** (Addition / subtraction ``("add" or "sub", left, right)``)
 
-Infers both operands (threading the substitution left-to-right) and unifies
-their shapes.  Broadcasting rules:
+Infers both operands (threading the substitution left-to-right).
+Broadcasting rules:
 
-- Tensor + Tensor → shapes must match. Mismatch calls ``add_error``.
+- Tensor + Tensor → shapes broadcast from the right, as in PyTorch: ``ℝ[2,1] + ℝ[1,3]`` is ``ℝ[2,3]``. ``add_error`` is
+  called only if they fail for every value of the symbolic sizes.
 - Tensor + Scalar (either order) → tensor shape returned.
 - Scalar + Scalar → ``ℝ``::
 
@@ -594,10 +729,9 @@ their shapes.  Broadcasting rules:
 
 **expr_mul** (Multiplication ``("mul", left, right)``)
 
-Infers both operands and unifies shapes for tensor operands.  Broadcasting
-rules same as ``expr_add_sub``:
+Broadcasting rules same as ``expr_add_sub``:
 
-- Tensor × Tensor: shapes must match, a mismatch calls ``add_error``.
+- Tensor × Tensor: the shapes broadcast, otherwise ``add_error`` is called.
 - Tensor × Scalar (either order): tensor shape returned.
 - Scalar × Scalar: ``ℝ``::
 
@@ -615,8 +749,7 @@ rules same as ``expr_add_sub``:
 
 - Tensor / Scalar: result has the shape of the numerator.
 - Scalar / Scalar: ``ℝ``.
-- Tensor / Tensor: shapes must match for elementwise division. A mismatch
-  calls ``add_error``::
+- Tensor / Tensor: the shapes broadcast, otherwise ``add_error`` is called::
 
    # x : ℝ[3]
    # x / 2
@@ -636,13 +769,11 @@ rules same as ``expr_add_sub``:
 
 **expr_mod** (Modulo ``("mod", dividend, divisor)``)
 
-Infers both operands and unifies shapes for tensor operands.  Broadcasting
-rules same as ``expr_div``:
+Broadcasting rules same as ``expr_div``:
 
 - Tensor % Scalar: result has the shape of the dividend.
 - Scalar % Scalar: ``ℝ``.
-- Tensor % Tensor: shapes must match for elementwise modulo. A mismatch
-  calls ``add_error``::
+- Tensor % Tensor: the shapes broadcast, otherwise ``add_error`` is called::
 
    # x : ℝ[3]
    # x % 2
@@ -665,7 +796,9 @@ rules same as ``expr_div``:
 Inner dimensions must match.  Supported rank combinations:
 
 - Vector @ Vector (same length) → scalar ``ℝ`` (dot product).
-- Matrix @ Matrix (ℝ[m,n] @ ℝ[n,p]) → ℝ[m,p]. (And so on for higher ranks)
+- Matrix @ Vector (ℝ[m,n] @ ℝ[n]) → ℝ[m], and Vector @ Matrix (ℝ[m] @ ℝ[m,n]) → ℝ[n].
+- Matrix @ Matrix (ℝ[m,n] @ ℝ[n,p]) → ℝ[m,p].
+- With leading batch dimensions, these broadcast (ℝ[b,m,n] @ ℝ[n,p] → ℝ[b,m,p]).
 - Incompatible shapes calls ``add_error``::
 
    # A : ℝ[2,3],  B : ℝ[3,4]
@@ -675,7 +808,7 @@ Inner dimensions must match.  Supported rank combinations:
 
 **expr_pow** (Exponentiation ``("pow", base, exponent)``)
 
-The result has the same type as the base.  The exponent is inferred and it should not affect the output shape::
+The base and the exponent broadcast like the operands of ``expr_mul``, so ``2.0 ** x`` has the shape of ``x``::
 
    # x : ℝ[3]
    # x ** 2
@@ -697,14 +830,19 @@ The result type equals the operand type::
 
 Resolution order:
 
-1. **Built-in elementwise** (``exp``, ``sin``, ``cos``, ``sqrt``, ``abs``,
-   ``tanh``, ``log``, ``real``, ``imag``): preserve the shape of their
-   first argument.
+1. **Built-in functions**: ``exp``, ``sin``, ``cos``, ``sqrt``, ``tanh`` and
+   ``log`` keep the type of their first argument. ``abs``, ``real`` and
+   ``imag`` also turn ``ℂ`` into ``ℝ``. ``zeros(n, m)`` is ``ℝ[n, m]``,
+   ``reshape(x, n, m)`` is ``ℝ[n, m]``, ``concat(a, b, axis)`` adds up the sizes
+   along ``axis`` and ``len`` is ``ℕ``. Shapes that cannot fit are reported. A
+   function of the program with one of these names takes precedence.
 2. **Built-in reduction** (``sum``): ``ℝ``.
-3. **grad(f, x)**: same type as ``x``.
+3. **grad(f, x)**: same type as ``x``. For a list, the list of the element types.
 4. **User-defined functions** in ``func_env``: each argument is unified against its declared parameter type and
    the declared return type is returned. The number of arguments received and declared are also checked.
-5. Unknown call target returns ``(None, s)``.
+5. A name that the generated code can call (runtime helpers, Python built-ins, values of the program) but whose type is not
+   known returns a fresh ``TVar``.
+6. Any other name is an error: ``Undefined function 'name'``.
 
 ::
 
@@ -725,7 +863,7 @@ the body.  The outer size is prepended as the leading tensor dimension:
 - Fresh ``TDim`` placeholder used instead of ``n`` for non-literal expressions::
 
    # body = i (ℕ, resolved as ℝ for scalar context)
-   expr_for_expr(("for_expr","i",("num",3.0),("imaginary",)), ctx, new_dim) → (ℝ[3], s)
+   expr_for_expr(("for_expr","i",("num",3.0),("var","i")), ctx, new_dim) → (ℝ[3], s)
 
    # body = [1.0, 2.0] (ℝ[2]) — outer size 4 prepended
    expr_for_expr(("for_expr","i",("num",4.0),("array",[num(1),num(2)])), ctx, new_dim) → (ℝ[4,2], s)
@@ -743,20 +881,21 @@ introduced instead:
 - Either bound dynamic: outer dimension = fresh ``TDim``::
 
    # range ℕ(0, 4) (4 elements), scalar body
-   expr_for_expr_range(("for_expr_range","i",("num",0.0),("num",4.0),("imaginary",)), ctx, new_dim) → (ℝ[4], s)
+   expr_for_expr_range(("for_expr_range","i",("num",0.0),("num",4.0),("var","i")), ctx, new_dim) → (ℝ[4], s)
 
    # range ℕ(0, 2) (2 elements), body ℝ[3]
    expr_for_expr_range(("for_expr_range","i",("num",0.0),("num",2.0), body), ctx, new_dim) → (ℝ[2,3], s)
 
    # dynamic end bound (ℕ(0, n))
-   expr_for_expr_range(("for_expr_range","i",("num",0.0),("var","n"),("imaginary",)), ctx, new_dim) → (ℝ[δ0], s)
+   expr_for_expr_range(("for_expr_range","i",("num",0.0),("var","n"),("var","i")), ctx, new_dim) → (ℝ[δ0], s)
 
 **expr_cond** (Comparison condition ``("cond_op", left, right)``)
 
 Handles six comparison operators: ``cond_eq`` (``==``), ``cond_neq`` (``!=``),
 ``cond_lt`` (``<``), ``cond_gt`` (``>``), ``cond_leq`` (``<=``), ``cond_geq`` (``>=``).
 
-Both operands are inferred and their resolved types are unified (type error reported if unification fails).
+Both operands are inferred and checked by ``comparison_error``: ``ℕ`` and ``ℝ`` are comparable, ``ℂ`` only with ``==`` and
+``!=``, an unknown operand is accepted, and any other pair must have the same type.
 The return type is the inferred left operand type. If this is ``None`` the right operand type is used. Finally, if both are ``None`` the
 fallback is ``ℝ``::
 
@@ -1410,7 +1549,7 @@ Mathematical Alphanumeric Symbols
      - Mathematical Sans-Serif Italic Capital L
    * - 𝜕
      - U+1D715
-     - Mathematical Italic Partial Differential
+     - Mathematical Italic Partial Differential (renamed to ``partial_``)
 
 
 Additional Identifier Characters
@@ -1418,29 +1557,76 @@ Additional Identifier Characters
 
 .. list-table::
    :header-rows: 1
-   :widths: 10 15 30
+   :widths: 10 15 30 20
 
    * - Symbol
      - Unicode
      - Name
+     - Renamed To
    * - ᵢ
      - U+1D62
      - Latin Subscript Small Letter I
+     -
+   * - ◌̄
+     - U+0304
+     - Combining Macron (bar, e.g - x̄)
+     - ``_bar``
+   * - ◌̂
+     - U+0302
+     - Combining Circumflex Accent (hat, e.g - m̂)
+     - ``_hat``
    * - ◌̇
      - U+0307
      - Combining Dot Above (e.g - q̇)
+     -
    * - ◌̈
      - U+0308
      - Combining Diaeresis (e.g - q̈)
+     -
 
+A letter that Unicode also has with the mark built in, such as Ā (U+0100) or
+ê (U+00EA), can be written either way: both are the same name.
+
+.. code-block:: text
+
+   x̄ : ℝ = 2.0          # x_bar in the generated code
+   m̂ : ℝ = x̄ / 0.9      # m_hat
+
+Names with the same renamed form
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``x²`` and ``x_sq`` both become ``x_sq`` in the generated Python code, and
+``𝘓`` and ``L`` are one identifier to Python. Two such spellings in the same
+scope are rejected, as one would replace the other:
+
+.. code-block:: text
+
+   x² : ℝ = 1.0
+   x_sq : ℝ = 2.0
+   # SyntaxError: 'x²' (line 1) and 'x_sq' (line 2) are both compiled to
+   # 'x_sq'; use one spelling or rename one of them
+
+A function is a scope of its own, so a Lagrangian can have a length as its
+parameter:
+
+.. code-block:: text
+
+   def 𝘓(θ: ℝ, ω: ℝ, L: ℝ): ℝ:
+       return 0.5 * L**2 * ω**2 + 9.81 * L * cos(θ)
+
+It is an error if a function with a parameter or local variable ``L`` also calls
+``𝘓``, because the call would reach the local ``L``. The definitions that
+imports bring in share the scope of the program. The fields and methods of a
+class are compared with each other, and with the names its methods use. ``p.x²``
+is rejected if the only classes with such a field call it ``x_sq``.
 
 
 Modifier letters
 ----------------
 
 Physika supports modifier letter ``ᵀ`` as postfix operator which is used
-to get transpose of matrix. It is written after the variable name in mathematical
-notation.
+to get transpose of matrix. It is written after the matrix, which can be a variable
+or any other expression: ``Aᵀ``, ``M[0]ᵀ``, ``(A @ B)ᵀ``.
 
 .. list-table::
    :header-rows: 1
@@ -1480,7 +1666,8 @@ Import statements
 Physika provides module import support to enable code reuse across files.
 
 Import statements are resolved during AST construction. Imported modules
-are parsed, and only the requested symbols are injected into the current program AST.
+are parsed, and only the requested symbols, with the definitions they use, are
+injected into the current program AST.
 
 .. code-block:: text
 
@@ -1495,6 +1682,41 @@ are parsed, and only the requested symbols are injected into the current program
 
    f(1.0)
    torch_funcs_with_scalar_R(1.0)
+
+An imported function or class brings the functions, classes and top-level
+declarations it uses, from its own module and from the modules that module
+imports. They do not have to be imported by name. No other statement of an
+imported module runs. If a loop, a condition or an assignment to an element
+(``v[0] = 5.0``) changes a value that is needed, importing it raises an
+``ImportError``. A change made inside a function call is not noticed.
+
+.. code-block:: text
+
+   # circle.phyk
+   π: ℝ = 3.141592653589793
+
+   def area(r: ℝ): ℝ:
+       return π * r**2
+
+   # main.phyk
+   from circle import area
+
+   area(1.0)
+
+A function always uses the definitions of its own module. If the program, or
+another module, has a different definition with the same name, the one that was
+not imported by name appears as ``<module>__<name>`` (such as ``circle__π``) in
+the generated code and in error messages.
+
+A variable that is imported by name is shared: if the program assigns to it, the
+functions of its module use the new value. Only the program can do this, not a
+module that it imports. A variable of the program that has the same name but is
+not imported is a different one.
+
+An ``ImportError`` is raised when a name is imported and also defined with
+``def`` or ``class`` in the same file, when one name is imported from two
+different definitions, and when modules import each other and a declared value is
+needed before it is defined. Functions of modules that import each other can call each other.
 
 Print statements
 ----------------

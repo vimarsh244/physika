@@ -242,6 +242,50 @@ def find_synthetic_hole_names(mctx: "MetaVarContext", *exprs:
     return names
 
 
+def deferral_note(where: str, mctx: "MetaVarContext", *exprs: Expr) -> str:
+    """
+    Say which constructs in ``exprs`` were left to the fallback checker.
+
+    Parameters
+    ----------
+    where : str
+        Location prefix, such as ``In function 'f'``.
+    mctx : MetaVarContext
+        Metavariable context whose declarations are looked up.
+    *exprs : Expr
+        CIC terms that still hold unassigned mvars.
+
+    Example
+    -------
+    >>> from physika.core.elab.elab import Elab, deferral_note
+    >>> from physika.core.environment import Environment
+    >>> from physika.core.expr import App, Const
+    >>> elab = Elab(Environment())
+    >>> f = elab.new_mvar("_for_expr", Const("Real", ()))
+    >>> x = elab.new_mvar("sin_result", Const("Real", ()))
+    >>> deferral_note("In function 'f'", elab.state.mctx, App(f, x))
+    "In function 'f': for expr, call to 'sin'"
+    """
+    found: List[str] = []
+    for e in exprs:
+        for mvar_id in mctx.unassigned_mvars(e):
+            decl = mctx.find_decl(mvar_id)
+            name = decl.user_name if decl is not None else mvar_id.id
+            if name.endswith("_result"):
+                text = f"call to '{name[:-len('_result')]}'"
+            elif name.startswith("_unelaborated_"):
+                text = f"value of '{name[len('_unelaborated_'):]}'"
+            elif name.startswith("_dim_"):
+                text = f"dimension '{name[len('_dim_'):]}'"
+            elif name.startswith("_"):
+                text = name.strip("_").replace("_", " ") or "expression"
+            else:
+                text = f"unresolved '{name}'"
+            if text not in found:
+                found.append(text)
+    return f"{where}: {', '.join(found)}"
+
+
 class ElabState:
     """
     Mutable context carried through elaboration.
@@ -1121,16 +1165,19 @@ class Elab:
             unified_ast.get("functions", {}), errors)
 
         func_errors: Dict[str, list] = {}
+        func_deferred: Dict[str, list] = {}
         for name, func_def in unified_ast.get("functions", {}).items():
             if name not in funcs_out:
                 continue
             func_errors[name] = []
+            func_deferred[name] = []
             self.verify_function_body(name, func_def, funcs_out,
                                       resolved_bodies, mutual_cycle_members,
-                                      func_errors[name])
+                                      func_errors[name], func_deferred[name])
 
         # Step 3: Verify each class method signature with kernel
         head_errors, errors = errors, []
+        method_deferred: list = []
         for cname, class_def in unified_ast.get("classes", {}).items():
             if cname not in class_meta:
                 continue
@@ -1142,6 +1189,7 @@ class Elab:
                     continue
                 snap = self.save()
                 self.state.mctx.depth += 1
+                errors_before = len(errors)
                 try:
                     inner, fvar_env, binder_order, return_type_cic = (
                         open_telescope(method_ci.type, self))
@@ -1191,11 +1239,20 @@ class Elab:
                             synthetic_holes = find_synthetic_hole_names(
                                 inner.state.mctx, body_closed,
                                 *(rhs for _, rhs in local_decls_closed))
-                            if synthetic_holes:
+                            if synthetic_holes and len(errors) > errors_before:
                                 errors.append(
                                     f"In method '{qualified}': an earlier "
                                     f"error left unresolved placeholder(s) "
                                     f"for {', '.join(synthetic_holes)}")
+                            elif any(
+                                    has_mvar(rhs)
+                                    for _, rhs in local_decls_closed):
+                                method_deferred.append(
+                                    deferral_note(
+                                        f"In method '{qualified}'",
+                                        inner.state.mctx,
+                                        *(rhs
+                                          for _, rhs in local_decls_closed)))
 
                             if not has_mvar(body_closed) and not any(
                                     has_mvar(rhs)
@@ -1227,6 +1284,10 @@ class Elab:
                                     param_order,
                                     dim_rename,
                                 )
+                        except kernel.UnresolvedMVar:
+                            method_deferred.append(
+                                deferral_note(f"In method '{qualified}'",
+                                              inner.state.mctx, body_closed))
                         except KernelException as exc:
                             exp_s = error_type_str(return_type_cic, inner)
                             errors.append(
@@ -1248,8 +1309,10 @@ class Elab:
 
         # Step 4: Verify top level programs with kernel
         program_errors: list = []
+        program_deferred: list = []
         resolved_program, program_fvar_names, program_types = (
-            self.elaborate_program(unified_ast, program_errors))
+            self.elaborate_program(unified_ast, program_errors,
+                                   program_deferred))
 
         # Step 5: top level variables typed by Step 4 are registered too
         program = unified_ast.get("program", [])
@@ -1259,21 +1322,29 @@ class Elab:
                 if name not in funcs_out or name in resolved_bodies:
                     continue
                 func_errors[name] = []
+                func_deferred[name] = []
                 self.verify_function_body(name, func_def, funcs_out,
                                           resolved_bodies,
                                           mutual_cycle_members,
-                                          func_errors[name])
+                                          func_errors[name],
+                                          func_deferred[name])
             program_errors = []
+            program_deferred = []
             resolved_program, program_fvar_names, program_types = (
-                self.elaborate_program(unified_ast, program_errors))
+                self.elaborate_program(unified_ast, program_errors,
+                                       program_deferred))
 
         errors = (head_errors +
                   [e for errs in func_errors.values()
                    for e in errs] + method_errors + program_errors)
+        deferred = (
+            [note for notes in func_deferred.values()
+             for note in notes] + method_deferred + program_deferred)
 
         return {
             "functions": funcs_out,
             "errors": errors,
+            "deferred": deferred,
             "resolved_bodies": resolved_bodies,
             "resolved_methods": resolved_methods,
             "resolved_program": resolved_program,
@@ -1282,7 +1353,7 @@ class Elab:
 
     def verify_function_body(self, name: str, func_def: dict, funcs_out: dict,
                              resolved_bodies: dict, mutual_cycle_members: set,
-                             errors: list) -> None:
+                             errors: list, deferred: list) -> None:
         """Elaborate a function body and verify it against its registered
         type with the kernel. A verified body is added to
         ``resolved_bodies`` and its solved type to ``funcs_out``.
@@ -1301,6 +1372,9 @@ class Elab:
             Functions in a mutual recursion cycle.
         errors : list
             Diagnostics list to append to.
+        deferred : list
+            Receives a note when the body holds a construct the elaborator
+            does not support.
         """
         cic_type = funcs_out[name]
         snap = self.save()
@@ -1362,11 +1436,16 @@ class Elab:
                     synthetic_holes = find_synthetic_hole_names(
                         inner.state.mctx, body_closed,
                         *(rhs for _, rhs in local_decls_closed))
-                    if synthetic_holes:
+                    if synthetic_holes and len(errors) > errors_before:
                         errors.append(
                             f"In function '{name}': an earlier error "
                             f"left unresolved placeholder(s) for "
                             f"{', '.join(synthetic_holes)}")
+                    elif any(has_mvar(rhs) for _, rhs in local_decls_closed):
+                        deferred.append(
+                            deferral_note(
+                                f"In function '{name}'", inner.state.mctx,
+                                *(rhs for _, rhs in local_decls_closed)))
                     # check no MVars
                     if (not has_mvar(body_closed) and not any(
                             has_mvar(rhs) for _, rhs in local_decls_closed)
@@ -1393,6 +1472,10 @@ class Elab:
                             param_order,
                             dim_rename,
                         )
+                except kernel.UnresolvedMVar:
+                    deferred.append(
+                        deferral_note(f"In function '{name}'",
+                                      inner.state.mctx, body_closed))
                 except KernelException as exc:
                     exp_s = error_type_str(return_type_for_check, inner)
                     errors.append(
@@ -1409,8 +1492,8 @@ class Elab:
             self.state.mctx.depth -= 1
             self.restore(snap)
 
-    def elaborate_program(self, unified_ast: dict,
-                          errors: list) -> Tuple[dict, dict, dict]:
+    def elaborate_program(self, unified_ast: dict, errors: list,
+                          deferred: list) -> Tuple[dict, dict, dict]:
         """Elaborate and kernel check the top level program, each
         declaration a ``let`` over the following ones.
 
@@ -1420,6 +1503,9 @@ class Elab:
             Output of ``build_unified_ast()``.
         errors : list
             Diagnostics list to append to.
+        deferred : list
+            Receives a note for each statement that holds a construct the
+            elaborator does not support.
 
         Returns
         -------
@@ -1465,11 +1551,13 @@ class Elab:
                                      expected_type=known_decl_type)
             except Exception:
                 continue
-            if isinstance(cic, MVar):
-                continue
+            where = f"'{var_name}'" if var_name else "top-level expression"
             try:
                 cic_closed = cur_elab.state.mctx.instantiate_mvars(cic)
-                if has_mvar(cic_closed):
+                if isinstance(cic, MVar) or has_mvar(cic_closed):
+                    deferred.append(
+                        deferral_note(f"At top level ({where})",
+                                      cur_elab.state.mctx, cic_closed))
                     continue
                 if fresh:
                     assert known_decl_type is not None
@@ -1500,7 +1588,6 @@ class Elab:
                                                   cur_elab.state.lctx,
                                                   cur_elab.state.mctx)
             except KernelException as exc:
-                where = f"'{var_name}'" if var_name else "top-level expression"
                 errors.append(f"At top level ({where}): {exc}")
                 continue
             except Exception:

@@ -4,10 +4,13 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):
@@ -40,7 +43,7 @@ def f(state, θ):
     dv1 = ((a2 / (1.0 + (u1 ** 2))) - v1)
     du2 = ((a1 / (1.0 + (v2 ** 2))) - u2)
     dv2 = ((a2 / (1.0 + (u2 ** 2))) - v2)
-    return torch.stack([torch.as_tensor(du1), torch.as_tensor(dv1), torch.as_tensor(du2), torch.as_tensor(dv2)])
+    return phyk_stack([du1, dv1, du2, dv2])
 
 def rk4_step(state, θ):
     k1 = f(state, θ)
@@ -69,7 +72,7 @@ def solver(θ):
         u2_array = append(u2_array, u2)
         v2_array = append(v2_array, v2)
         state = results
-    return torch.stack([torch.as_tensor(u1_array), torch.as_tensor(v1_array), torch.as_tensor(u2_array), torch.as_tensor(v2_array)])
+    return phyk_stack([u1_array, v1_array, u2_array, v2_array])
 
 def adjoint_grad(θ):
     states = solver(θ)
@@ -78,7 +81,7 @@ def adjoint_grad(θ):
     u2_array = states[int(2)]
     v2_array = states[int(3)]
     m = get_1d_array_length(u1_array)
-    s = torch.stack([torch.as_tensor(((u1_array[int((m - 1))] - true_u1[int((m - 1))]) / m)), torch.as_tensor(((v1_array[int((m - 1))] - true_v1[int((m - 1))]) / m)), torch.as_tensor(((u2_array[int((m - 1))] - true_u2[int((m - 1))]) / m)), torch.as_tensor(((v2_array[int((m - 1))] - true_v2[int((m - 1))]) / m))])
+    s = phyk_stack([((u1_array[int((m - 1))] - true_u1[int((m - 1))]) / m), ((v1_array[int((m - 1))] - true_v1[int((m - 1))]) / m), ((u2_array[int((m - 1))] - true_u2[int((m - 1))]) / m), ((v2_array[int((m - 1))] - true_v2[int((m - 1))]) / m)])
     L = zero_1d_array(2)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 2) - i)
@@ -86,16 +89,16 @@ def adjoint_grad(θ):
         v1 = v1_array[int(idx)]
         u2 = u2_array[int(idx)]
         v2 = v2_array[int(idx)]
-        state = torch.stack([torch.as_tensor(u1), torch.as_tensor(v1), torch.as_tensor(u2), torch.as_tensor(v2)])
+        state = phyk_stack([u1, v1, u2, v2])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
-        L = L + (s @ J_theta)
+        L = L + phyk_matmul(s, J_theta)
         r1 = ((u1_array[int(idx)] - true_u1[int(idx)]) / m)
         r2 = ((v1_array[int(idx)] - true_v1[int(idx)]) / m)
         r3 = ((u2_array[int(idx)] - true_u2[int(idx)]) / m)
         r4 = ((v2_array[int(idx)] - true_v2[int(idx)]) / m)
-        residual = torch.stack([torch.as_tensor(r1), torch.as_tensor(r2), torch.as_tensor(r3), torch.as_tensor(r4)])
-        s = (residual + (s @ J_state))
+        residual = phyk_stack([r1, r2, r3, r4])
+        s = (residual + phyk_matmul(s, J_state))
     return L
 
 # === Program ===

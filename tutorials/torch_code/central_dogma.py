@@ -4,10 +4,14 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):
@@ -38,7 +42,7 @@ def f(state, θ):
     gp = θ[int(3)]
     dmr = (ktx - (gm * mr))
     dpr = ((ktl * mr) - (gp * pr))
-    return torch.stack([torch.as_tensor(dmr), torch.as_tensor(dpr)])
+    return phyk_stack([dmr, dpr])
 
 def rk4_step(state, θ):
     k1 = f(state, θ)
@@ -61,25 +65,25 @@ def solver(θ):
         mr_array = append(mr_array, mr)
         pr_array = append(pr_array, pr)
         state = results
-    return torch.stack([torch.as_tensor(mr_array), torch.as_tensor(pr_array)])
+    return phyk_stack([mr_array, pr_array])
 
 def adjoint_grad(θ):
     states = solver(θ)
     mr_array = states[int(0)]
     pr_array = states[int(1)]
     m = get_1d_array_length(pr_array)
-    s = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((pr_array[int((m - 1))] - true_pr[int((m - 1))]) / m))])
+    s = phyk_stack([0.0, ((pr_array[int((m - 1))] - true_pr[int((m - 1))]) / m)])
     L = zero_1d_array(4)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 2) - i)
         mr = mr_array[int(idx)]
         pr = pr_array[int(idx)]
-        state = torch.stack([torch.as_tensor(mr), torch.as_tensor(pr)])
+        state = phyk_stack([mr, pr])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
-        L = L + (s @ J_theta)
-        residual = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((pr_array[int(idx)] - true_pr[int(idx)]) / m))])
-        s = (residual + (s @ J_state))
+        L = L + phyk_matmul(s, J_theta)
+        residual = phyk_stack([0.0, ((pr_array[int(idx)] - true_pr[int(idx)]) / m)])
+        s = (residual + phyk_matmul(s, J_state))
     return L
 
 # === Program ===
@@ -105,5 +109,5 @@ for i in range(int(0), int(epochs)):
     v_adam = ((beta2 * v_adam) + ((1.0 - beta2) * (g * g)))
     mhat = (m_adam / (1.0 - (beta1 ** t_adam)))
     vhat = (v_adam / (1.0 - (beta2 ** t_adam)))
-    θ = (θ - ((learning_rate * mhat) / (torch.sqrt(vhat if isinstance(vhat, torch.Tensor) else torch.tensor(float(vhat))) + eps_adam)))
+    θ = (θ - ((learning_rate * mhat) / (torch.sqrt(phyk_math_arg(vhat)) + eps_adam)))
 pred_results = solver(θ)

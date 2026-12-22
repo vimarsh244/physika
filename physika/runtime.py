@@ -7,26 +7,116 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 
+from physika.tensors import (  # noqa: F401 (generated code imports them)
+    DEVICE, phyk_array, phyk_complex, phyk_grad_target, phyk_list,
+    phyk_math_arg, phyk_matmul, phyk_params, phyk_range, phyk_real,
+    phyk_set_field, phyk_stack, phyk_tensor)
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
-
-DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 
 def tanh(x: Any) -> torch.Tensor:
     """Return the hyperbolic tangent of a scalar or tensor."""
-    return torch.tanh(torch.as_tensor(x))
+    return torch.tanh(phyk_tensor(x))
 
 
 def imag(x: Any) -> torch.Tensor:
     """Return the imaginary component, including zero for real inputs."""
-    value = torch.as_tensor(x)
+    value = phyk_tensor(x)
     return value.imag if value.is_complex() else torch.zeros_like(value)
 
 
 def atan2(y: Any, x: Any) -> torch.Tensor:
     """Return the quadrant-aware angle in radians for scalars or tensors."""
-    return torch.atan2(torch.as_tensor(y), torch.as_tensor(x))
+    return torch.atan2(phyk_tensor(y), phyk_tensor(x))
+
+
+def _as_size(value: Any, what: str) -> int:
+    """Return ``value`` as an ``int``, or raise if it is not a whole number."""
+    if isinstance(value, torch.Tensor):
+        value = value.item()
+    if isinstance(value, complex) or value != int(value):
+        raise ValueError(f"{what} must be a whole number, got {value}")
+    return int(value)
+
+
+def reshape(x: torch.Tensor, *sizes: Any) -> torch.Tensor:
+    """
+    Return the elements of ``x``, in the same order, with a new shape.
+
+    Parameters
+    ----------
+    x : torch.Tensor
+        Array to reshape.
+    *sizes : Any
+        The size of each dimension, or a single array, list or tuple with all
+        of them. One size can be ``-1``: it is computed from the others.
+
+    Returns
+    -------
+    torch.Tensor
+        Array with ``len(sizes)`` dimensions.
+
+    Examples
+    --------
+    >>> from physika.runtime import reshape
+    >>> x = torch.arange(6.0)
+    >>> reshape(x, 2, 3).shape
+    torch.Size([2, 3])
+    >>> reshape(x, torch.tensor([3.0, -1.0])).shape
+    torch.Size([3, 2])
+    """
+    shape: Any = sizes
+    if len(sizes) == 1:
+        if isinstance(sizes[0], torch.Tensor):
+            shape = sizes[0].reshape(-1).tolist()
+        elif isinstance(sizes[0], (list, tuple)):
+            shape = sizes[0]
+    return torch.reshape(
+        x, tuple(_as_size(size, "reshape: a size") for size in shape))
+
+
+def concat(*arrays: Any) -> torch.Tensor:
+    """
+    Join arrays along an existing axis.
+
+    Parameters
+    ----------
+    *arrays : Any
+        The arrays, optionally followed by a scalar: the axis to join along.
+        The default axis is 0. A negative axis counts from the last one.
+
+    Returns
+    -------
+    torch.Tensor
+        The joined array.
+
+    Raises
+    ------
+    ValueError
+        If an axis is given with fewer than two arrays. ``concat(v, 0)``
+        does not append the number 0 to ``v``.
+
+    Examples
+    --------
+    >>> from physika.runtime import concat
+    >>> a = torch.ones(2, 2)
+    >>> concat(a, a).shape
+    torch.Size([4, 2])
+    >>> concat(a, a, 1).shape
+    torch.Size([2, 4])
+    """
+    axis = 0
+    last = arrays[-1] if arrays else None
+    if isinstance(last,
+                  (int, float, complex)) or (isinstance(last, torch.Tensor)
+                                             and last.dim() == 0):
+        arrays = arrays[:-1]
+        if len(arrays) < 2:
+            raise ValueError("concat: an axis needs at least two arrays. To "
+                             "append a number x to an array, use [x]")
+        axis = _as_size(last, "concat: the axis")
+    return torch.cat(arrays, dim=axis)
 
 
 def print(value: Any, unit_str: str = "") -> None:
@@ -119,8 +209,8 @@ def solve(*equations: str, **known_vars: float) -> tuple[torch.Tensor, ...]:
 
     dtype = torch.tensor(
         1j).dtype if use_complex else torch.get_default_dtype()
-    A = torch.zeros((n, n), dtype=dtype)
-    b = torch.zeros(n, dtype=dtype)
+    A = torch.zeros((n, n), dtype=dtype, device=DEVICE)
+    b = torch.zeros(n, dtype=dtype, device=DEVICE)
 
     for i, (lhs, rhs) in enumerate(parsed):
         b[i] = known_vars[lhs]
@@ -217,7 +307,7 @@ def train(
     epochs = int(epochs)
     for epoch in range(epochs):
         optimizer.zero_grad()
-        total_loss = torch.tensor(0.0, requires_grad=True)
+        total_loss = torch.tensor(0.0, device=DEVICE, requires_grad=True)
 
         for i in range(X.shape[0]):
             x_i = X[i].clone().requires_grad_(True)
@@ -343,7 +433,7 @@ def compute_grad(
         if isinstance(f, torch.Tensor):
             out = f
         else:
-            out = torch.tensor(float(f))
+            out = phyk_math_arg(f)
         grads = torch.autograd.grad(out,
                                     x,
                                     create_graph=False,
@@ -360,14 +450,13 @@ def compute_grad(
     if callable(f):
         # Evaluate f on a fresh leaf so the tape is always clean.
         if isinstance(x, torch.Tensor) and x.dim() > 0:
-            x_leaf = x.detach().clone().to(
-                torch.get_default_dtype()).requires_grad_(True)
+            x_leaf = phyk_array(x.detach().clone()).requires_grad_(True)
         else:
-            x_val = x.item() if isinstance(x, torch.Tensor) else float(x)
-            x_leaf = torch.tensor(x_val, requires_grad=True)
+            x_val = x.item() if isinstance(x, torch.Tensor) else x
+            x_leaf = phyk_math_arg(x_val).requires_grad_(True)
         out = f(x_leaf)
         if not isinstance(out, torch.Tensor):
-            out = torch.tensor(float(out))
+            out = phyk_math_arg(out)
         if out.dim() == 0 or out.numel() == 1:
             # Scalar output
             (grad, ) = torch.autograd.grad(out, x_leaf)
@@ -375,7 +464,7 @@ def compute_grad(
         else:
             # Vector/tensor output (f: ℝ -> ℝ[n,...])
             # return Jacobian df/dx
-            x_tensor = x_leaf.detach().to(torch.get_default_dtype())
+            x_tensor = x_leaf.detach()
             jac = torch.func.jacrev(f)(
                 x_tensor
             )  # jacrev allows one backward pass per output row, vectorised over rows (vmap)  # noqa
@@ -385,7 +474,7 @@ def compute_grad(
         # Call autograd.grad directly on the pre-built graph.
         out = f
         if not isinstance(out, torch.Tensor):
-            out = torch.tensor(float(out))
+            out = phyk_math_arg(out)
         if out.dim() == 0 or out.numel() == 1:
             # Scalar output
             (grad, ) = torch.autograd.grad(out,
@@ -441,7 +530,7 @@ def simulate(
     >>> simulate(pendulum_model, [0.5, 0.0], 1000, 0.01)
     """
     import matplotlib.pyplot as plt
-    x = torch.as_tensor(x0).to(torch.get_default_dtype())
+    x = phyk_tensor(x0).to(torch.get_default_dtype())
     nsteps = int(nsteps)
     dt_val = float(dt) if isinstance(dt, torch.Tensor) else float(dt)
     trajectory = [x.detach().clone()]
@@ -449,7 +538,7 @@ def simulate(
         for i in range(nsteps):
             x = model(x)
             trajectory.append(x.detach().clone())
-    states = torch.stack(trajectory)
+    states = torch.stack(trajectory).cpu()  # matplotlib needs CPU arrays
     t = torch.arange(states.shape[0]).to(torch.get_default_dtype()) * dt_val
     if states.dim() == 1 or states.shape[-1] == 1:
         plt.figure(figsize=(10, 6))
@@ -779,13 +868,13 @@ def animate(func: Any, *args: Any) -> None:
             if isinstance(a, torch.Tensor):
                 call_args.append(a)
             else:
-                call_args.append(torch.tensor(float(a), requires_grad=True))
-        call_args.append(torch.tensor(float(t), requires_grad=True))
+                call_args.append(phyk_math_arg(a).requires_grad_(True))
+        call_args.append(phyk_math_arg(t).requires_grad_(True))
         for a in fixed_args[2:]:
             if isinstance(a, torch.Tensor):
                 call_args.append(a)
             else:
-                call_args.append(torch.tensor(float(a), requires_grad=True))
+                call_args.append(phyk_math_arg(a).requires_grad_(True))
 
         result = func(*call_args)
 
@@ -984,8 +1073,8 @@ def random_complex(*shape, scale=0.1):
     >>> x.dtype
     torch.complex64
     """
-    real = torch.randn(*shape) * scale
-    imag = torch.randn(*shape) * scale
+    real = torch.randn(*shape, device=DEVICE) * scale
+    imag = torch.randn(*shape, device=DEVICE) * scale
     return torch.complex(real, imag)
 
 

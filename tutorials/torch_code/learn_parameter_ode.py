@@ -5,10 +5,12 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):
@@ -55,7 +57,7 @@ timesteps = 10
 dt = 0.1
 true_theta = 2.0
 y_true = solver(true_theta)
-θ = torch.tensor(1.0, requires_grad=True)
+θ = torch.tensor(1.0, device=DEVICE, requires_grad=True)
 learning_rate = 0.1
 epochs = 1
 for i in range(int(0), int(epochs)):

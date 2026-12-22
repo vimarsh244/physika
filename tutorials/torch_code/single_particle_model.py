@@ -5,10 +5,13 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):
@@ -36,11 +39,11 @@ def clip_concentration(c_s, c_s_max):
     return c
 
 def tanh_scalar(z):
-    return ((torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) - torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z))))) / (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z))))))
+    return ((torch.exp(phyk_math_arg(z)) - torch.exp(phyk_math_arg((-z)))) / (torch.exp(phyk_math_arg(z)) + torch.exp(phyk_math_arg((-z)))))
 
 def ocp_negative(θ):
     x = clip_stoichiometry(θ)
-    return (((((1.9793 * torch.exp(((-39.3631) * x) if isinstance(((-39.3631) * x), torch.Tensor) else torch.tensor(float(((-39.3631) * x))))) + 0.2482) - (0.0909 * tanh_scalar((29.8538 * (x - 0.1234))))) - (0.04478 * tanh_scalar((14.9159 * (x - 0.2769))))) - (0.0205 * tanh_scalar((30.4444 * (x - 0.6103)))))
+    return (((((1.9793 * torch.exp(phyk_math_arg(((-39.3631) * x)))) + 0.2482) - (0.0909 * tanh_scalar((29.8538 * (x - 0.1234))))) - (0.04478 * tanh_scalar((14.9159 * (x - 0.2769))))) - (0.0205 * tanh_scalar((30.4444 * (x - 0.6103)))))
 
 def ocp_positive(θ):
     x = clip_stoichiometry(θ)
@@ -48,10 +51,10 @@ def ocp_positive(θ):
 
 def exchange_current(c_s_surface, c_s_max, k0):
     c_s = clip_concentration(c_s_surface, c_s_max)
-    return (k0 * torch.sqrt(((c_e * c_s) * (c_s_max - c_s)) if isinstance(((c_e * c_s) * (c_s_max - c_s)), torch.Tensor) else torch.tensor(float(((c_e * c_s) * (c_s_max - c_s))))))
+    return (k0 * torch.sqrt(phyk_math_arg(((c_e * c_s) * (c_s_max - c_s)))))
 
 def asinh_scalar(z):
-    return torch.log((z + torch.sqrt(((z ** 2) + 1.0) if isinstance(((z ** 2) + 1.0), torch.Tensor) else torch.tensor(float(((z ** 2) + 1.0))))) if isinstance((z + torch.sqrt(((z ** 2) + 1.0) if isinstance(((z ** 2) + 1.0), torch.Tensor) else torch.tensor(float(((z ** 2) + 1.0))))), torch.Tensor) else torch.tensor(float((z + torch.sqrt(((z ** 2) + 1.0) if isinstance(((z ** 2) + 1.0), torch.Tensor) else torch.tensor(float(((z ** 2) + 1.0))))))))
+    return torch.log(phyk_math_arg((z + torch.sqrt(phyk_math_arg(((z ** 2) + 1.0))))))
 
 def bv_overpotential(reaction_current, i0):
     z = (reaction_current / (2.0 * i0))
@@ -111,8 +114,8 @@ def terminal_voltage(c_n, c_p, ε_s_p, current, m=None):
     return ((((ocp_positive(θ_p) - ocp_negative(θ_n)) + η_p) - η_n) - (current * contact_resistance))
 
 def spm_solver(ε_s_p, c_rate, substeps_per_sample, Δt):
-    c_n = torch.stack([torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial)])
-    c_p = torch.stack([torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial)])
+    c_n = phyk_stack([c_n_initial, c_n_initial, c_n_initial, c_n_initial, c_n_initial])
+    c_p = phyk_stack([c_p_initial, c_p_initial, c_p_initial, c_p_initial, c_p_initial])
     voltage = zero_1d_array(num_samples)
     current = (c_rate * nominal_capacity_ah)
     j_n = negative_surface_flux(current)
@@ -126,8 +129,8 @@ def spm_solver(ε_s_p, c_rate, substeps_per_sample, Δt):
     return voltage
 
 def validation_protocol_solver(ε_s_p, Δt):
-    c_n = torch.stack([torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial), torch.as_tensor(c_n_initial)])
-    c_p = torch.stack([torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial), torch.as_tensor(c_p_initial)])
+    c_n = phyk_stack([c_n_initial, c_n_initial, c_n_initial, c_n_initial, c_n_initial])
+    c_p = phyk_stack([c_p_initial, c_p_initial, c_p_initial, c_p_initial, c_p_initial])
     voltage = zero_1d_array(validation_num_samples)
     current = validation_current_a[int(0)]
     j_n = negative_surface_flux(current)
@@ -152,11 +155,11 @@ def rmse(a, b):
     n = get_1d_array_length(a)
     for i in range(int(0), int(n)):
         loss = loss + ((a[int(i)] - b[int(i)]) ** 2)
-    return torch.sqrt((loss / n) if isinstance((loss / n), torch.Tensor) else torch.tensor(float((loss / n))))
+    return torch.sqrt(phyk_math_arg((loss / n)))
 
 def calculate_loss(ε_fit):
     predicted = spm_solver(ε_fit, train_c_rate, train_substeps_per_sample, Δt)
-    return torch.mean(((predicted - dfn_train_voltage) ** 2) if isinstance(((predicted - dfn_train_voltage) ** 2), torch.Tensor) else torch.tensor(float(((predicted - dfn_train_voltage) ** 2))))
+    return torch.mean(phyk_math_arg(((predicted - dfn_train_voltage) ** 2)))
 
 # === Program ===
 faraday = 96485.33212
@@ -192,7 +195,7 @@ validation_current_a = (validation_c_rate_profile * nominal_capacity_ah)
 dfn_train_voltage = torch.tensor([4.158395248, 4.084192602, 4.071392813, 4.049195473, 4.006860924, 3.961241395, 3.916527071, 3.86177453, 3.814408034, 3.772015162, 3.725484224, 3.682248062, 3.645685812, 3.609974847, 3.565901908, 3.513874271, 3.468832454, 3.424676253, 3.317194985, 3.146746296, 2.789451932], device=DEVICE)
 initial_ε_s_p = 0.3
 chen2020_ε_s_p = 0.665
-ε_s_p = torch.tensor(initial_ε_s_p, requires_grad=True)
+ε_s_p = torch.tensor(initial_ε_s_p, device=DEVICE, requires_grad=True)
 learning_rate = 0.86
 learning_rate_decay = 0.25
 epochs = 5

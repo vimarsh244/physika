@@ -1,3 +1,4 @@
+from physika.runtime import DEVICE
 from physika.features.classes import (is_learnable, replace_class_params,
                                       unwrap_return, build_class, emit_method,
                                       generate_class, make_parser_rules,
@@ -8,7 +9,7 @@ from physika.utils.ast_utils import build_unified_ast, ast_to_torch_expr
 from physika.utils.types import TScalar, TTensor, TInstance, Substitution
 import sys
 import os
-from tests.conftest import exec_phyk, capture_output, type_errors
+from tests.conftest import (exec_phyk, run_phyk, capture_output, type_errors)
 import torch
 from tests.test_codegen import parse_source_to_ast
 from physika.codegen import from_ast_to_torch
@@ -284,9 +285,7 @@ class TestEmitMethod:
                              body=("var", "s"))
         lines = emit_method(method, [], [], lambda node: node[1], True)
         # conversion line must appear before the return
-        assert any(
-            "torch.as_tensor(s, device=DEVICE).to(torch.get_default_dtype())"
-            in ln for ln in lines)
+        assert any("s = phyk_real(s)" in ln for ln in lines)
 
     def test_tuple_return(self):
         """tuple_return body emits two value return statement."""
@@ -321,7 +320,7 @@ class TestGenerateClass:
         assert "class Particle(nn.Module):" in code
 
         # mass field should be learnable
-        assert "torch.as_tensor(mass).to(torch.get_default_dtype())" in code
+        assert "self.mass = phyk_real(mass)" in code
         assert "nn.Parameter" not in code
 
         # check method
@@ -338,7 +337,7 @@ class TestGenerateClass:
         # equovalent to:
         # class Linear(w: ℝ):
         #   def λ(x: ℝ) → ℝ:
-        assert "nn.Parameter(torch.as_tensor(w))" in code
+        assert "nn.Parameter(phyk_real(w))" in code
 
 
 class TestMakeParserRules:
@@ -350,8 +349,8 @@ class TestMakeParserRules:
         # make_parser_rules returns a plain list
         assert isinstance(make_parser_rules(), list)
 
-        # Exactly 25 grammar rules
-        assert len(make_parser_rules()) == 25
+        # Exactly 26 grammar rules
+        assert len(make_parser_rules()) == 26
 
         # every item should be a callable p_ functino
         for rule in make_parser_rules():
@@ -692,7 +691,7 @@ class TestClassForwardRules:
         code = emit(("class_def", "Particle", class_def))
         assert "class Particle(nn.Module):" in code
         assert "def __init__(self, mass):" in code
-        assert "torch.as_tensor(mass).to(torch.get_default_dtype())" in code
+        assert "self.mass = phyk_real(mass)" in code
 
 
 class TestPhysikaClass:
@@ -731,17 +730,17 @@ class TestPhysikaClass:
         # c = a.scale(4) in examples returns a new Vec
         # with both components multiplied by 4.
         c = ns()["c"]
-        assert float(c.x) == pytest.approx(a.x * 4)
-        assert float(c.y) == pytest.approx(a.y * 4)
+        assert float(c.x) == pytest.approx(float(a.x) * 4)
+        assert float(c.y) == pytest.approx(float(a.y) * 4)
         # kinetic energy method call
         assert float(ns()["ke0"]) == pytest.approx(0.5 * 9 * (sum([1, 0]))**2)
 
         assert torch.allclose(ns()["p1"].pos.float(),
-                              torch.tensor([0.5, 10.0]),
+                              torch.tensor([0.5, 10.0], device=DEVICE),
                               atol=1e-4)
         # takes correct gradient
         assert torch.allclose(ns()["dKE_dv"].float(),
-                              torch.tensor([2.0, 3.4]),
+                              torch.tensor([2.0, 3.4], device=DEVICE),
                               atol=1e-4)
 
         result_access = ns()["obj_B"].access_member()
@@ -784,10 +783,12 @@ class TestDependentMethods:
         exec(
             from_ast_to_torch(parse_source_to_ast(dependent_class_src),
                               print_code=False), ns_dep)
-        assert torch.equal(ns_dep["rows"], torch.tensor([6.0, 15.0]))
+        assert torch.equal(ns_dep["rows"],
+                           torch.tensor([6.0, 15.0], device=DEVICE))
         assert float(ns_dep["size"]) == 6.0
         assert float(ns_dep["d"]) == 6.0
-        assert torch.equal(ns_dep["sc"], torch.tensor([3.0, 6.0]))
+        assert torch.equal(ns_dep["sc"], torch.tensor([3.0, 6.0],
+                                                      device=DEVICE))
 
     def test_wrong_shapes_are_rejected(self):
         """The class's ``n`` (3 here) is the length a method takes, and
@@ -844,10 +845,6 @@ class TestnnModuleList:
         ast = parse_source_to_ast(nn_modulelist_src)
         pytorch_code = from_ast_to_torch(ast)
 
-        expected = (
-            "self.layers = nn.ModuleList(layers) "
-            "if any(isinstance(i, nn.Module) for i in layers) "
-            "else torch.as_tensor(layers).to(torch.get_default_dtype()) "
-            "if all(isinstance(i, (int, float, torch.Tensor)) for i in layers) "  # noqa
-            "else list(layers)")
-        assert expected in pytorch_code
+        assert "self.layers = phyk_list(layers)" in pytorch_code
+        layers = run_phyk(nn_modulelist_src)["model"].layers
+        assert isinstance(layers, torch.nn.ModuleList)

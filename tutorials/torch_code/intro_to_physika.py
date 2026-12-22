@@ -11,7 +11,7 @@ def U(x):
     return ((((0.5 * 4.0) * x) * x) - ((2.0 * 9.8) * x))
 
 # === Program ===
-x = torch.tensor(0.0, requires_grad=True)
+x = torch.tensor(0.0, device=DEVICE, requires_grad=True)
 for i in range(int(0), int(60)):
     x = (x - (0.05 * compute_grad(lambda _dx: U(_dx), x)))
 print(x)

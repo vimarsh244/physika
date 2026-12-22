@@ -1,5 +1,5 @@
 from typing import Any, Callable, Optional, Tuple
-from physika.utils.types import Substitution, Type, T_NAT, TList, new_var, new_dim  # noqa: E501
+from physika.utils.types import Substitution, Type, T_NAT, TList, TTensor, TVar, new_var, new_dim  # noqa: E501
 from physika.elf import REGISTRY
 
 
@@ -126,6 +126,32 @@ class StmtContext:
         return t
 
 
+def is_gradient_list(declared: Optional[Type], inferred: Optional[Type],
+                     expr: Any) -> bool:
+    """
+    Return ``True`` for ``g : ℝ[P] = ∇(L, params)`` where ``params`` is a list.
+
+    The gradients form a list of ``P`` arrays. Existing programs annotate it
+    as ``ℝ[P]``, which works because an annotation converts nothing. The
+    variable keeps the list type, so the elements stay typed and passing it
+    to an ``ℝ[P]`` parameter, which does convert, is still reported.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import is_gradient_list
+    >>> from physika.utils.types import TDim, TList, TTensor
+    >>> grad = ("call", "grad", [("var", "L"), ("var", "ps")])
+    >>> declared = TTensor(((TDim("P"), "invariant"),))
+    >>> is_gradient_list(declared, TList(None), grad)
+    True
+    >>> is_gradient_list(declared, TList(None), ("var", "xs"))
+    False
+    """
+    return (isinstance(declared, TTensor) and len(declared.dims) == 1
+            and isinstance(inferred, TList) and isinstance(expr, tuple)
+            and expr[:2] == ("call", "grad"))
+
+
 def stmt_body_decl(stmt: Tuple, ctx: StmtContext) -> None:
     """
     Infer type of declaration statements inside functions.
@@ -182,10 +208,12 @@ def stmt_body_decl(stmt: Tuple, ctx: StmtContext) -> None:
     # example stmt node: ('body_decl', var, var_type, expr)
     _, var_name, var_type_spec, expr = stmt
     if var_type_spec == "list":
-        inferred = ctx.infer_type(expr, type_info=TList(()))
+        inferred = ctx.infer_type(expr, type_info=TList(None))
     else:
         inferred = ctx.infer_type(expr)
     declared = from_typespec(var_type_spec)
+    if is_gradient_list(declared, inferred, expr):
+        declared = inferred
     mismatch = False
     if declared is not None and inferred is not None:
         try:
@@ -264,6 +292,77 @@ def stmt_body_assign(stmt: Any, ctx: StmtContext) -> None:
     ctx.env[var_name] = inferred if inferred is not None else new_var()
 
 
+def check_tuple_return(expr: Any,
+                       ctx: StmtContext,
+                       label: str = "return") -> bool:
+    """
+    Check ``return a, b`` against a declared ``ℝ, ℝ`` return type.
+
+    Parameters
+    ----------
+    expr : ASTNode
+        Returned expression, a ``("tuple_return", a, b, ...)`` node for
+        several values.
+    ctx : StmtContext
+        Current inference context, with the declared ``return_type``.
+    label : str
+        Kind of return named in the errors.
+
+    Returns
+    -------
+    bool
+        ``False`` when neither side is a tuple, and nothing was checked.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import check_tuple_return, StmtContext
+    >>> from physika.utils.types import Substitution, T_REAL
+    >>> errors = []
+    >>> ctx = StmtContext(env={"x": T_REAL}, s=Substitution(), func_env={},
+    ...                   class_env={}, add_error=errors.append,
+    ...                   return_type=("tuple_type", [T_REAL, T_REAL]))
+    >>> check_tuple_return(("tuple_return", ("var", "x"), ("num", 1.0)), ctx)
+    True
+    >>> errors
+    []
+    >>> check_tuple_return(("tuple_return", ("var", "x"), ("var", "x"),
+    ...                     ("var", "x")), ctx)
+    True
+    >>> errors
+    ['return type mismatch: 2 value(s) declared, got 3']
+    """
+    from physika.utils.type_checker_utils import returned_type, unify, type_to_str  # noqa: E501
+
+    declared: Any = ctx.return_type
+    is_tuple = isinstance(expr, tuple) and expr[0] == "tuple_return"
+    declares_tuple = isinstance(declared,
+                                tuple) and declared[0] == "tuple_type"
+    if declared is None or not (is_tuple or declares_tuple):
+        return False
+    if declares_tuple and not is_tuple:
+        t = ctx.infer_type(expr)
+        if t is None or isinstance(ctx.s.apply(t), (TVar, tuple)):
+            # `return g(x)`, where g may itself return a tuple
+            return True
+    values = expr[1:] if is_tuple else (expr, )
+    types = declared[1] if declares_tuple else [declared]
+    if len(values) != len(types):
+        ctx.add_error(f"{label} type mismatch: {len(types)} value(s) "
+                      f"declared, got {len(values)}")
+        return True
+    for i, (value, decl_t) in enumerate(zip(values, types)):
+        t = ctx.infer_type(value)
+        if t is None or decl_t is None:
+            continue
+        try:
+            ctx.s = unify(decl_t, returned_type(decl_t, ctx.s.apply(t)), ctx.s)
+        except TypeError as e:
+            ctx.add_error(f"{label} type mismatch at position {i}: "
+                          f"declared {type_to_str(decl_t)}, "
+                          f"got {type_to_str(ctx.s.apply(t))}: {e}")
+    return True
+
+
 def stmt_body_if_return(stmt: Any, ctx: StmtContext) -> None:
     """
     Infer and check the return expression of an ``if`` return statement.
@@ -312,11 +411,13 @@ def stmt_body_if_return(stmt: Any, ctx: StmtContext) -> None:
     >>> errors
     []
     """
-    from physika.utils.type_checker_utils import unify, type_to_str
+    from physika.utils.type_checker_utils import returned_type, unify, type_to_str  # noqa: E501
 
     _, cond, ret_expr = stmt
     ctx.infer_type(cond)
-    ret_t = ctx.infer_type(ret_expr)
+    if check_tuple_return(ret_expr, ctx, "if-return"):
+        return
+    ret_t = returned_type(ctx.return_type, ctx.infer_type(ret_expr))
     if ctx.return_type is not None and ret_t is not None:
         try:
             ctx.s = unify(ctx.return_type, ctx.s.apply(ret_t), ctx.s)
@@ -382,12 +483,15 @@ def stmt_body_if_else_return(stmt: Any, ctx: StmtContext) -> None:
     >>> errors
     []
     """
-    from physika.utils.type_checker_utils import unify, type_to_str
+    from physika.utils.type_checker_utils import returned_type, unify, type_to_str  # noqa: E501
 
     _, cond, then_expr, else_expr = stmt
     ctx.infer_type(cond)
-    then_t = ctx.infer_type(then_expr)
-    else_t = ctx.infer_type(else_expr)
+    if check_tuple_return(then_expr, ctx, "if/else return"):
+        check_tuple_return(else_expr, ctx, "if/else return")
+        return
+    then_t = returned_type(ctx.return_type, ctx.infer_type(then_expr))
+    else_t = returned_type(ctx.return_type, ctx.infer_type(else_expr))
 
     # Phase 1: branch consistency — then and else must agree
     if then_t is not None and else_t is not None:
@@ -408,6 +512,133 @@ def stmt_body_if_else_return(stmt: Any, ctx: StmtContext) -> None:
             ctx.add_error(f"if/else return type mismatch: "
                           f"declared {type_to_str(ctx.return_type)}, "
                           f"got {type_to_str(unified_branch)}: {e}")
+
+
+def ignore_error(message: str) -> None:
+    """Drop a type error that was already reported."""
+
+
+def join_shapes(first: Any, second: Any, s: Substitution) -> Any:
+    """
+    Return the type of a variable that has one of two types at runtime.
+
+    A size that differs between two arrays becomes unknown, so that later
+    statements report only what fails with either of them. Types other than
+    arrays are not joined.
+
+    Parameters
+    ----------
+    first, second : Any
+        The two types.
+    s : Substitution
+        Current substitution.
+
+    Returns
+    -------
+    Any
+        ``second``, with an unknown size where ``first`` has another one. A
+        fresh ``TVar`` if one of them is an array, and the other is unknown or
+        has another number of dimensions.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import join_shapes
+    >>> from physika.utils.types import Substitution, TDim, TTensor
+    >>> a = TTensor(((1, "invariant"), (3, "invariant")))
+    >>> b = TTensor(((2, "invariant"), (3, "invariant")))
+    >>> join_shapes(a, a, Substitution())
+    ℝ[1,3]
+    >>> (size, _), (same, _) = join_shapes(a, b, Substitution()).dims
+    >>> isinstance(size, TDim), same
+    (True, 3)
+    """
+    types: list = [
+        s.apply(t) if t is not None else None for t in (first, second)
+    ]
+    if not any(isinstance(t, TTensor) for t in types):
+        return second
+    if any(isinstance(t, TVar) for t in types):
+        return new_var()
+    if not all(isinstance(t, TTensor) for t in types):
+        return second
+    dims1, dims2 = types[0].dims, types[1].dims
+    if len(dims1) != len(dims2):
+        return new_var()
+    if all(str(d1) == str(d2) for (d1, _), (d2, _) in zip(dims1, dims2)):
+        return second
+    return TTensor(
+        tuple((d2 if str(d1) == str(d2) else new_dim(), variance)
+              for (d1, _), (d2, variance) in zip(dims1, dims2)))
+
+
+def infer_loop(body: list, ctx: StmtContext) -> None:
+    """
+    Infer the statements of a loop that runs an unknown number of times.
+
+    An array such as ``y`` in ``y = concat(y, [x])`` has another size in each
+    iteration. The body is first checked with the types before the loop, which
+    are the types of the first iteration. If it changes the shape of an array,
+    the body is inferred again with those sizes unknown, until no other size
+    changes. They stay unknown after the loop.
+
+    Parameters
+    ----------
+    body : list
+        Statements of the loop.
+    ctx : StmtContext
+        Current inference context, updated in place.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import StmtContext, infer_loop
+    >>> from physika.utils.types import Substitution, TDim, TTensor
+    >>> env = {name: TTensor(((1, "invariant"),)) for name in ("x", "y")}
+    >>> ctx = StmtContext(env, Substitution(), {}, {}, print)
+    >>> infer_loop([("loop_assign", "y", ("call", "concat",
+    ...              [("var", "y"), ("var", "x")]))], ctx)
+    >>> ctx.env["x"], isinstance(ctx.env["y"].dims[0][0], TDim)
+    (ℝ[1], True)
+    """
+    from physika.utils.type_checker_utils import bound_names
+
+    # Arrays that the body assigns, with the axes known to change
+    axes: dict = {
+        name: set()
+        for name, _ in bound_names(body)
+        if isinstance(ctx.env.get(name), TTensor)
+    }
+    shapes: dict = {}
+    add_error = ctx.add_error
+    while True:
+        start = {**ctx.env, **shapes}
+        end, s = infer_stmts(body, start, Substitution(ctx.s), ctx.func_env,
+                             ctx.class_env, add_error, ctx.func_name,
+                             ctx.return_type)
+        add_error = ignore_error
+        changed = False
+        for name in list(axes):
+            joined = join_shapes(start[name], end[name], s)
+            if isinstance(joined, TVar):
+                shapes[name] = joined
+                del axes[name]
+                changed = True
+            elif isinstance(joined, TTensor):
+                before: Any = s.apply(start[name])
+                new = {
+                    i
+                    for i, (size, _) in enumerate(joined.dims)
+                    if str(s.apply_dim(size)) != str(before.dims[i][0])
+                } - axes[name]
+                if new:
+                    axes[name] |= new
+                    shapes[name] = joined
+                    changed = True
+        if not changed:
+            break
+    for name, shape in shapes.items():
+        # The loop may also run zero times
+        end[name] = join_shapes(shape, end[name], s)
+    ctx.env, ctx.s = end, s
 
 
 def stmt_if(stmt: Any, ctx: StmtContext) -> None:
@@ -452,13 +683,21 @@ def stmt_if(stmt: Any, ctx: StmtContext) -> None:
 
     infer_expr(cond, ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                ctx.add_error)
-    ctx.env, ctx.s = infer_stmts(then_stmts, ctx.env, ctx.s, ctx.func_env,
-                                 ctx.class_env, ctx.add_error, ctx.func_name,
-                                 ctx.return_type)
-    if else_stmts:
-        ctx.env, ctx.s = infer_stmts(else_stmts, ctx.env, ctx.s, ctx.func_env,
-                                     ctx.class_env, ctx.add_error,
-                                     ctx.func_name, ctx.return_type)
+    before = ctx.env
+    then_env, ctx.s = infer_stmts(then_stmts, before, ctx.s, ctx.func_env,
+                                  ctx.class_env, ctx.add_error, ctx.func_name,
+                                  ctx.return_type)
+    else_env, ctx.s = infer_stmts(else_stmts, before, ctx.s, ctx.func_env,
+                                  ctx.class_env, ctx.add_error, ctx.func_name,
+                                  ctx.return_type)
+    ctx.env = {**then_env, **else_env}
+    for name in then_env.keys() & else_env.keys():
+        first, second = then_env[name], else_env[name]
+        if first is not second:
+            # Of two types that cannot be joined, keep the one that is new
+            if second is before.get(name):
+                first, second = second, first
+            ctx.env[name] = join_shapes(first, second, ctx.s)
 
 
 def stmt_for(stmt: Any, ctx: StmtContext) -> None:
@@ -502,9 +741,7 @@ def stmt_for(stmt: Any, ctx: StmtContext) -> None:
         body = stmt[4]
     else:
         body = stmt[2]
-    ctx.env, ctx.s = infer_stmts(body, ctx.env, ctx.s, ctx.func_env,
-                                 ctx.class_env, ctx.add_error, ctx.func_name,
-                                 ctx.return_type)
+    infer_loop(body, ctx)
 
 
 def stmt_body_zeros_decl(stmt: Any, ctx: StmtContext) -> None:
@@ -590,9 +827,7 @@ def stmt_body_for_accum(stmt: Any, ctx: StmtContext) -> None:
     _, loop_vars, loop_body = stmt
     for lv in loop_vars:
         ctx.env[lv] = new_dim()
-    ctx.env, ctx.s = infer_stmts(loop_body, ctx.env, ctx.s, ctx.func_env,
-                                 ctx.class_env, ctx.add_error, ctx.func_name,
-                                 ctx.return_type)
+    infer_loop(loop_body, ctx)
 
 
 def stmt_for_assign(stmt: Any, ctx: StmtContext) -> None:
@@ -636,10 +871,7 @@ def stmt_for_assign(stmt: Any, ctx: StmtContext) -> None:
     _, var_name, rhs = stmt
     rhs_t, ctx.s = infer_expr(rhs, ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                               ctx.add_error)
-    if rhs_t is not None:
-        ctx.env[var_name] = rhs_t
-    else:
-        new_var()
+    ctx.env[var_name] = ctx.s.apply(rhs_t) if rhs_t is not None else new_var()
 
 
 def stmt_decl(stmt: Any, ctx: StmtContext) -> None:
@@ -676,10 +908,12 @@ def stmt_decl(stmt: Any, ctx: StmtContext) -> None:
     from physika.utils.type_checker_utils import from_typespec, unify, type_to_str  # noqa: E501
     _, name, ts, expr, *_ = stmt
     if ts == "list":
-        inferred = ctx.infer_type(expr, type_info=TList(()))
+        inferred = ctx.infer_type(expr, type_info=TList(None))
     else:
         inferred = ctx.infer_type(expr)
     declared = from_typespec(ts)
+    if is_gradient_list(declared, inferred, expr):
+        declared = inferred
     mismatch = False
     if declared is not None and inferred is not None:
         try:
@@ -739,7 +973,10 @@ def stmt_assign(stmt: tuple, ctx: StmtContext) -> None:
     """
     _, name, expr, *_ = stmt
     inferred = ctx.infer_type(expr)
-    ctx.env[name] = inferred if inferred is not None else new_var()
+    if inferred is None:
+        inferred = new_var()
+    # Top-level statements do not share a substitution
+    ctx.env[name] = ctx.s.apply(inferred)
 
 
 def stmt_expr(stmt: Any, ctx: StmtContext) -> None:
@@ -770,13 +1007,44 @@ def stmt_expr(stmt: Any, ctx: StmtContext) -> None:
     ctx.infer_type(stmt[1])
 
 
+def stmt_call(stmt: Any, ctx: StmtContext) -> None:
+    """
+    Type-check a function call used as a statement, whose value is ignored.
+
+    Parameters
+    ----------
+    stmt : tuple
+        AST node of the form ``("body_call", func_name, args)``. The tag is
+        ``loop_call`` or ``for_call`` inside loops.
+    ctx : StmtContext
+        Current inference context.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_stmts import StmtContext, stmt_call
+    >>> from physika.utils.types import Substitution
+    >>> errors = []
+    >>> ctx = StmtContext({}, Substitution(), {}, {}, errors.append)
+    >>> stmt_call(("body_call", "pritn", [("num", 1.0)]), ctx)
+    >>> errors
+    ["Undefined function 'pritn'"]
+    """
+    ctx.infer_type(("call", stmt[1], stmt[2]))
+
+
 STMT_DISPATCH: dict = {
     "body_decl": stmt_body_decl,
+    "for_decl": stmt_body_decl,
+    "loop_decl": stmt_body_decl,
     "body_assign": stmt_body_assign,
     "body_zeros_decl": stmt_body_zeros_decl,
     "decl": stmt_decl,
     "assign": stmt_assign,
     "expr": stmt_expr,
+    "body_expr": stmt_expr,
+    "body_call": stmt_call,
+    "loop_call": stmt_call,
+    "for_call": stmt_call,
     "body_if_return": stmt_body_if_return,
     "body_if_else_return": stmt_body_if_else_return,
     "body_if": stmt_if,
@@ -860,9 +1128,9 @@ def infer_stmts(
     >>> errors
     []
     >>> stmts = [("num", 1.0), ('body_assign', 'y', ('add', ('var', 'x'), ('num', 1.0)))]  # noqa: E501
-    >>> infer_stmts(stmts, env={}, s=Substitution(), func_env={},
+    >>> infer_stmts(stmts, env={"x": T_REAL}, s=Substitution(), func_env={},
     ...                   class_env={}, add_error=errors.append)
-    ({'y': ℝ}, {})
+    ({'x': ℝ, 'y': ℝ}, {})
     """
     ctx = StmtContext(
         env=dict(env),

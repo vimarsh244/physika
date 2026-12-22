@@ -5,6 +5,9 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -16,11 +19,11 @@ def get_1d_array_length(x):
     return total
 
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def linspace(start, end, n):
@@ -52,7 +55,7 @@ def solver(c, u0, v0, Δx, Δy, Δt, nt):
 def calculate_loss(c):
     predictions = solver(c, u0, v0, Δx, Δy, Δt, nt)
     diff = (predictions - true_solution)
-    loss = torch.mean((diff ** 2) if isinstance((diff ** 2), torch.Tensor) else torch.tensor(float((diff ** 2))))
+    loss = torch.mean(phyk_math_arg((diff ** 2)))
     return loss
 
 def adam(c, g, m, v, t, lr):
@@ -63,8 +66,8 @@ def adam(c, g, m, v, t, lr):
     v_new = ((β2 * v) + ((1.0 - β2) * (g ** 2)))
     m_hat = (m_new / (1.0 - (β1 ** t)))
     v_hat = (v_new / (1.0 - (β2 ** t)))
-    c_new = (c - ((lr * m_hat) / (torch.sqrt(v_hat if isinstance(v_hat, torch.Tensor) else torch.tensor(float(v_hat))) + ε)))
-    return torch.stack([torch.as_tensor(c_new), torch.as_tensor(m_new), torch.as_tensor(v_new), torch.as_tensor((t + 1.0))])
+    c_new = (c - ((lr * m_hat) / (torch.sqrt(phyk_math_arg(v_hat)) + ε)))
+    return phyk_stack([c_new, m_new, v_new, (t + 1.0)])
 
 # === Program ===
 Lx, Ly, nx, ny, tf = 1.0, 1.0, 40, 40, 2.0
@@ -72,7 +75,7 @@ Lx, Ly, nx, ny, tf = 1.0, 1.0, 40, 40, 2.0
 Δy = (Ly / (ny - 1))
 true_c = 1.0
 cfl = 0.4
-Δt = (cfl / (5.0 * torch.sqrt(((1 / (Δx ** 2)) + (1 / (Δy ** 2))) if isinstance(((1 / (Δx ** 2)) + (1 / (Δy ** 2))), torch.Tensor) else torch.tensor(float(((1 / (Δx ** 2)) + (1 / (Δy ** 2))))))))
+Δt = (cfl / (5.0 * torch.sqrt(phyk_math_arg(((1 / (Δx ** 2)) + (1 / (Δy ** 2)))))))
 nt = 50
 x = linspace(0, Lx, nx)
 y = linspace(0, Ly, ny)
@@ -80,10 +83,10 @@ y = linspace(0, Ly, ny)
 u0 = zero_2d_array(nx, ny)
 for i in range(int(0), int(nx)):
     for j in range(int(0), int(ny)):
-        u0[int(i), int(j)] = (torch.sin(((2 * π) * x[int(i)]) if isinstance(((2 * π) * x[int(i)]), torch.Tensor) else torch.tensor(float(((2 * π) * x[int(i)])))) * torch.sin((π * y[int(j)]) if isinstance((π * y[int(j)]), torch.Tensor) else torch.tensor(float((π * y[int(j)])))))
+        u0[int(i), int(j)] = (torch.sin(phyk_math_arg(((2 * π) * x[int(i)]))) * torch.sin(phyk_math_arg((π * y[int(j)]))))
 v0 = zero_2d_array(nx, ny)
 true_solution = solver(true_c, u0, v0, Δx, Δy, Δt, nt)
-c = torch.tensor(3.0, requires_grad=True)
+c = torch.tensor(3.0, device=DEVICE, requires_grad=True)
 m_adam, v_adam, t_adam, lr = 0.0, 0.0, 1.0, 0.01
 epochs = 1
 for i in range(int(0), int(epochs)):

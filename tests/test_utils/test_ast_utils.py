@@ -5,7 +5,7 @@ import torch
 import pytest
 
 from tests.conftest import exec_phyk
-from physika.runtime import compute_grad
+from physika.runtime import DEVICE, compute_grad
 
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
@@ -23,12 +23,12 @@ from physika.utils.ast_utils import (
     emit_for_stmts,
     emit_func_loop_body,
     _is_loop_var,
-    _decompose_chain,
     _infer_range,
     _lhs_var_name,
     generate_statement,
     dim_var_preamble,
     introduced_dims,
+    subscript_parts,
 )
 
 VALID_TAGS = set(
@@ -740,7 +740,7 @@ class TestEmitFuncLoopBody:
         # not `torch.tensor(1j)`
         stmts = [("loop_pluseq", "total", ("index", "arr", ("imaginary", )))]
         lines = _run_emit_loop_body(stmts, loop_var="i")
-        assert "torch.tensor(1j)" not in lines[0]
+        assert "torch.tensor(1j" not in lines[0]
         assert "arr[int(i)]" in lines[0]
 
     def test_loop_var_as_set(self):
@@ -795,38 +795,35 @@ def test_is_loop_var():
     assert _is_loop_var(None, "k") is False
 
 
-def test_decompose_chain():
+def test_subscript_parts():
     """
-    Tests for `_decompose_chain` helper.
+    Tests for `subscript_parts` helper.
 
-    Verifies `decompose_chain` handles both "index" and "chain_index" nodes,
-    and returns (None, []) for non-chain/index nodes or if the array name
-    is not a string.
+    Verifies that every way of writing a subscript gives the same base and
+    the index of each axis, and None for other nodes.
     """
+    i, j, k = ("var", "i"), ("var", "j"), ("var", "k")
+    A = ("var", "A")
+    A_i = ("index", "A", i)
+    assert subscript_parts(A_i) == (A, [i])
+    # A[i][k] and A[i][j][k]
+    assert subscript_parts(("chain_index", A_i, k)) == (A, [i, k])
+    assert subscript_parts(
+        ("chain_index", ("chain_index", A_i, j), k)) == (A, [i, j, k])
+    # A[i][j, k]
+    items = [("index_item", j), ("index_item", k)]
+    assert subscript_parts(("chain_indexN", A_i, items)) == (A, [i, j, k])
+    # A[:, k][i]: the axes of the slice are not those of A
+    part = ("indexN", "A", [("slice_item", None, None), ("index_item", k)])
+    assert subscript_parts(part) == (A, [None, k])
+    assert subscript_parts(("chain_index", part, i)) == (part, [i])
 
-    expr = ("index", "A", ("var", "i"))  # equivalent to A[i]
-    assert _decompose_chain(expr) == ("A", [("var", "i")])
+    # f(x)[k]
+    assert subscript_parts(
+        ("call_index", "f", [A], k)) == (("call", "f", [A]), [k])
 
-    expr = ("chain_index", ("index", "A", ("var", "i")), ("var", "k")
-            )  # equivalent to A[i][k]
-    assert _decompose_chain(expr) == ("A", [("var", "i"), ("var", "k")])
-
-    inner = ("chain_index", ("index", "A", ("var", "i")), ("var", "j")
-             )  # equivalent to A[i][j]
-    expr = ("chain_index", inner, ("var", "k"))  # equivalent to A[i][j][k]
-    assert _decompose_chain(expr) == ("A", [("var", "i"), ("var", "j"),
-                                            ("var", "k")])
-
-    # Non ASTNodes should return (None, [])
-    assert _decompose_chain("A") == (None, [])
-    assert _decompose_chain(42) == (None, [])
-
-    # Non-index/ non-chain_index nodes should return (None, [])
-    assert _decompose_chain(("add", ("var", "i"), ("num", 1))) == (None, [])
-
-    # array is not a string and returns (None, [])
-    nested = ("index", ("var", "A"), ("var", "i"))
-    assert _decompose_chain(nested) == (None, [])
+    for node in ("A", 42, A, ("add", i, ("num", 1))):
+        assert subscript_parts(node) is None
 
 
 def test_infer_range():
@@ -877,6 +874,15 @@ def test_infer_range():
     assert _infer_range("i", "A", "C") is None
     assert _infer_range("i", 42, "C") is None
 
+    # a value computed from the other loop variables is not known yet
+    base = ("mul", ("var", "A"), ("var", "i"))
+    rhs = ("chain_index", base, ("var", "k"))
+    assert _infer_range("k", rhs, "C") == "(A * i).shape[0]"
+    assert _infer_range("k", rhs, "C", ["i", "k"]) is None
+    # a call would run twice
+    rhs = ("chain_index", ("call", "f", [("var", "A")]), ("var", "k"))
+    assert _infer_range("k", rhs, "C") is None
+
 
 def test_lhs_var_name():
     """
@@ -917,13 +923,13 @@ class TestAstToTorch:
     def test_torch_functions(self):
         """Verify torch function calls are converted into valid torch code."""
         scalar_stmt = ("call", "sin", [("num", "1.0")])
-        scalar_expected = "torch.sin('1.0' if isinstance('1.0', torch.Tensor) else torch.tensor(float('1.0')))"  # noqa
+        scalar_expected = "torch.sin(phyk_math_arg('1.0'))"
         scalar_output = ast_to_torch_expr(scalar_stmt)
         assert scalar_output == scalar_expected
 
         tensor_stmt = ("call", "cos", [("array", [("num", 1.0),
                                                   ("num", 2.0)])])
-        tensor_expected = "torch.cos(torch.tensor([1.0, 2.0], device=DEVICE) if isinstance(torch.tensor([1.0, 2.0], device=DEVICE), torch.Tensor) else torch.tensor(float(torch.tensor([1.0, 2.0], device=DEVICE))))"  # noqa
+        tensor_expected = "torch.cos(phyk_math_arg(torch.tensor([1.0, 2.0], device=DEVICE)))"  # noqa
         tensor_output = ast_to_torch_expr(tensor_stmt)
         assert tensor_output == tensor_expected
 
@@ -959,7 +965,8 @@ class TestAstToTorch:
         Verify correctness of torch.roll for both positive and
         negative rolls
         """
-        x_matrix = torch.tensor([[1, -1, 0], [-1, 0, 0], [0, 0, 0]])
+        x_matrix = torch.tensor([[1, -1, 0], [-1, 0, 0], [0, 0, 0]],
+                                device=DEVICE)
         expected_rolled_neg = torch.roll(x_matrix, -1)
 
         assert torch.equal(expected_rolled_neg, name_space["rolled_neg"])
@@ -982,8 +989,8 @@ class TestGenerateStatement:
         assert generate_statement(("decl", "x", "ℝ", ("num", 3.0), 1),
                                   set()) == 'x = 3.0'
         assert generate_statement(
-            ("decl", "x", "ℂ", ("num", 3j), 1),
-            set()) == 'x = torch.tensor(3j, dtype=torch.tensor(1j).dtype)'
+            ("decl", "x", "ℂ", ("num", 3j), 1), set()
+        ) == 'x = torch.tensor(3j, dtype=torch.tensor(1j).dtype, device=DEVICE)'  # noqa
         assert generate_statement(
             ("decl", "t",
              ("tensor", [(3, "invariant")]), ("array", [("num", 1.0),
@@ -991,12 +998,10 @@ class TestGenerateStatement:
                                                         ("num", 3.0)]), 1),
             set()) == "t = torch.tensor([1.0, 2.0, 3.0], device=DEVICE)"
         assert generate_statement(
-            ("decl", "t",
-             ("tensor", [(3, "invariant")]), ("array", [("complex", 1j),
-                                                        ("complex", 2j),
-                                                        ("complex", 3j)]), 1),
-            set()
-        ) == 't = torch.tensor([1j, 2j, 3j], dtype=torch.tensor(1j).dtype)'
+            ("decl", "t", ("tensor", [(3, "invariant")]),
+             ("array", [("complex", 1j), ("complex", 2j),
+                        ("complex", 3j)]), 1), set()
+        ) == 't = torch.tensor([1j, 2j, 3j], dtype=torch.tensor(1j).dtype, device=DEVICE)'  # noqa
 
     def test_solve_decl_statement(self):
         """

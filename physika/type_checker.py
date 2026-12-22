@@ -7,6 +7,9 @@ from physika.utils.types import (
     TInstance,
     counter,
 )
+from physika.utils.type_checker_utils import (fixed_sizes, local_names,
+                                              order_errors_only, result_spec)
+from physika.utils.user_functions import with_source_names
 
 # Type aliases used in annotations throughout this module.
 ASTExpr = Any  # tagged tuple, scalar, or None
@@ -154,7 +157,7 @@ class TypeChecker:
                 "methods": {
                     m["name"]: {
                         "params": m.get("params", []),
-                        "return_type": m.get("return_type")
+                        "return_type": result_spec(m)
                     }
                     for m in methods
                 },
@@ -164,11 +167,15 @@ class TypeChecker:
                 TInstance(name),
             )
 
+        program = self.unified_ast["program"]
+        self.func_env[("__globals__", )] = local_names([], program)
+        self.type_env.update(fixed_sizes([], program))
+
         for name, fdef in self.unified_ast["functions"].items():
-            if name in self.skip_functions:
-                continue
-            check_function(name, fdef, self.func_env, self.class_env,
-                           self.errors.append)
+            check_function(
+                name, fdef, self.func_env, self.class_env,
+                order_errors_only(self.errors.append)
+                if name in self.skip_functions else self.errors.append)
 
         for name, cdef in self.unified_ast["classes"].items():
             check_class(name,
@@ -178,9 +185,9 @@ class TypeChecker:
                         self.errors.append,
                         skip_methods=self.skip_methods)
 
-        for stmt in self.unified_ast["program"]:
+        for stmt in program:
             if stmt and stmt[0] not in ("func_def", "class_def"):
                 check_statement(stmt, self.type_env, self.func_env,
                                 self.class_env, self.errors.append)
 
-        return self.errors
+        return with_source_names(self.errors, self.unified_ast)

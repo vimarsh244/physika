@@ -5,6 +5,9 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_params
 
 # === Functions ===
 def neighbor_sum(eta):
@@ -30,7 +33,7 @@ def solver(eps):
 
 def calculate_loss(eps):
     pred = solver(eps)
-    loss = torch.mean(((pred - true_values) ** 2) if isinstance(((pred - true_values) ** 2), torch.Tensor) else torch.tensor(float(((pred - true_values) ** 2))))
+    loss = torch.mean(phyk_math_arg(((pred - true_values) ** 2)))
     return loss
 
 # === Program ===
@@ -40,10 +43,10 @@ dt = 0.02
 stab = 2.0
 jacobi_iters = 12
 num_steps = 80
-ic = torch.stack([torch.distributions.Uniform((-0.1), 0.1).rsample((int(Nx),)) for _fi_i in range(int(Nx)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+ic = phyk_stack([torch.distributions.Uniform(*phyk_params((-0.1), 0.1)).rsample((int(Nx),)) for _fi_i in range(int(Nx))])
 true_eps = 0.03
 true_values = solver(true_eps)
-eps = torch.tensor(0.06, requires_grad=True)
+eps = torch.tensor(0.06, device=DEVICE, requires_grad=True)
 learning_rate = 0.5
 epochs = 1
 for epoch in range(int(0), int(epochs)):

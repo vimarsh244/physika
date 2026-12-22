@@ -4,7 +4,12 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import reshape
+from physika.runtime import concat
 from physika.runtime import compute_grad
+from physika.runtime import phyk_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 
 # === Functions ===
 def f(y, vt, Kt, s):
@@ -48,14 +53,14 @@ def f(y, vt, Kt, s):
     dcm = (((((kb * mm) * r) - (ku * cm)) - nu_m) - (lam * cm))
     dcq = (((((kb * mq) * r) - (ku * cq)) - nu_q) - (lam * cq))
     dcr = (((((kb * mr) * r) - (ku * cr)) - nu_r) - (lam * cr))
-    return torch.stack([torch.as_tensor(dsi), torch.as_tensor(da), torch.as_tensor(dr), torch.as_tensor(det), torch.as_tensor(dem), torch.as_tensor(dq), torch.as_tensor(dmt), torch.as_tensor(dmm), torch.as_tensor(dmq), torch.as_tensor(dmr), torch.as_tensor(dct), torch.as_tensor(dcm), torch.as_tensor(dcq), torch.as_tensor(dcr)])
+    return phyk_stack([dsi, da, dr, det, dem, dq, dmt, dmm, dmq, dmr, dct, dcm, dcq, dcr])
 
 def growth(y):
     a = y[int(1)]
     return ((((gmax * a) / (Kgamma + a)) * (((y[int(10)] + y[int(11)]) + y[int(12)]) + y[int(13)])) / M)
 
 def steady(vt, Kt, s, y_init):
-    z = torch.log(y_init if isinstance(y_init, torch.Tensor) else torch.tensor(float(y_init)))
+    z = torch.log(phyk_math_arg(y_init))
     zk = z
     y = y_init
     yk = y_init
@@ -67,22 +72,22 @@ def steady(vt, Kt, s, y_init):
     dt = 0.05
     for k in range(int(0), int(30)):
         zk = z
-        y = torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z)))
+        y = torch.exp(phyk_math_arg(z))
         for j in range(int(0), int(4)):
-            yk = torch.exp(zk if isinstance(zk, torch.Tensor) else torch.tensor(float(zk)))
+            yk = torch.exp(phyk_math_arg(zk))
             fk = f(yk, vt, Kt, s)
             J = compute_grad(lambda _dyk: f(_dyk, vt, Kt, s), yk)
             A = (Eye - (dt * J))
             w = gaussian_solve(A, ((yk - y) - (dt * fk)))
             d = (w / yk)
-            zk = (zk - (d / (1.0 + torch.abs(d if isinstance(d, torch.Tensor) else torch.tensor(float(d))))))
+            zk = (zk - (d / (1.0 + torch.abs(phyk_math_arg(d)))))
         z = zk
         dt = (dt * 1.6)
-    return torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z)))
+    return torch.exp(phyk_math_arg(z))
 
 def loss(θ):
-    vt = torch.exp(θ[int(0)] if isinstance(θ[int(0)], torch.Tensor) else torch.tensor(float(θ[int(0)])))
-    Kt = torch.exp(θ[int(1)] if isinstance(θ[int(1)], torch.Tensor) else torch.tensor(float(θ[int(1)])))
+    vt = torch.exp(phyk_math_arg(θ[int(0)]))
+    Kt = torch.exp(phyk_math_arg(θ[int(1)]))
     e1 = ((growth(steady(vt, Kt, 500.0, yss)) - lt1) / lt1)
     e2 = ((growth(steady(vt, Kt, 1500.0, yss)) - lt2) / lt2)
     e3 = ((growth(steady(vt, Kt, 5000.0, yss)) - lt3) / lt3)
@@ -136,7 +141,7 @@ def gaussian_solve(A, b):
     for i in range(int(0), int(a_row)):
         max_row = i
         for k in range(int((i + 1)), int(a_row)):
-            if torch.abs(aug[int(k), int(i)] if isinstance(aug[int(k), int(i)], torch.Tensor) else torch.tensor(float(aug[int(k), int(i)]))) > torch.abs(aug[int(max_row), int(i)] if isinstance(aug[int(max_row), int(i)], torch.Tensor) else torch.tensor(float(aug[int(max_row), int(i)]))):
+            if torch.abs(phyk_math_arg(aug[int(k), int(i)])) > torch.abs(phyk_math_arg(aug[int(max_row), int(i)])):
                 max_row = k
         if max_row != i:
             lo = min(i, max_row)
@@ -146,13 +151,13 @@ def gaussian_solve(A, b):
             rows_between = aug[int((lo + 1)):int(hi), :]
             current_row = aug[int(lo):int((lo + 1)), :]
             rows_below = aug[int((hi + 1)):, :]
-            aug = torch.cat([rows_above, pivot_row, rows_between, current_row, rows_below])
+            aug = concat(rows_above, pivot_row, rows_between, current_row, rows_below)
         pivot_row = aug[int(i):int((i + 1)), :]
         pivot_value = aug[int(i), int(i)]
         rows_below = aug[int((i + 1)):, :]
         elimination_factors = (rows_below[:, int(i):int((i + 1))] / pivot_value)
         eliminated_rows = (rows_below - (elimination_factors * pivot_row))
-        aug = torch.cat([aug[:int((i + 1)), :], eliminated_rows])
+        aug = concat(aug[:int((i + 1)), :], eliminated_rows)
     x = torch.zeros(int(0), device=DEVICE)
     for i in range(int(0), int(a_row)):
         idx = ((a_col - 1) - i)
@@ -160,8 +165,8 @@ def gaussian_solve(A, b):
         for j in range(int((idx + 1)), int(a_row)):
             total = (total - (aug[int(idx), int(j)] * x[int(((j - idx) - 1))]))
         val = (total / aug[int(idx), int(idx)])
-        val = torch.reshape(val, (1,) if isinstance(1, int) else 1)
-        x = torch.cat([val, x])
+        val = reshape(val, 1)
+        x = concat(val, x)
     return x
 
 # === Program ===
@@ -194,8 +199,8 @@ lt2 = growth(steady(726.0, 1000.0, 1500.0, yss))
 lt3 = growth(steady(726.0, 1000.0, 5000.0, yss))
 lt4 = growth(steady(726.0, 1000.0, 20000.0, yss))
 lt5 = growth(steady(726.0, 1000.0, 100000.0, yss))
-print(print(torch.stack([torch.as_tensor(lt1), torch.as_tensor(lt2), torch.as_tensor(lt3), torch.as_tensor(lt4), torch.as_tensor(lt5)])))
-θ = torch.as_tensor(torch.stack([torch.as_tensor(torch.log(400.0 if isinstance(400.0, torch.Tensor) else torch.tensor(float(400.0)))), torch.as_tensor(torch.log(3000.0 if isinstance(3000.0, torch.Tensor) else torch.tensor(float(3000.0))))])).requires_grad_(True).to(DEVICE)
+print(print(phyk_stack([lt1, lt2, lt3, lt4, lt5])))
+θ = phyk_tensor(phyk_stack([torch.log(phyk_math_arg(400.0)), torch.log(phyk_math_arg(3000.0))])).requires_grad_(True)
 print(print(loss(θ)))
 learning_rate = 0.05
 beta1 = 0.9
@@ -212,6 +217,6 @@ for ep in range(int(0), int(epochs)):
     v_adam = ((beta2 * v_adam) + ((1.0 - beta2) * (g * g)))
     mhat = (m_adam / (1.0 - (beta1 ** t_adam)))
     vhat = (v_adam / (1.0 - (beta2 ** t_adam)))
-    θ = (θ - ((learning_rate * mhat) / (torch.sqrt(vhat if isinstance(vhat, torch.Tensor) else torch.tensor(float(vhat))) + eps_adam)))
+    θ = (θ - ((learning_rate * mhat) / (torch.sqrt(phyk_math_arg(vhat)) + eps_adam)))
     print(θ)
 print(print(loss(θ)))

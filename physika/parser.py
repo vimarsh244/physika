@@ -1,6 +1,11 @@
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
-from physika.utils.parser_utils import find_indexed_arrays
+from physika.utils.ast_utils import multi_loop_ranges
+from physika.utils.lexer_utils import ASCII_TYPES
+from physika.utils.parser_utils import (find_indexed_arrays, implicit_loop_end,
+                                        resolve_imaginary,
+                                        surface_action_errors)
+from physika.utils.user_functions import Notation
 import sys
 from pathlib import Path
 from physika.elf import REGISTRY
@@ -21,7 +26,7 @@ precedence = (
     ("left", "MATMUL"),
     ("right", "POWER"),
     (
-        "left", "LBRACKET", "DOT"
+        "left", "LBRACKET", "DOT", "TRANSPOSE"
     ),  # parse [ before doing arithmetic operations for multiple iter indexing
     ("right", "EQUALS"),
 )
@@ -32,7 +37,7 @@ start = "program"
 # Program
 def p_program(p):
     """program : statements"""
-    p[0] = p[1]
+    p[0] = resolve_imaginary(p[1], symbol_table)
 
 
 def p_statements_multi(p):
@@ -62,20 +67,27 @@ def p_type_scalar(p):
         p[0] = "ℝ"
 
 
+def p_base_type(p):
+    """base_type : TYPE
+                 | ID"""
+    # Scalar type of a range or of a function type. The ASCII names R, Z and N
+    # are ordinary names, and mean a type only where a type is expected.
+    if p.slice[1].type == "ID" and p[1] not in ASCII_TYPES:
+        raise SyntaxError(f"'{p[1]}' is not a scalar type")
+    p[0] = ASCII_TYPES.get(p[1], p[1])
+
+
 def p_type_function(p):
-    """type_spec : TYPE ARROW TYPE"""
+    """type_spec : base_type ARROW base_type"""
     # Function type: R → R
     p[0] = ("func_type", p[1], p[3])
 
 
-def p_type_tangent(p):
-    """type_spec : TANGENT ID TYPE"""
-    # T_x M notation for tangent space at point x of manifold M
-    p[0] = ("tangent", p[2], p[3])
-
-
 def p_type_tensor(p):
-    """type_spec : TYPE LBRACKET dimension_list RBRACKET"""
+    """type_spec : TYPE LBRACKET dimension_list RBRACKET
+                 | ID LBRACKET dimension_list RBRACKET"""
+    if p.slice[1].type == "ID" and p[1] not in ASCII_TYPES:
+        raise SyntaxError(f"'{p[1]}' is not a scalar type")
     p[0] = ("tensor", p[3])
 
 
@@ -130,14 +142,6 @@ def p_dimension_invariant_id(p):
     """dimension_spec : ID"""
     # Symbolic dimension variable (e.g. M, K, hidden) — kept as string
     p[0] = (p[1], "invariant")
-
-
-def p_dimension_type_as_symbol(p):
-    """dimension_spec : TYPE"""
-    # N lexes as TYPE(ℕ); map back to the ASCII letter so user intent is
-    # preserved
-    mapping = {"ℕ": "N", "ℝ": "R", "ℤ": "Z", "ℂ": "C"}
-    p[0] = (mapping.get(p[1], p[1]), "invariant")
 
 
 def p_module_path_single(p):
@@ -300,7 +304,7 @@ def p_import_list_multiple(p):
 
 # Statements
 def p_statement_function(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     name, params, return_type, body = p[2], p[4], p[7], p[12]
 
     func_def = {
@@ -316,7 +320,7 @@ def p_statement_function(p):
 
 
 def p_statement_function_with_body(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT func_body_stmts RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     # def funcname(params): return_type:
     #     stmt1
     #     stmt2
@@ -340,7 +344,7 @@ def p_statement_function_with_body(p):
 
 
 def p_statement_function_body_only(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT func_body_stmts DEDENT"""  # noqa: E501
     # Function with return statements that live inside if/else branches.
     # Used when every code path ends with a return inside a conditional
     # Example:
@@ -375,6 +379,23 @@ def p_statement_function_body_only(p):
 
     symbol_table[name] = {"type": "function", "value": func_def}
     p[0] = ("func_def", name)
+
+
+def p_return_value_single(p):
+    """return_value : func_expr"""
+    # return expr
+    p[0] = p[1]
+
+
+def p_return_value_tuple(p):
+    """return_value : return_expr_list"""
+    # Several returned values, as in class methods.
+    # Example:
+    #   def f(x: ℝ): ℝ, ℝ:
+    #       return x, 2.0 * x
+    # Returns:
+    #   ("tuple_return", expr1, expr2, ...)
+    p[0] = ("tuple_return", *p[1])
 
 
 def p_func_body_stmts_single(p):
@@ -427,7 +448,7 @@ def p_func_body_stmt_call(p):
 
 
 def p_func_body_stmt_if_return(p):
-    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     # Early-return, no else branch.
     # if cond:
     #   return expr
@@ -441,7 +462,7 @@ def p_func_body_stmt_if_return(p):
 
 
 def p_func_body_stmt_if_else_return(p):
-    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT ELSE COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """func_body_stmt : IF condition COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT ELSE COLON NEWLINE INDENT RETURN return_value NEWLINE DEDENT"""  # noqa: E501
     # Both branches return immediately.
 
     # Parameters:
@@ -552,6 +573,17 @@ def p_func_body_stmt_for_implicit(p):
                      for stmt in loop_body)
     has_assign = any(stmt and stmt[0] == "loop_index_assign_nd"
                      for stmt in loop_body)
+    if not (has_pluseq or has_assign):
+        raise SyntaxError(
+            f"'for {' '.join(loop_vars)}:' body has no indexed `+=` or `=` "
+            "statement to run over the loop variables")
+    # Code generation needs these ranges, report a missing one with its line
+    checked = set()
+    for stmt in (loop_body[:1] if has_assign else loop_body):
+        if stmt and stmt[0] in ("loop_index_pluseq", "loop_index_assign_nd"):
+            if stmt[1] not in checked:
+                multi_loop_ranges(loop_vars, stmt[3], stmt[1])
+                checked.add(stmt[1])
     if has_pluseq:
         p[0] = ("body_for_accum", loop_vars, loop_body)
     if has_assign:
@@ -559,10 +591,10 @@ def p_func_body_stmt_for_implicit(p):
 
 
 def p_func_body_stmt_for_range(p):
-    """func_body_stmt : FOR ID COLON TYPE LPAREN func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
-                      | FOR ID COLON TYPE LPAREN func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT
-                      | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
-                      | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT"""  # noqa: E501
+    """func_body_stmt : FOR ID COLON base_type LPAREN func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
+                      | FOR ID COLON base_type LPAREN func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT
+                      | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
+                      | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT"""  # noqa: E501
     # Explicit range for loop in a function body.
     # for i: ℕ(end) or for i: ℕ(start, end)
     # Example:
@@ -600,7 +632,11 @@ def p_func_body_stmt_for(p):
     for stmt in loop_body:
         if stmt:
             indexed_arrays.extend(find_indexed_arrays(stmt, loop_var))
-    p[0] = ("body_for", loop_var, loop_body, indexed_arrays)
+    if indexed_arrays:
+        p[0] = ("body_for", loop_var, loop_body, indexed_arrays)
+    else:
+        p[0] = ("body_for_range", loop_var, ("num", 0),
+                implicit_loop_end(loop_body, loop_var), loop_body)
 
 
 def p_condition_eq(p):
@@ -658,7 +694,7 @@ def p_condition_geq(p):
 
 
 def p_statement_function_with_loop(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_init FOR ID COLON NEWLINE INDENT func_loop_body DEDENT NEWLINE RETURN func_expr DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON return_type COLON NEWLINE INDENT func_init FOR ID COLON NEWLINE INDENT func_loop_body DEDENT NEWLINE RETURN func_expr DEDENT"""  # noqa: E501
     # def funcname(params): return_type:
     #     init_stmts
     #     for i:
@@ -799,10 +835,10 @@ def p_func_loop_stmt_if_else(p):
 
 
 def p_func_loop_stmt_for_range(p):
-    """func_loop_stmt : FOR ID COLON TYPE LPAREN func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
-                      | FOR ID COLON TYPE LPAREN func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT
-                      | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
-                      | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT"""  # noqa: E501
+    """func_loop_stmt : FOR ID COLON base_type LPAREN func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
+                      | FOR ID COLON base_type LPAREN func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT
+                      | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT func_loop_body DEDENT
+                      | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT func_loop_body DEDENT"""  # noqa: E501
     # Explicit range nested for loop inside a loop body.
     # Inner loop iterates over an explicit/variable range.
     # Example:
@@ -827,6 +863,23 @@ def p_func_loop_stmt_for_range(p):
         p[0] = ("loop_for_range", p[2], p[6], p[8], p[12])
     else:
         p[0] = ("loop_for_range", p[2], p[6], p[8], p[13])
+
+
+def p_func_loop_stmt_for(p):
+    """func_loop_stmt : FOR ID COLON NEWLINE INDENT func_loop_body DEDENT"""
+    # Implicit-range for loop nested inside a loop body.
+    # The range is inferred from an array indexed by the loop variable.
+    # Example:
+    #   for i:
+    #       for j:
+    #           total += A[i] * B[j]
+    # Parameters:
+    # p[2] — loop variable name
+    # p[6] — func_loop_body statements
+    # Returns:
+    #   ("loop_for_range", var, start_expr, end_expr, loop_body)
+    p[0] = ("loop_for_range", p[2], ("num", 0), implicit_loop_end(p[6],
+                                                                  p[2]), p[6])
 
 
 def p_func_loop_stmt_empty(p):
@@ -932,7 +985,9 @@ def p_unit_term_pow_neg(p):
 
 
 def p_statement_assign(p):
-    """statement : ID EQUALS expr"""
+    """statement : ID EQUALS expr NEWLINE"""
+    # NEWLINE ends the statement, so leftover tokens on the line are an error
+    # instead of a second statement.
     name = p[1]
     expr_ast = p[3]  # This is now an AST
 
@@ -942,7 +997,7 @@ def p_statement_assign(p):
 
 
 def p_statement_expr(p):
-    """statement : expr"""
+    """statement : expr NEWLINE"""
     # Return AST node for standalone expression (evaluation happens later)
     # Include line number for error reporting
     p[0] = ("expr", p[1], p.lineno(1))
@@ -969,10 +1024,10 @@ def p_statement_if_only(p):
 
 
 def p_statement_for_range(p):
-    """statement : FOR ID COLON TYPE LPAREN func_expr RPAREN NEWLINE INDENT for_body DEDENT
-                 | FOR ID COLON TYPE LPAREN func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT
-                 | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT for_body DEDENT
-                 | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT"""  # noqa: E501
+    """statement : FOR ID COLON base_type LPAREN func_expr RPAREN NEWLINE INDENT for_body DEDENT
+                 | FOR ID COLON base_type LPAREN func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT
+                 | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT for_body DEDENT
+                 | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT"""  # noqa: E501
     # Top-level for loop with explicit range: for i: ℕ(end) or
     # for i: ℕ(start, end).
     # Example:
@@ -1030,7 +1085,13 @@ def p_statement_for(p):
 
     # Return AST node - iteration count will be determined during evaluation
     # Include line number for error reporting
-    p[0] = ("for_loop", loop_var, body_statements, indexed_arrays, p.lineno(1))
+    if indexed_arrays:
+        p[0] = ("for_loop", loop_var, body_statements, indexed_arrays,
+                p.lineno(1))
+    else:
+        p[0] = ("for_loop_range", loop_var, ("num", 0),
+                implicit_loop_end(body_statements,
+                                  loop_var), body_statements, p.lineno(1))
 
 
 def p_for_body_empty(p):
@@ -1077,10 +1138,10 @@ def p_for_statement_call(p):
 
 
 def p_for_statement_for_range(p):
-    """for_statement : FOR ID COLON TYPE LPAREN func_expr RPAREN NEWLINE INDENT for_body DEDENT
-                     | FOR ID COLON TYPE LPAREN func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT
-                     | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT for_body DEDENT
-                     | FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT"""  # noqa: E501
+    """for_statement : FOR ID COLON base_type LPAREN func_expr RPAREN NEWLINE INDENT for_body DEDENT
+                     | FOR ID COLON base_type LPAREN func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT
+                     | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN NEWLINE INDENT for_body DEDENT
+                     | FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN COLON NEWLINE INDENT for_body DEDENT"""  # noqa: E501
     # Explicit range for loop nested inside a top level for body.
     # Same four variants as p_statement_for_range.
     # Example:
@@ -1162,7 +1223,12 @@ def p_for_statement_for(p):
             if stmt[0] == "for_index_assign":
                 indexed_arrays.append(stmt[1])
             indexed_arrays.extend(find_indexed_arrays(stmt, loop_var))
-    p[0] = ("for_loop", loop_var, body_stmts, indexed_arrays, p.lineno(1))
+    if indexed_arrays:
+        p[0] = ("for_loop", loop_var, body_stmts, indexed_arrays, p.lineno(1))
+    else:
+        p[0] = ("for_loop_range", loop_var, ("num", 0),
+                implicit_loop_end(body_stmts,
+                                  loop_var), body_stmts, p.lineno(1))
 
 
 def p_for_statement_empty(p):
@@ -1266,15 +1332,34 @@ def p_func_factor_call(p):
 
 
 def p_func_factor_call_index(p):
-    """func_factor : ID LPAREN func_args RPAREN LBRACKET func_expr RBRACKET"""
-    # Indexing a function call result: grad(H, x)[0]
-    p[0] = ("call_index", p[1], p[3], p[6])
+    """func_factor : ID LPAREN func_args RPAREN LBRACKET multi_index_list RBRACKET"""  # noqa: E501
+    # Indexing a function call result: grad(H, x)[0], f(x)[0, 1:]
+    items = p[6]
+    if len(items) == 1 and items[0][0] == "index_item":
+        p[0] = ("call_index", p[1], p[3], items[0][1])
+    else:
+        p[0] = ("chain_indexN", ("call", p[1], p[3]), items)
 
 
-def p_func_factor_chain_index(p):
-    """func_factor : func_factor LBRACKET func_expr RBRACKET"""
-    # Chain indexing: A[i][k], B[k][j], etc.
-    p[0] = ("chain_index", p[1], p[3])
+def p_chain_index(p):
+    """factor      : factor LBRACKET multi_index_list RBRACKET
+       func_factor : func_factor LBRACKET multi_index_list RBRACKET"""
+    # Subscript of any expression that is not a plain name (names have their
+    # own rules, shared with the indexed assignments).
+    # Example:
+    #   A[i][k]
+    #   (A @ B)[0, 1:]
+    # Parameters:
+    # p[1] — indexed expression
+    # p[3] — list of index and slice items
+    # Returns:
+    #   ("chain_index", base, idx_expr) for one index
+    #   ("chain_indexN", base, [items]) for slices or several indices
+    items = p[3]
+    if len(items) == 1 and items[0][0] == "index_item":
+        p[0] = ("chain_index", p[1], items[0][1])
+    else:
+        p[0] = ("chain_indexN", p[1], items)
 
 
 def p_func_factor_array(p):
@@ -1283,14 +1368,8 @@ def p_func_factor_array(p):
     p[0] = ("array", p[2])
 
 
-def p_func_factor_imaginary(p):
-    """func_factor : IMAGINARY"""
-    # Imaginary unit i
-    p[0] = ("imaginary", )
-
-
 def p_func_factor_for_expr_range(p):
-    """func_factor : FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN ARROW func_expr"""  # noqa: E501
+    """func_factor : FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN ARROW func_expr"""  # noqa: E501
     # Ranged for inside a function body with explicit start and end.
     # Iterates the loop variable over range(start, end) with exclusive end.
     # Example:
@@ -1306,7 +1385,7 @@ def p_func_factor_for_expr_range(p):
 
 
 def p_func_factor_for_expr(p):
-    """func_factor : FOR ID COLON TYPE LPAREN func_expr RPAREN ARROW func_expr"""  # noqa: E501
+    """func_factor : FOR ID COLON base_type LPAREN func_expr RPAREN ARROW func_expr"""  # noqa: E501
     # Explicit size for-expression inside a function body.
     # Example:
     #   for i : ℕ(n)
@@ -1326,13 +1405,8 @@ def p_func_factor_for_expr_auto(p):
     #   for i -> arr[i] * 2.0
     loop_var = p[2]
     body_expr = p[4]
-    indexed = find_indexed_arrays(body_expr, loop_var)
-    if not indexed:
-        raise SyntaxError(
-            f"'for {loop_var} ->' body has no '{loop_var}'-indexed array to infer size from"  # noqa: E501
-        )
-    p[0] = ("for_expr", loop_var, ("call", "len", [("var", indexed[0])]),
-            body_expr)
+    size = implicit_loop_end(body_expr, loop_var)
+    p[0] = ("for_expr", loop_var, size, body_expr)
 
 
 def p_func_elements_single(p):
@@ -1390,11 +1464,6 @@ def p_factor_power(p):
     p[0] = ("pow", p[1], p[3])
 
 
-def p_factor_call_index(p):
-    """factor : ID LPAREN args RPAREN LBRACKET expr RBRACKET"""
-    p[0] = ("chain_index", ("call", p[1], p[3]), p[6])
-
-
 # Factors
 def p_term_factor(p):
     """term : factor"""
@@ -1407,7 +1476,7 @@ def p_factor_nabla_call(p):
        func_factor : NABLA LPAREN func_args RPAREN"""
     # AST node for ``grad`` function call
     args = p[3]
-    p[0] = ("call", "grad", args)
+    p[0] = ("call", Notation("grad"), args)
 
 
 def p_factor_summation_call(p):
@@ -1415,14 +1484,14 @@ def p_factor_summation_call(p):
        func_factor : SUMMATION LPAREN func_args RPAREN"""
     # AST node for ``sum`` function call
     args = p[3]
-    p[0] = ("call", "sum", args)
+    p[0] = ("call", Notation("sum"), args)
 
 
 def p_factor_abs(p):
     """factor      : PIPE expr PIPE
        func_factor : PIPE func_expr PIPE"""
     # AST node for ``abs`` function call
-    p[0] = ("call", "abs", [p[2]])
+    p[0] = ("call", Notation("abs"), [p[2]])
 
 
 def p_factor_call(p):
@@ -1469,7 +1538,7 @@ def p_factor_array(p):
 
 
 def p_factor_for_expr_range(p):
-    """factor : FOR ID COLON TYPE LPAREN func_expr COMMA func_expr RPAREN ARROW func_expr"""  # noqa: E501
+    """factor : FOR ID COLON base_type LPAREN func_expr COMMA func_expr RPAREN ARROW func_expr"""  # noqa: E501
     # Ranged for-expression at program level with explicit start and end.
     # Iterates the loop variable over range(start, end) with exclusive end.
     # Example:
@@ -1485,7 +1554,7 @@ def p_factor_for_expr_range(p):
 
 
 def p_factor_for_expr(p):
-    """factor : FOR ID COLON TYPE LPAREN func_expr RPAREN ARROW func_expr"""
+    """factor : FOR ID COLON base_type LPAREN func_expr RPAREN ARROW func_expr"""  # noqa: E501
     # Explicit size for-expression at program level.
     # Example:
     #   for i : ℕ(n)
@@ -1505,13 +1574,8 @@ def p_factor_for_expr_auto(p):
     #   for i -> arr[i] * 2.0
     loop_var = p[2]
     body_expr = p[4]
-    indexed = find_indexed_arrays(body_expr, loop_var)
-    if not indexed:
-        raise SyntaxError(
-            f"'for {loop_var} ->' body has no '{loop_var}'-indexed array to infer size from"  # noqa: E501
-        )
-    p[0] = ("for_expr", loop_var, ("call", "len", [("var", indexed[0])]),
-            body_expr)
+    size = implicit_loop_end(body_expr, loop_var)
+    p[0] = ("for_expr", loop_var, size, body_expr)
 
 
 def p_elements_single(p):
@@ -1567,10 +1631,26 @@ def p_solve_conds(p):
 
 
 def p_solve_local(p):
-    """solve_local : ID COLON type_spec EQUALS func_expr NEWLINE
+    """solve_local : ID COLON solve_local_type EQUALS func_expr NEWLINE
                    | NEWLINE"""
     # local constant declaration inside a `solve … where:` block
     p[0] = None if len(p) == 2 else ("solve_local", p[1], p[3], p[5])
+
+
+def p_solve_local_type(p):
+    """solve_local_type : TYPE
+                        | TYPE LBRACKET dimension_list RBRACKET
+                        | solve_local_type LARROW LBRACKET unit_list RBRACKET
+                        | solve_local_type LARROW LBRACKET RBRACKET"""
+    # The types that `type_spec` writes with a name (classes) are left out:
+    # after `ID COLON ID` the parser could not tell them from the label of an
+    # equation, `F : k[0] * x == 2`. The lexer gives R, Z and N as TYPE here.
+    if len(p) == 2:
+        p[0] = p[1]
+    elif p.slice[2].type == "LBRACKET":
+        p[0] = ("tensor", p[3])
+    else:
+        p[0] = ("unit_typed", p[1], p[4] if len(p) == 6 else [])
 
 
 def p_solve_locals(p):
@@ -1731,3 +1811,4 @@ if REGISTRY.features != []:
     parser = yacc.yacc(outputdir=str(Path(__file__).parent))
 else:
     parser = yacc.yacc()
+surface_action_errors(parser)

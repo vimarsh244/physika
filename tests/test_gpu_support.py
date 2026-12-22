@@ -52,8 +52,6 @@ class TestGPUsupport:
                           "obj: MatrixMultiply = MatrixMultiply(1.0)")
         ast = parse_source_to_ast(physika_source)
         torch_code = from_ast_to_torch(ast)
-        assert ("A = torch.as_tensor(A, device=DEVICE)"
-                ".to(torch.get_default_dtype())") in torch_code
-        assert ("B = torch.as_tensor(B, device=DEVICE)"
-                ".to(torch.get_default_dtype())") in torch_code
+        assert "A = phyk_array(A)" in torch_code
+        assert "B = phyk_array(B)" in torch_code
         assert "obj = MatrixMultiply(1.0).to(DEVICE)" in torch_code

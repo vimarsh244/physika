@@ -995,6 +995,29 @@ def param_dim_spec(ts: Any) -> Optional[Unit]:
     return None
 
 
+def return_dim_specs(ts: Any) -> List[Optional[Unit]]:
+    """
+    Declared dimension of each returned value, ``None`` where the type has no
+    unit.
+
+    Parameters
+    ----------
+    ts : typespec
+        The function's return type spec.
+
+    Examples
+    --------
+    >>> from physika.units import return_dim_specs
+    >>> return_dim_specs(("unit_typed", "ℝ", [("kg", 1)]))
+    [{'kg': 1}]
+    >>> return_dim_specs(("tuple_type", ["ℝ",
+    ...                                  ("unit_typed", "ℝ", [("m", 1)])]))
+    [None, {'m': 1}]
+    """
+    is_tuple = isinstance(ts, tuple) and ts and ts[0] == "tuple_type"
+    return [local_annotation(t) for t in (ts[1] if is_tuple else [ts])]
+
+
 def record_func_dim(
     name: str,
     dimvec: Expr,
@@ -1102,9 +1125,12 @@ def check_func_dims(
     fs = func_sigs if func_sigs is not None else {}
     statements = func_def.get("statements", [])
     param_specs = [param_dim_spec(ts) for _, ts in params]
-    ret_annotated = (isinstance(return_type, tuple) and return_type
-                     and return_type[0] == "unit_typed")
-    ret_spec = sig_unit_spec(return_type[2]) if ret_annotated else None
+    ret_specs = return_dim_specs(return_type)
+    is_tuple = isinstance(body, tuple) and body[0] == "tuple_return"
+    values = body[1:] if is_tuple else (body, )
+    if len(values) != len(ret_specs):
+        # `return g(x)` for a tuple type, or a count the type checker reports
+        ret_specs = [None] * len(values)
 
     local_annotations = [
         local_annotation(s[2]) for s in statements
@@ -1112,7 +1138,13 @@ def check_func_dims(
     ]
     # check if declared units have non SI supported units
     has_custom = any(s is not None and any(b not in SI_BASE_UNITS for b in s)
-                     for s in param_specs + [ret_spec] + local_annotations)
+                     for s in param_specs + ret_specs + local_annotations)
+
+    def mismatch(i: int, declared: Unit, got: str) -> None:
+        value = f"value {i + 1}" if is_tuple else "the body"
+        add_error(f"In function '{name}': return declares dimension "
+                  f"[{unit_to_str(declared)}] but {value} has dimension "
+                  f"[{got}].")
 
     # Custom dimension uses `Unit` operations
     if has_custom:
@@ -1122,18 +1154,18 @@ def check_func_dims(
         }
         if thread_locals(statements, curr_env, fs, name, add_error):
             return
-        try:
-            body_unit = infer_unit(body, curr_env, fs)
-        except UnitError as e:
-            add_error(f"In function '{name}': {e}")
-            return
-        if (ret_spec is not None and body_unit is not None
-                and body_unit != ret_spec):
-            add_error(f"In function '{name}': return declares dimension "
-                      f"[{unit_to_str(ret_spec)}] but the body has dimension "
-                      f"[{unit_to_str(body_unit)}].")
-            return
-        fs[name] = (param_specs, ret_spec if ret_annotated else body_unit)
+        for i, (value, ret_spec) in enumerate(zip(values, ret_specs)):
+            try:
+                unit = infer_unit(value, curr_env, fs)
+            except UnitError as e:
+                add_error(f"In function '{name}': {e}")
+                return
+            if (ret_spec is not None and unit is not None
+                    and unit != ret_spec):
+                mismatch(i, ret_spec, unit_to_str(unit))
+            elif not is_tuple:
+                fs[name] = (param_specs,
+                            unit if ret_spec is None else ret_spec)
         return
 
     # SI untis are kernel verified via `is_def_eq` over Vec Int 7
@@ -1148,42 +1180,39 @@ def check_func_dims(
     if thread_locals_cic(statements, dim_env, cic_env, func_dims, name,
                          add_error, lctx, mctx):
         return
-    try:
-        body_dim = expr_unit_to_dimvec_cic(body, dim_env, cic_env, func_dims)
-    except UnitError as e:
-        add_error(f"In function '{name}': {e}")
-        return
+    for i, (value, ret_spec) in enumerate(zip(values, ret_specs)):
+        try:
+            dim = expr_unit_to_dimvec_cic(value, dim_env, cic_env, func_dims)
+        except UnitError as e:
+            add_error(f"In function '{name}': {e}")
+            return
+        if dim is None:
+            continue  # cannot verify this value's dimension
+        exps = read_dim_vec_literal(dim, cic_env, lctx, mctx)
 
-    if not ret_annotated:
-        if body_dim is not None:
-            exps = read_dim_vec_literal(body_dim, cic_env, lctx, mctx)
-            if exps is not None and any(exps):
+        if ret_spec is None:
+            # A tuple has no dimension of its own to give to its callers
+            if not is_tuple and exps is not None and any(exps):
                 record_func_dim(name, mk_dim_vec_literal(exps), param_specs,
                                 cic_env, func_dims, fs)
-        return
+            continue
 
-    ret_dim = unit_to_dimvec_cic(ret_spec or {}, cic_env)
-    if body_dim is None:
-        return  # cannot verify body's dimension
-
-    ok, _ = is_def_eq(body_dim,
-                      ret_dim,
-                      cic_env,
-                      lctx,
-                      mctx,
-                      allow_assign=False)
-    if ok:
-        record_func_dim(name, ret_dim, param_specs, cic_env, func_dims, fs)
-        return
-
-    got = read_dim_vec_literal(body_dim, cic_env, lctx, mctx)
-    got_str = (unit_to_str({
-        b: e
-        for b, e in zip(SI_BASE_UNITS, got) if e != 0
-    }) if got is not None else "?")
-    add_error(f"In function '{name}': return declares dimension "
-              f"[{unit_to_str(ret_spec or {})}] but the body has dimension "
-              f"[{got_str}].")
+        ret_dim = unit_to_dimvec_cic(ret_spec, cic_env)
+        ok, _ = is_def_eq(dim,
+                          ret_dim,
+                          cic_env,
+                          lctx,
+                          mctx,
+                          allow_assign=False)
+        if not ok:
+            mismatch(
+                i, ret_spec,
+                unit_to_str({
+                    b: e
+                    for b, e in zip(SI_BASE_UNITS, exps) if e != 0
+                }) if exps is not None else "?")
+        elif not is_tuple:
+            record_func_dim(name, ret_dim, param_specs, cic_env, func_dims, fs)
 
 
 def dim_analysis(unified_ast: Dict[str, Any], cic_env: Environment,
@@ -1233,9 +1262,8 @@ def dim_analysis(unified_ast: Dict[str, Any], cic_env: Environment,
             isinstance(ts, tuple) and ts and ts[0] == "unit_typed"
             for fd in funcs.values() for _, ts in fd.get("params", []))
         # a return type carries a unit annotation
-        or any(
-            isinstance(fd.get("return_type"), tuple)
-            and fd["return_type"][0] == "unit_typed" for fd in funcs.values())
+        or any(spec is not None for fd in funcs.values()
+               for spec in return_dim_specs(fd.get("return_type")))
         # a top-level unit declaration exists
         or any(
             isinstance(s, tuple) and s and s[0] == "unit_decl"

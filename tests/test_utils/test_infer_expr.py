@@ -242,27 +242,23 @@ class TestExprImaginary:
         t, _ = expr_imaginary(("imaginary", ), ctx)
         assert t == T_COMPLEX
 
-    def test_loop_var_over_imaginary(self):
+    def test_ignores_variables(self):
         """
-        When ``i`` is a live loop variable it shadows ℂ and resolves to ℝ.
+        The parser already decided that this ``i`` is not a variable. A
+        variable ``i`` left in the environment by an earlier loop must not
+        change the type.
         """
-        ctx = make_ctx(env={"i": T_REAL})
-        t, _ = expr_imaginary(("imaginary", ), ctx)
-        assert t == T_REAL
-
-        # loop variables named ``j``, ``k``, etc,  must not shadow ``i``.
-        ctx = make_ctx(env={"j": T_REAL, "k": T_REAL})
+        ctx = make_ctx(env={"i": T_REAL, "k": T_REAL})
         t, _ = expr_imaginary(("imaginary", ), ctx)
         assert t == T_COMPLEX
 
-    def test_loop_var_substitution_applied(self):
+    def test_loop_variable_i_is_a_variable(self):
         """
-        When ``i`` maps to a TVar that is bound, apply returns the binding.
+        ``i`` as a loop variable is an ordinary variable, whose substitution
+        is applied.
         """
-        alpha = TVar("α0")
-        s = Substitution({"α0": T_REAL})
-        ctx = make_ctx(env={"i": alpha}, s=s)
-        t, _ = expr_imaginary(("imaginary", ), ctx)
+        ctx = make_ctx(env={"i": TVar("α0")}, s=Substitution({"α0": T_REAL}))
+        t, _ = expr_var(("var", "i"), ctx)
         assert t == T_REAL
 
     def test_substitution(self):
@@ -697,7 +693,7 @@ class TestExprChainIndex:
 
     def test_chain_on_failed_inner_propagates_none(self):
         """
-        When inner inference returns None (e.g. unknown var),
+        When inner inference returns None (e.g. undefined variable),
         no second error is added.
         """
         errors = []
@@ -706,7 +702,7 @@ class TestExprChainIndex:
         inner = ("index", "missing", ("num", 0))
         t, _ = expr_chain_index(("chain_index", inner), ctx)
         assert t is None
-        assert errors == []
+        assert errors == ["Undefined variable 'missing'"]
 
 
 class TestExprSlice:
@@ -1019,12 +1015,12 @@ class TestInferExpr:
                           [].append)
         assert t == vec3
 
-        # Unknown variable returns ``None``"""
+        # An undefined variable is reported and returns ``None``
         errors = []
         t, _ = infer_expr(("var", "z"), {}, Substitution(), {}, {},
                           errors.append)
         assert t is None
-        assert errors == []
+        assert errors == ["Undefined variable 'z'"]
 
     def test_imaginary_node(self):
         """``("imaginary",)`` returns ``T_COMPLEX``."""
@@ -1295,18 +1291,19 @@ class TestExprMatmul:
         assert t == TTensor(((3, "invariant"), (3, "invariant")))
 
     def test_error_report(self):
-        # ℝ[2,3] @ ℝ[3] should raise error rank mismatch
+        # ℝ[2,3] @ ℝ[4] has different inner dimensions
         errors = []
         ctx = make_ctx(env={
             "A": TTensor(((2, "invariant"), (3, "invariant"))),
-            "v": TTensor(((3, "invariant"), )),
+            "v": TTensor(((4, "invariant"), )),
         },
                        errors=errors)
         t, _ = expr_matmul(("matmul", ("var", "A"), ("var", "v")), ctx)
-        assert len(errors) == 1
-        assert errors[
-            0] == "Matmul rank mismatch: ℝ[2,3] @ ℝ[3]; use ℝ[2,3] @ ℝ[3,1] for an explicit matrix form"  # noqa: E501
-        assert t is None
+        assert errors == [
+            "Matmul inner dimension mismatch: ℝ[2,3] @ ℝ[4]; "
+            "different dims 3 ≠ 4"
+        ]
+        assert t == TTensor(((2, "invariant"), ))
 
 
 class TestExprPow:
@@ -1436,11 +1433,13 @@ class TestExprCall:
         assert len(errors) == 1
         assert "expects 2 args, got 1" in errors[0]
 
-    def test_unknown_function_returns_none(self):
-        """Unrecognised function returns None without raising."""
-        ctx = make_ctx()
+    def test_undefined_function_is_reported(self):
+        """An undefined function is an error; its result is unknown."""
+        errors = []
+        ctx = make_ctx(errors=errors)
         t, _ = expr_call(("call", "unknown_fn", [("num", 1.0)]), ctx)
-        assert t is None
+        assert isinstance(t, TVar)
+        assert errors == ["Undefined function 'unknown_fn'"]
 
 
 class TestExprForExpr:
