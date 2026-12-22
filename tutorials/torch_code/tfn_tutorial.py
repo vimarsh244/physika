@@ -9,6 +9,7 @@ from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -229,7 +230,7 @@ def rotate_points(points, Rmat, num_points=None):
 
 def rotate_matrix(Mmat, Rmat):
     RmatT = transpose3x3(Rmat)
-    result = ((Rmat @ Mmat) @ RmatT)
+    result = phyk_matmul(phyk_matmul(Rmat, Mmat), RmatT)
     return result
 
 def max_abs_diff(Amat, Bmat):

@@ -8,6 +8,7 @@ from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Classes ===
 class MatrixMultiply(nn.Module):
@@ -20,7 +21,7 @@ class MatrixMultiply(nn.Module):
         this = self
         A = torch.as_tensor(A, device=DEVICE).to(torch.get_default_dtype())
         B = torch.as_tensor(B, device=DEVICE).to(torch.get_default_dtype())
-        return (A @ B)
+        return phyk_matmul(A, B)
 
 # === Program ===
 x_tensor = torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0], device=DEVICE)

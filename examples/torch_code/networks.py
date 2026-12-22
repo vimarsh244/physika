@@ -8,6 +8,7 @@ from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
 from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -53,7 +54,7 @@ class OneLayerNet(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        return σ(((self.W1 * σ(((self.W0 @ x) + self.b0))) + self.b1))
+        return σ(((self.W1 * σ((phyk_matmul(self.W0, x) + self.b0))) + self.b1))
 
     def loss(self, y, target):
         this = self
@@ -74,8 +75,8 @@ class FullyConnectedNetwork(nn.Module):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
         for i in range(len(self.W)):
-            x = σ1d(((self.W[int(i)] @ x) + self.B[int(i)]))
-        return ((self.w @ x) + self.b)
+            x = σ1d((phyk_matmul(self.W[int(i)], x) + self.B[int(i)]))
+        return (phyk_matmul(self.w, x) + self.b)
 
     def loss(self, y, target):
         this = self

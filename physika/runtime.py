@@ -5,8 +5,8 @@ import torch
 import torch.nn as nn
 
 from physika.tensors import (  # noqa: F401 (generated code imports them)
-    DEVICE, _physika_index, phyk_math_arg, phyk_params, phyk_range, phyk_stack,
-    phyk_tensor)
+    DEVICE, _physika_index, phyk_math_arg, phyk_matmul, phyk_params,
+    phyk_range, phyk_stack, phyk_tensor)
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
 
