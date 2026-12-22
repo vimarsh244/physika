@@ -757,9 +757,6 @@ def ast_to_torch_expr(node: ASTNode,
             "irfft": "torch.fft.irfft",
             "gelu": "torch.nn.functional.gelu"
         }
-        list_arg_funcs = {
-            "concat": "torch.cat",
-        }
         if func_name in torch_funcs:
             return f"{torch_funcs[func_name]}({arg} if isinstance({arg}, torch.Tensor) else torch.tensor(float({arg})))"  # noqa: E501
 
@@ -769,19 +766,8 @@ def ast_to_torch_expr(node: ASTNode,
                     f"{', '.join(f'int({a})' for a in arg_strs)}, "
                     f"device=DEVICE)")
 
-        elif func_name == "reshape":
-            # tensor node
-            x = arg_strs[0]
-            # dim node
-            dim = arg_strs[1]
-            return (f"torch.reshape({x}, "
-                    f"({dim},) if isinstance({dim}, int) else {dim})")
-
         elif func_name in multi_arg_funcs:
             return f"{multi_arg_funcs[func_name]}({', '.join(arg_strs)})"
-
-        elif func_name in list_arg_funcs:
-            return f"{list_arg_funcs[func_name]}([{', '.join(arg_strs)}])"
 
         elif func_name == "grad":
             # grad(output, input) -> compute_grad(output, input)
