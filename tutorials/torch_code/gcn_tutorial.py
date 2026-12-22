@@ -5,9 +5,12 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_real
 from physika.runtime import phyk_array
+from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -27,19 +30,19 @@ def get_2d_array_num_rows(x):
     return total
 
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def zero_3d_A(n):
-    results = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(44)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(44)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([phyk_stack([(k * 0) for _fi_k, k in phyk_range(0, int(44))]) for _fi_j in range(int(44))]) for _fi_i in range(int(n))])
     return results
 
 def zero_3d_H(n):
-    results = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(30)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(44)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([phyk_stack([(k * 0) for _fi_k, k in phyk_range(0, int(30))]) for _fi_j in range(int(44))]) for _fi_i in range(int(n))])
     return results
 
 def get_sum_of_1d_array(x):
@@ -56,7 +59,7 @@ def diag_matrix(d):
     return result
 
 def ones_vector(n):
-    return torch.stack([((0.0 * i) + 1.0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([((0.0 * i) + 1.0) for _fi_i, i in phyk_range(0, int(n))])
 
 def sigma(x):
     return (1.0 / (1.0 + torch.exp(phyk_math_arg((0.0 - x)))))
@@ -65,10 +68,10 @@ def normalize_adj(A):
     sz = get_2d_array_num_rows(A)
     I = diag_matrix(ones_vector(sz))
     A_plus = (A + I)
-    deg = torch.stack([get_sum_of_1d_array(A_plus[int(i)]) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    d_inv_sqrt = torch.stack([(1.0 / torch.sqrt(phyk_math_arg(deg[int(i)]))) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    deg = phyk_stack([get_sum_of_1d_array(A_plus[int(_fi_i)]) for _fi_i in range(int(sz))])
+    d_inv_sqrt = phyk_stack([(1.0 / torch.sqrt(phyk_math_arg(deg[int(_fi_i)]))) for _fi_i in range(int(sz))])
     D = diag_matrix(d_inv_sqrt)
-    return ((D @ A_plus) @ D)
+    return phyk_matmul(phyk_matmul(D, A_plus), D)
 
 def masked_graph_sum_pool(H, sz):
     cols = get_1d_array_length(H[int(0)])
@@ -105,9 +108,9 @@ class GCNModel(nn.Module):
         H = phyk_array(H)
         sz = phyk_real(sz)
         A_hat = normalize_adj(A)
-        H1 = sigma((A_hat @ (H @ self.W1)))
+        H1 = sigma(phyk_matmul(A_hat, phyk_matmul(H, self.W1)))
         pooled = masked_graph_sum_pool(H1, sz)
-        pred = (pooled @ self.W2)
+        pred = phyk_matmul(pooled, self.W2)
         return pred
 
     def train(self, epochs, lr):
@@ -153,7 +156,7 @@ class GCNModel(nn.Module):
 # === Program ===
 μ = 0.0
 σ = 1.0
-W1 = torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(4),)) for _fi_i in range(int(30)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W1 = phyk_stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(4),)) for _fi_i in range(int(30))])
 W2 = torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(4),))
 gcn_object = GCNModel(W1, W2).to(DEVICE)
 train_A = zero_3d_A(513)

@@ -5,12 +5,14 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import phyk_real
 from physika.runtime import phyk_array
+from physika.runtime import phyk_range
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def minmod(r):

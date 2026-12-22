@@ -11,6 +11,7 @@ from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_real
 from physika.runtime import phyk_array
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def hamiltonian(x):
@@ -35,7 +36,7 @@ def loss(pred, true, N=None):
     return (((pred[int(0)] - true[int(0)]) ** 2.0) + ((pred[int(1)] - true[int(1)]) ** 2.0))
 
 def rand_array(n, m, μ):
-    return torch.stack([torch.stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([phyk_stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
 # === Classes ===
 class HamiltonianNet(nn.Module):
@@ -50,7 +51,7 @@ class HamiltonianNet(nn.Module):
     def forward(self, x):
         this = self
         x = phyk_array(x).requires_grad_(True)
-        H = ((self.W2 @ tanh(((self.W1 @ x) + self.b1))) + self.b2)
+        H = (phyk_matmul(self.W2, tanh((phyk_matmul(self.W1, x) + self.b1))) + self.b2)
         partial_H_over_partial_x = compute_grad(H, x)
         partial_h_over_partial_q = partial_H_over_partial_x[int(0), int(0)]
         partial_h_over_partial_p = partial_H_over_partial_x[int(1), int(0)]

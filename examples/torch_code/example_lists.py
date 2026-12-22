@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import phyk_real
 from physika.runtime import phyk_list
 
@@ -32,7 +33,7 @@ def get_1d_list_length(x):
 
 def square_list(values):
     len_list = get_1d_list_length(values)
-    results = torch.stack([(values[int(i)] ** 2) for _fi_i in range(int(len_list)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(values[int(_fi_i)] ** 2) for _fi_i in range(int(len_list))])
     return results
 
 def f_return_list(x, y, z):

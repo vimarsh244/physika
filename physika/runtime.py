@@ -9,8 +9,8 @@ import torch.optim as optim
 
 from physika.tensors import (  # noqa: F401 (generated code imports them)
     DEVICE, phyk_array, phyk_complex, phyk_grad_target, phyk_list,
-    phyk_math_arg, phyk_params, phyk_real, phyk_set_field, phyk_stack,
-    phyk_tensor)
+    phyk_math_arg, phyk_matmul, phyk_params, phyk_range, phyk_real,
+    phyk_set_field, phyk_stack, phyk_tensor)
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
 

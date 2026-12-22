@@ -9,18 +9,20 @@ from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 from physika.runtime import phyk_real
 from physika.runtime import phyk_array
+from physika.runtime import phyk_range
+from physika.runtime import phyk_matmul
 
 # === Functions ===
 def zero_1d(n):
-    results = torch.stack([(i * 0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(n))])
     return results
 
 def zero_2d(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def zero_3d(a, b, c):
-    results = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(c)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(b)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(a)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([phyk_stack([(k * 0) for _fi_k, k in phyk_range(0, int(c))]) for _fi_j in range(int(b))]) for _fi_i in range(int(a))])
     return results
 
 def difference_matrix(r):
@@ -196,7 +198,7 @@ def moi_tensor(points, masses, center_idx):
     return moi
 
 def random_points(n, max_coord):
-    pts = torch.stack([torch.distributions.Uniform(*phyk_params((-max_coord), max_coord)).rsample((int(3),)) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    pts = phyk_stack([torch.distributions.Uniform(*phyk_params((-max_coord), max_coord)).rsample((int(3),)) for _fi_i in range(int(n))])
     return pts
 
 def random_masses(n, min_mass, max_mass):
@@ -228,7 +230,7 @@ def rotate_points(points, Rmat, num_points=None):
 
 def rotate_matrix(Mmat, Rmat):
     RmatT = transpose3x3(Rmat)
-    result = ((Rmat @ Mmat) @ RmatT)
+    result = phyk_matmul(phyk_matmul(Rmat, Mmat), RmatT)
     return result
 
 def max_abs_diff(Amat, Bmat):
@@ -333,7 +335,7 @@ num_points = 15
 rbf_low, rbf_high = 0.0, 2.0
 rbf_count = 30
 rbf_spacing = ((rbf_high - rbf_low) / rbf_count)
-centers = torch.stack([(rbf_low + (i * rbf_spacing)) for _fi_i in range(int(rbf_count)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+centers = phyk_stack([(rbf_low + (i * rbf_spacing)) for _fi_i, i in phyk_range(0, int(rbf_count))])
 gamma = (1.0 / rbf_spacing)
 hidden = 16
 cg_000 = torch.tensor([[[1.0]]], device=DEVICE)

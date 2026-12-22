@@ -18,7 +18,8 @@ from physika.units import update_unit_env
 # Runtime helpers that place values on DEVICE, imported when used
 DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params",
                   "phyk_real", "phyk_complex", "phyk_array", "phyk_list",
-                  "phyk_grad_target", "phyk_set_field")
+                  "phyk_grad_target", "phyk_set_field", "phyk_range",
+                  "phyk_matmul")
 
 
 def check_reserved_names(code: str) -> None:
