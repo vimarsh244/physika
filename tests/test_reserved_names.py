@@ -196,6 +196,80 @@ class TestImaginaryUnit:
                         "    print(i)\n")[-1]
         assert branch[3] == [("for_call", "print", [I_UNIT])]
 
+    @pytest.mark.parametrize("head, tail", [
+        ("def f(v: ℝ[3]): ℝ:\n", "x = f([0.0, 1.0, 2.0])\n"),
+        ("class M(w: ℝ):\n    def f(v: ℝ[3]) → ℝ:\n",
+         "m : M = M(1.0)\nx = m.f([0.0, 1.0, 2.0])\n"),
+    ])
+    @pytest.mark.parametrize(
+        "body, expected",
+        [
+            # read before the assignment that binds it, in the iteration before
+            ("s = 0.0\nfor k : ℕ(3):\n    if v[k] > 0.0:\n        s += i\n"
+             "    i = 2.0 * v[k] + 1.0\nreturn s\n", 4.0),
+            # assigned in one branch, read in the other
+            ("s = 0.0\nfor k : ℕ(3):\n    if v[k] > 0.0:\n        s += i\n"
+             "    else:\n        i = 1.5\nreturn s\n", 3.0),
+            # assigned in a nested loop, read before it
+            ("s = 0.0\nfor k : ℕ(3):\n    if k > 0:\n        s += i\n"
+             "    for j : ℕ(2):\n        i = v[k] + j\nreturn s\n", 3.0),
+            # assigned in the body of its own loop, read after the loop
+            ("s = 0.0\nfor i : ℕ(3):\n    i = v[i] + 1.0\nreturn s + i\n", 3.0
+             ),
+        ])
+    def test_carried_between_iterations(self, head, tail, body, expected):
+        indent = "        " if head.startswith("class") else "    "
+        body = "".join(indent + line for line in body.splitlines(True))
+        assert value(head + body + tail) == expected
+
+    def test_carried_between_top_level_iterations(self):
+        src = ("v = [0.0, 1.0, 2.0]\n"
+               "for k : ℕ(3):\n"
+               "    if v[k] > 0.0:\n"
+               "        i = i * 2.0\n"
+               "    else:\n"
+               "        i = 1.0\n"
+               "x = i\n")
+        assert value(src) == 4.0
+
+    @pytest.mark.parametrize("src, error", [
+        ("for k : ℕ(2):\n    x = i\n    i = 1.0\n", NameError),
+        ("def f(v: ℝ): ℝ:\n    for k : ℕ(2):\n        s = i\n"
+         "        i = v\n    return s\nf(1.0)\n", UnboundLocalError),
+        ("def f(v: ℝ): ℝ:\n    if v > 5.0:\n        i = v\n"
+         "    return i\nf(1.0)\n", UnboundLocalError),
+    ])
+    def test_read_before_the_assignment_is_not_the_unit(self, src, error):
+        with pytest.raises(error, match="'i'"):
+            run_phyk(src)
+
+    @pytest.mark.parametrize("late", [
+        "i = 3.0\n",
+        "for k : ℕ(2):\n    i = 3.0\n",
+        "i : Symbol\n",
+        "def i(x: ℝ): ℝ:\n    return x\n",
+    ])
+    @pytest.mark.parametrize("reader", [
+        "def f(t: ℝ): ℂ:\n    return t * i\n",
+        "class f(w: ℝ):\n    def g(t: ℝ) → ℂ:\n        return t * i\n",
+    ])
+    def test_variable_defined_after_a_function_reads_the_unit(
+            self, reader, late):
+        with pytest.raises(SyntaxError, match="'f' uses 'i' as the imaginary"):
+            ast_of(reader + late)
+        # a loop variable or parameter called i is not visible in f
+        ast_of(reader + "for i : ℕ(2):\n    print(i)\n"
+               "def h(i: ℝ): ℝ:\n    return i\n")
+
+    def test_solve_constant_ends_with_the_block(self):
+        src = ("solve y : ℝ where:\n"
+               "    i : ℝ = 2.0\n"
+               "    i * y == 4.0\n")
+        assert value(src + "x = 1.0 + 2.0 * i\n") == 1 + 2j
+        src += "def f(t: ℝ): ℂ:\n    return t * i\nx = f(3.0)\n"
+        assert type_errors(src) == []
+        assert value(src) == 3j
+
     def test_solve_block(self):
         block = ast_of("solve y : ℝ where:\n"
                        "    i : ℝ = 2.0\n"

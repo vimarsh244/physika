@@ -31,8 +31,10 @@ Types
    y : ℂ = 3 + 2 * i
 
 ``i`` is the imaginary unit unless a variable has this name: a parameter, the
-variable of a loop inside its body, or a variable assigned earlier. It is again
-the imaginary unit after a loop over ``i``.
+variable of a loop inside its body, or a variable assigned earlier. If a loop
+body assigns ``i``, that includes the whole body. After a loop over ``i`` it is
+again the imaginary unit. A program that assigns ``i`` after a function that uses
+the imaginary unit is an error, as the two cannot be told apart in a call.
 
 ASCII type names
 ~~~~~~~~~~~~~~~~

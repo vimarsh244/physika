@@ -168,6 +168,42 @@ def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
     raise unknown_range(loop_var, reason)
 
 
+def binds_i(node: Any) -> bool:
+    """
+    Whether a variable ``i`` exists after ``node``.
+
+    The variable of a loop or for expression, a parameter and a constant of a
+    ``solve`` block only exist inside of it.
+
+    Parameters
+    ----------
+    node : ASTNode
+        Statement or list of statements.
+
+    Examples
+    --------
+    >>> from physika.utils.parser_utils import binds_i
+    >>> assign = ("loop_assign", "i", ("num", 1.0))
+    >>> binds_i(("loop_if", ("var", "c"), [assign]))
+    True
+    >>> loop = ("body_for_range", "i", ("num", 0), ("num", 2), [])
+    >>> binds_i(loop), binds_i(loop[:4] + ([assign], ))
+    (False, True)
+    """
+    if isinstance(node, list):
+        return any(binds_i(n) for n in node)
+    if not isinstance(node, tuple) or not node:
+        return False
+    tag = node[0]
+    if tag in SCOPED_DECLS:
+        names = node[SCOPED_DECLS[tag]]
+        return "i" in (names if isinstance(names, list) else [names])
+    if tag not in BINDERS and tag not in LOOP_SCOPE:
+        if "i" in declared_names(node):
+            return True
+    return any(binds_i(n) for n in node[1:])
+
+
 def resolve_imaginary(program: list[ASTNode],
                       symbol_table: dict[str, dict[str, Any]]) -> list:
     """
@@ -175,9 +211,10 @@ def resolve_imaginary(program: list[ASTNode],
 
     ``i`` is an ordinary name that the parser reads as ``("var", "i")``. It
     stays one in a function or class with a parameter ``i``, in the body of a
-    loop over ``i``, and after a statement that assigns or declares ``i``.
-    Everywhere else it becomes ``("imaginary",)``, so that the type checker
-    and the code generator do not have to know the scope.
+    loop over ``i``, and after a statement that assigns or declares ``i``. If
+    a loop body assigns ``i``, that is the whole body: the next iteration
+    reads it. Everywhere else it becomes ``("imaginary",)``, so that the type
+    checker and the code generator do not have to know the scope.
 
     Parameters
     ----------
@@ -192,6 +229,13 @@ def resolve_imaginary(program: list[ASTNode],
     list[ASTNode]
         Top level statements with every ``i`` resolved.
 
+    Raises
+    ------
+    SyntaxError
+        If a function reads ``i`` and the program assigns ``i`` after the
+        definition. A call would read the variable or the unit, depending on
+        where it stands.
+
     Examples
     --------
     >>> from physika.utils.parser_utils import resolve_imaginary
@@ -205,47 +249,44 @@ def resolve_imaginary(program: list[ASTNode],
     True
     """
 
-    # Both return the resolved node, and whether `i` is bound after it.
-    def walk(node: Any, bound: bool) -> tuple[Any, bool]:
+    # Functions and classes that read the imaginary unit
+    readers: list[str] = []
+
+    def walk(node: Any, bound: bool) -> Any:
         if isinstance(node, list):
             out = []
             for child in node:
-                child, bound = walk(child, bound)
-                out.append(child)
-            return out, bound
+                out.append(walk(child, bound))
+                bound = bound or binds_i(child)
+            return out
         if isinstance(node, dict):
-            return walk_definition(node, bound), bound
+            return walk_definition(node, bound)
         if not isinstance(node, tuple) or not node:
-            return node, bound
+            return node
         if node == ("var", "i"):
-            return (node if bound else ("imaginary", )), bound
+            return node if bound else ("imaginary", )
 
         tag = node[0]
-        if tag in SCOPED_DECLS:
-            names = node[SCOPED_DECLS[tag]]
-            binds = "i" in (names if isinstance(names, list) else [names])
-        else:
-            binds = "i" in declared_names(node)
         if tag in ("func_def", "class_def"):
             entry = symbol_table[node[1]]
-            entry["value"] = walk_definition(entry["value"], bound or binds)
-            return node, bound or binds
+            entry["value"] = walk_definition(entry["value"], bound
+                                             or node[1] == "i")
+            if ("imaginary", ) in subnodes(entry["value"]):
+                readers.append(node[1])
+            return node
+        if tag == "solve_decl":
+            bound = bound or binds_i(node)
+        elif tag == "solve_block":
+            # The equations read the constants
+            return (tag, walk(node[1],
+                              bound), *(walk(n, bound or binds_i(node[1]))
+                                        for n in node[2:]))
 
-        after = bound
-        out = [tag]
-        scope = BINDERS.get(tag, LOOP_SCOPE.get(tag))
-        for pos, child in enumerate(node[1:], start=1):
-            if scope is not None and pos in scope and binds:
-                out.append(walk(child, True)[0])
-                continue
-            inside = bound or (tag == "solve_decl" and binds)
-            child, child_binds = walk(child, inside)
-            after = after or child_binds
-            if tag == "solve_block":
-                # its constants are in scope in its equations
-                bound = after
-            out.append(child)
-        return tuple(out), after or (binds and scope is None)
+        scope = BINDERS.get(tag, LOOP_SCOPE.get(tag, ()))
+        in_scope = bound or "i" in declared_names(node) or any(
+            binds_i(node[pos]) for pos in scope)
+        return (tag, *(walk(child, in_scope if pos in scope else bound)
+                       for pos, child in enumerate(node[1:], start=1)))
 
     def walk_definition(definition: dict, bound: bool) -> dict:
         params = (definition.get("params", []) +
@@ -255,10 +296,22 @@ def resolve_imaginary(program: list[ASTNode],
         # `body` is the returned expression
         for key in ("methods", "statements", "body"):
             if key in definition:
-                resolved[key], bound = walk(definition[key], bound)
+                resolved[key] = walk(definition[key], bound)
+                bound = bound or binds_i(definition[key])
         return resolved
 
-    return walk(program, False)[0]
+    out = []
+    bound = False
+    for stmt in program:
+        out.append(walk(stmt, bound))
+        if binds_i(stmt):
+            if readers and not bound:
+                raise SyntaxError(
+                    f"'{readers[0]}' uses 'i' as the imaginary unit, and the "
+                    "program defines a variable 'i' after it; rename the "
+                    "variable, or define it first")
+            bound = True
+    return out
 
 
 class GrammarActionError(Exception):
