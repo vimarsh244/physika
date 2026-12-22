@@ -168,8 +168,30 @@ An array that grows in a loop, as in ``y = concat(y, [x])``, has a size that the
 type checker does not know, during the loop and after it. The loop is checked
 with the sizes of its first iteration.
 
-If a program defines its own function named ``reshape`` or ``concat``, that
-function is used instead.
+Functions with the name of a builtin
+------------------------------------
+
+If a program defines a function with the name of a builtin (``exp``, ``sum``,
+``mean``, ``fft``, ``reshape``, ...), every call uses that function: before and
+after the definition, in functions and in methods. The same holds for a function
+that is imported by name. A function that an imported one only needs for itself
+does not replace the builtin in the importing program.
+
+.. code-block:: text
+
+   def sum(v: ℝ[n]): ℝ:
+       return ∑(v) / 2.0
+
+   sum([1.0, 3.0])
+   ∑([1.0, 3.0])
+
+Output::
+
+   2.0 ∈ ℝ
+   4.0 ∈ ℝ
+
+The symbols ``|x|``, ``∑`` and ``∇`` always mean the builtins ``abs``, ``sum`` and
+``grad``. The generated code writes such a function as ``user__sum``.
 
 Symbolic expression
 -------------------
@@ -744,8 +766,8 @@ Resolution order:
    ``log`` keep the type of their first argument. ``abs``, ``real`` and
    ``imag`` also turn ``ℂ`` into ``ℝ``. ``zeros(n, m)`` is ``ℝ[n, m]``,
    ``reshape(x, n, m)`` is ``ℝ[n, m]``, ``concat(a, b, axis)`` adds up the sizes
-   along ``axis`` and ``len`` is ``ℕ``. Shapes that cannot fit are reported. A user
-   definition of ``reshape`` or ``concat`` takes precedence.
+   along ``axis`` and ``len`` is ``ℕ``. Shapes that cannot fit are reported. A
+   function of the program with one of these names takes precedence.
 2. **Built-in reduction** (``sum``): ``ℝ``.
 3. **grad(f, x)**: same type as ``x``. For a list, the list of the element types.
 4. **User-defined functions** in ``func_env``: each argument is unified against its declared parameter type and

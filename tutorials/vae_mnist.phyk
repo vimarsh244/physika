@@ -65,9 +65,6 @@ class VariationalAutoEncoder(enc: Encoder, dec: Decoder, lat: ℝ):
 def rand_array(n:ℕ, m:ℕ, μ:ℝ): ℝ[n, m]:
     return for i:ℕ(n) → for j:ℕ(m) → μ * ε ~ 𝒩(0.0, 1.0)
 
-def zeros(n:ℕ, m:ℕ): ℝ[n, m]:
-    return for i:ℕ(n) → for j:ℕ(m) → 0.0
-
 We: ℝ[784,256] = rand_array(784, 256, 0.05)
 be: ℝ[1,256] = zeros(1, 256)
 

@@ -1,6 +1,7 @@
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
 from physika.utils.parser_utils import find_indexed_arrays
+from physika.utils.user_functions import Notation
 import sys
 from pathlib import Path
 from physika.elf import REGISTRY
@@ -1331,8 +1332,8 @@ def p_func_factor_for_expr_auto(p):
         raise SyntaxError(
             f"'for {loop_var} ->' body has no '{loop_var}'-indexed array to infer size from"  # noqa: E501
         )
-    p[0] = ("for_expr", loop_var, ("call", "len", [("var", indexed[0])]),
-            body_expr)
+    p[0] = ("for_expr", loop_var, ("call", Notation("len"),
+                                   [("var", indexed[0])]), body_expr)
 
 
 def p_func_elements_single(p):
@@ -1407,7 +1408,7 @@ def p_factor_nabla_call(p):
        func_factor : NABLA LPAREN func_args RPAREN"""
     # AST node for ``grad`` function call
     args = p[3]
-    p[0] = ("call", "grad", args)
+    p[0] = ("call", Notation("grad"), args)
 
 
 def p_factor_summation_call(p):
@@ -1415,14 +1416,14 @@ def p_factor_summation_call(p):
        func_factor : SUMMATION LPAREN func_args RPAREN"""
     # AST node for ``sum`` function call
     args = p[3]
-    p[0] = ("call", "sum", args)
+    p[0] = ("call", Notation("sum"), args)
 
 
 def p_factor_abs(p):
     """factor      : PIPE expr PIPE
        func_factor : PIPE func_expr PIPE"""
     # AST node for ``abs`` function call
-    p[0] = ("call", "abs", [p[2]])
+    p[0] = ("call", Notation("abs"), [p[2]])
 
 
 def p_factor_call(p):
@@ -1510,8 +1511,8 @@ def p_factor_for_expr_auto(p):
         raise SyntaxError(
             f"'for {loop_var} ->' body has no '{loop_var}'-indexed array to infer size from"  # noqa: E501
         )
-    p[0] = ("for_expr", loop_var, ("call", "len", [("var", indexed[0])]),
-            body_expr)
+    p[0] = ("for_expr", loop_var, ("call", Notation("len"),
+                                   [("var", indexed[0])]), body_expr)
 
 
 def p_elements_single(p):

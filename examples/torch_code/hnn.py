@@ -20,7 +20,7 @@ def get_1d_array_length(x):
         total = total + 1
     return total
 
-def tanh(x):
+def user__tanh(x):
     return ((torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) - torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))) / (torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) + torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))))
 
 def loss(pred, true, N=None):
@@ -44,7 +44,7 @@ class HamiltonianNet(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype()).requires_grad_(True)
-        H = ((self.W2 @ tanh(((self.W1 @ x) + self.b1))) + self.b2)
+        H = ((self.W2 @ user__tanh(((self.W1 @ x) + self.b1))) + self.b2)
         partial_H_over_partial_x = compute_grad(H, x)
         partial_h_over_partial_q = partial_H_over_partial_x[int(0), int(0)]
         partial_h_over_partial_p = partial_H_over_partial_x[int(1), int(0)]
