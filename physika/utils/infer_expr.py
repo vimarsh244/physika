@@ -1221,16 +1221,16 @@ def reshape_type(args: list, arg_types: list, ctx: ExprContext) -> Type:
     Examples
     --------
     >>> from physika.utils.infer_expr import ExprContext, reshape_type
-    >>> from physika.utils.types import Substitution, TTensor
+    >>> from physika.utils.types import Substitution, T_REAL, TTensor
     >>> errors = []
     >>> ctx = ExprContext({}, Substitution(), {}, {}, errors.append)
     >>> x = TTensor(((6, "invariant"),))
     >>> reshape_type([("var", "x"), ("num", 2), ("neg", ("num", 1))],
-    ...              [x, None, None], ctx)
+    ...              [x, T_REAL, T_REAL], ctx)
     ℝ[2,3]
-    >>> _ = reshape_type([("var", "x"), ("num", 4)], [x, None], ctx)
+    >>> _ = reshape_type([("var", "x"), ("num", 4)], [x, T_REAL], ctx)
     >>> errors
-    ["Cannot reshape ℝ[6] with 6 elements to ℝ[4]"]
+    ['Cannot reshape ℝ[6] with 6 elements to ℝ[4]']
     """
     if len(args) < 2:
         ctx.add_error("'reshape' expects an array and its new sizes")
@@ -1319,7 +1319,7 @@ def concat_type(args: list, arg_types: list, ctx: ExprContext) -> Type:
     ℝ[2,7]
     >>> _ = concat_type(nodes, [a, b], ctx)
     >>> errors
-    ["Cannot concat ℝ[2,3] and ℝ[2,4] along axis 0: sizes 3 and 4 differ"]
+    ['Cannot concat ℝ[2,3] and ℝ[2,4] along axis 0: sizes 3 and 4 differ']
     """
     axis: Optional[float] = 0
     if arg_types and isinstance(arg_types[-1], (TScalar, TDim)):
