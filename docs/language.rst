@@ -69,6 +69,10 @@ list
    simple_nested_list: list = [x, y]
    nested_list: list = [1, 2, x, [x, y]]
 
+The entries of a list may have different shapes, unlike those of an array. Use it
+for the gradients of several parameters, for example a method parameter that
+receives ``∇(L, this.learnable_params)``.
+
 string
 ~~~~~~
 

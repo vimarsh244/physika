@@ -8,6 +8,8 @@ from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_real
+from physika.runtime import phyk_complex
 
 # === Functions ===
 def magnitude(z):
@@ -20,17 +22,17 @@ def f(x):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.Parameter(phyk_tensor(x))
+        self.x = nn.Parameter(phyk_complex(x))
         self.learnable_params = list(self.parameters())
 
     def f(self, y):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_real(y)
         return torch.abs(phyk_math_arg((self.x ** y)))
 
     def forward(self, y):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_real(y)
         f_value = self.f(y)
         return compute_grad(f_value, self.x)
 

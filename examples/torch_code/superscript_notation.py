@@ -5,8 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
 
 # === Functions ===
 def kinetic_energy(m, v):
@@ -19,8 +19,8 @@ def f(x):
 class Rectangle(nn.Module):
     def __init__(self, length, width):
         super().__init__()
-        self.length = phyk_tensor(length).to(torch.get_default_dtype())
-        self.width = phyk_tensor(width).to(torch.get_default_dtype())
+        self.length = phyk_real(length)
+        self.width = phyk_real(width)
 
     def diagonal(self):
         this = self

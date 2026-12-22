@@ -4,27 +4,28 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_params
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Classes ===
 class Conv1d(nn.Module):
     def __init__(self, W, b):
         super().__init__()
-        self.W = nn.Parameter(phyk_tensor(W))
-        self.b = nn.Parameter(phyk_tensor(b))
+        self.W = nn.Parameter(phyk_array(W))
+        self.b = nn.Parameter(phyk_array(b))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         z = ((self.W @ x) + self.b)
         return z
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.W.copy_((self.W - (lr * learnable_grads[int(0)])))
         with torch.no_grad():
@@ -33,15 +34,15 @@ class Conv1d(nn.Module):
 class MLP(nn.Module):
     def __init__(self, W1, b1, W2, b2):
         super().__init__()
-        self.W1 = nn.Parameter(phyk_tensor(W1))
-        self.b1 = nn.Parameter(phyk_tensor(b1))
-        self.W2 = nn.Parameter(phyk_tensor(W2))
-        self.b2 = nn.Parameter(phyk_tensor(b2))
+        self.W1 = nn.Parameter(phyk_array(W1))
+        self.b1 = nn.Parameter(phyk_array(b1))
+        self.W2 = nn.Parameter(phyk_array(W2))
+        self.b2 = nn.Parameter(phyk_array(b2))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         z1 = ((self.W1 @ x) + self.b1)
         a1 = torch.nn.functional.gelu(z1)
         z2 = ((self.W2 @ a1) + self.b2)
@@ -49,7 +50,7 @@ class MLP(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.W1.copy_((self.W1 - (lr * learnable_grads[int(0)])))
         with torch.no_grad():
@@ -62,7 +63,7 @@ class MLP(nn.Module):
 class SpectralConv(nn.Module):
     def __init__(self, weights1, in_ch, out_ch, modes):
         super().__init__()
-        self.weights1 = nn.Parameter(phyk_tensor(weights1))
+        self.weights1 = nn.Parameter(phyk_array(weights1))
         self.in_ch = int(in_ch)
         self.out_ch = int(out_ch)
         self.modes = int(modes)
@@ -70,7 +71,7 @@ class SpectralConv(nn.Module):
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         x_ft = torch.fft.rfft(x)
         x_ft = x_ft[:, :int(self.modes)]
         out_ft = compl_mul1d(x_ft, self.weights1)
@@ -79,7 +80,7 @@ class SpectralConv(nn.Module):
 
     def update_params(self, lr, learnable_grads):
         this = self
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        lr = phyk_real(lr)
         with torch.no_grad():
             self.weights1.copy_((self.weights1 - (lr * learnable_grads[int(0)])))
 
@@ -104,7 +105,7 @@ class FNO1d(nn.Module):
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         x = self.p(x)
         x1 = self.conv0(x)
         x1 = self.mlp0(x1)
@@ -127,16 +128,16 @@ class FNO1d(nn.Module):
 
     def loss(self, pred, label):
         this = self
-        pred = torch.as_tensor(pred, device=DEVICE).to(torch.get_default_dtype())
-        label = torch.as_tensor(label, device=DEVICE).to(torch.get_default_dtype())
+        pred = phyk_array(pred)
+        label = phyk_array(label)
         diff = (pred - label)
         return torch.mean(phyk_math_arg((diff ** 2)))
 
     def train(self, X, y, epochs, lr):
         this = self
-        X = torch.as_tensor(X, device=DEVICE).to(torch.get_default_dtype())
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
-        lr = torch.as_tensor(lr, device=DEVICE).to(torch.get_default_dtype())
+        X = phyk_array(X)
+        y = phyk_array(y)
+        lr = phyk_real(lr)
         len_dataset = len(X)
         for i in range(int(0), int(epochs)):
             epoch_loss = 0

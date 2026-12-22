@@ -5,8 +5,9 @@ import torch
 import torch.nn as nn
 
 from physika.tensors import (  # noqa: F401 (generated code imports them)
-    DEVICE, _physika_index, phyk_math_arg, phyk_params, phyk_stack,
-    phyk_tensor)
+    DEVICE, _physika_index, phyk_array, phyk_complex, phyk_grad_target,
+    phyk_list, phyk_math_arg, phyk_params, phyk_real, phyk_set_field,
+    phyk_stack, phyk_tensor)
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
 
@@ -212,8 +213,7 @@ def compute_grad(
     if callable(f):
         # Evaluate f on a fresh leaf so the tape is always clean.
         if isinstance(x, torch.Tensor) and x.dim() > 0:
-            x_leaf = phyk_tensor(x.detach().clone()).to(
-                torch.get_default_dtype()).requires_grad_(True)
+            x_leaf = phyk_array(x.detach().clone()).requires_grad_(True)
         else:
             x_val = x.item() if isinstance(x, torch.Tensor) else x
             x_leaf = phyk_math_arg(x_val).requires_grad_(True)
@@ -227,7 +227,7 @@ def compute_grad(
         else:
             # Vector/tensor output (f: ℝ -> ℝ[n,...])
             # return Jacobian df/dx
-            x_tensor = x_leaf.detach().to(torch.get_default_dtype())
+            x_tensor = x_leaf.detach()
             jac = torch.func.jacrev(f)(
                 x_tensor
             )  # jacrev allows one backward pass per output row, vectorised over rows (vmap)  # noqa

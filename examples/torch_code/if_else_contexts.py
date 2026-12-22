@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
+from physika.runtime import phyk_real
 
 # === Functions ===
 def f(x):
@@ -42,12 +43,12 @@ def compare_values(n, r):
 class PiecewiseNet(nn.Module):
     def __init__(self, threshold):
         super().__init__()
-        self.threshold = nn.Parameter(phyk_tensor(threshold))
+        self.threshold = nn.Parameter(phyk_real(threshold))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_real(x)
         if x > self.threshold:
             y = (x * x)
         else:
@@ -56,8 +57,8 @@ class PiecewiseNet(nn.Module):
 
     def loss(self, pred, target):
         this = self
-        pred = torch.as_tensor(pred, device=DEVICE).to(torch.get_default_dtype())
-        target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
+        pred = phyk_real(pred)
+        target = phyk_real(target)
         return ((pred - target) ** 2)
 
 # === Program ===

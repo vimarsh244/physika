@@ -5,8 +5,9 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
+from physika.runtime import phyk_list
 
 # === Functions ===
 def return_diff_list(x):
@@ -42,7 +43,7 @@ def f_return_list(x, y, z):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.ModuleList(x) if any(isinstance(i, nn.Module) for i in x) else phyk_tensor(x).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in x) else list(x)
+        self.x = phyk_list(x)
 
     def get_list(self):
         this = self
@@ -50,8 +51,8 @@ class A(nn.Module):
 
     def get_value_list(self, value1, value2):
         this = self
-        value1 = torch.as_tensor(value1, device=DEVICE).to(torch.get_default_dtype())
-        value2 = torch.as_tensor(value2, device=DEVICE).to(torch.get_default_dtype())
+        value1 = phyk_real(value1)
+        value2 = phyk_real(value2)
         results = [value1, value2]
         return results
 

@@ -17,7 +17,8 @@ from physika.units import update_unit_env
 
 # Runtime helpers that generated code imports when used
 DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params",
-                  "_physika_index")
+                  "phyk_real", "phyk_complex", "phyk_array", "phyk_list",
+                  "phyk_grad_target", "phyk_set_field", "_physika_index")
 
 
 def check_reserved_names(code: str) -> None:

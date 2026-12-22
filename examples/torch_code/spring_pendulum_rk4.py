@@ -5,9 +5,10 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import simulate
-from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
 from physika.runtime import phyk_stack
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def spring_pendulum(x):
@@ -17,12 +18,12 @@ def spring_pendulum(x):
 class RK4(nn.Module):
     def __init__(self, dt):
         super().__init__()
-        self.dt = nn.Parameter(phyk_tensor(dt))
+        self.dt = nn.Parameter(phyk_real(dt))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         k1 = spring_pendulum(x)
         k2 = spring_pendulum((x + ((0.5 * self.dt) * k1)))
         k3 = spring_pendulum((x + ((0.5 * self.dt) * k2)))
