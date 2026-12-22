@@ -238,6 +238,60 @@ class TestImplicitRange:
         with pytest.raises(SyntaxError, match=f"Line {line}: cannot infer"):
             parser_ast(src)
 
+    @pytest.mark.parametrize("src", [
+        "t = 0.0\n    for k:\n        t += k",
+        "for k:\n        n += k",
+    ])
+    def test_n_is_not_an_implicit_range(self, src):
+        with pytest.raises(SyntaxError, match="cannot infer the range"):
+            parser_ast(f"def f(n: ℕ): ℝ:\n    {src}\n    return 1.0\n")
+
+    @pytest.mark.parametrize("src", [
+        f"{DOUBLE}{A}x = for k → dbl(A)[k]\n",
+        "x = [1.0, 2.0]\nfor k:\n    y = 2.0 * x\n    z = y[0:2][k]\n",
+    ])
+    def test_error_names_the_reason(self, src):
+        with pytest.raises(SyntaxError, match="only indexes calls or values"):
+            parser_ast(src)
+
+    @pytest.mark.parametrize("stmt, expected", [
+        ("B[r] += this.A[r, c] * v[c]", [5.0, 11.0]),
+        ("B[r] += this.A[r][c] * v[c]", [5.0, 11.0]),
+        ("B[c] += (this.A * this.A)[r, c]", [10.0, 20.0]),
+        ("B[r] += (this.A @ this.A)ᵀ[r][c]", [22.0, 32.0]),
+        ("B[r] += sin(0.0 * v[c]) + this.A[r, c]", [3.0, 7.0]),
+    ])
+    def test_multi_variable_loop(self, stmt, expected):
+        src = ("class M(A: ℝ[2, 2]):\n"
+               "    def f(v: ℝ[2]) → ℝ[2]:\n"
+               "        B : ℝ[2]\n"
+               "        for r c:\n"
+               f"            {stmt}\n"
+               "        return B\n"
+               "m : M = M([[1.0, 2.0], [3.0, 4.0]])\n"
+               "x = m.f([1.0, 2.0])\n")
+        assert value(src) == expected
+
+    def test_multi_variable_loop_over_an_expression(self):
+        src = ("def f(A: ℝ[2, 3]): ℝ[2, 3]:\n"
+               "    C : ℝ[2, 3]\n"
+               "    for r c:\n"
+               "        C[r, c] = (A * A)[r, c]\n"
+               "    return C\n")
+        assert value(f"{src}{A}x = f(A)\n") == [[1.0, 4.0, 9.0],
+                                                [16.0, 25.0, 36.0]]
+
+    @pytest.mark.parametrize("op", ["=", "+="])
+    @pytest.mark.parametrize("rhs", ["v[r]", "v[r] * dbl(A)[r, c]"])
+    def test_multi_variable_loop_unknown_range(self, op, rhs):
+        with pytest.raises(SyntaxError,
+                           match="Line 5: .* loop variable 'c'.* to 'C'"):
+            parser_ast(f"{DOUBLE}def f(A: ℝ[2, 3], v: ℝ[2]): ℝ[2, 3]:\n"
+                       "    C : ℝ[2, 3]\n"
+                       "    for r c:\n"
+                       f"        C[r, c] {op} {rhs}\n"
+                       "    return C\n")
+
     def test_multi_variable_loop_without_target(self):
         with pytest.raises(SyntaxError, match="no indexed"):
             parser_ast("def f(x: ℝ): ℝ:\n    for a b:\n        y = x\n"

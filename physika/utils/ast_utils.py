@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Callable, Collection, Literal, Union, cast, Optional
+from physika.utils.macro_utils import declared_names, subnodes
 from physika.utils.print_utils import print_unified_ast
 from physika.elf import REGISTRY
 from physika.units import infer_unit, unit_to_str, UnitError
@@ -337,60 +338,107 @@ def _is_loop_var(expr: ASTNode, var: str) -> bool:
                 and expr[0] == "imaginary"))
 
 
-def _decompose_chain(expr: ASTNode) -> tuple[str | None, list[ASTNode]]:
-    """Decompose a chain-index or 1-D index node into (array_name, [idx_expr, ...]).
+def subscript_parts(node: ASTNode) -> Optional[tuple[ASTNode, list[ASTNode]]]:
+    """
+    Split a subscripted expression into its base and its index of each axis.
 
-    Recursively walks left-associative ``("chain_index", base, idx)``
-    nodes back to the underlying array name and collects all index
-    expressions in order. The base case is 1-D indexing ``("index", arr, idx)``.
+    ``A[i, k]``, ``A[i][k]`` and ``this.A[i][k]`` all index axis 0 with ``i``
+    and axis 1 with ``k``.
 
     Parameters
     ----------
-    expr : ASTNode
-        A ``("chain_index", ...)`` or ``("index", ...)`` node, or any
-        other node (returns ``(None, [])`` for unrecognised shapes).
+    node : ASTNode
+        Expression, or indexed assignment statement, to split.
 
     Returns
     -------
-    array_name : str or None
-        The name of the array being indexed, or ``None`` if the
-        expression is not a recognised index form.
-    idx_exprs : list of ASTNode
-        Index expressions in outermost-to-innermost order, matching the
-        dimension order of the underlying array.
+    tuple[ASTNode, list[ASTNode]] or None
+        Base expression and indices, with ``None`` in place of a slice, or
+        ``None`` if ``node`` has no subscript.
 
     Examples
     --------
-    >>> from physika.utils.ast_utils import _decompose_chain
-    >>> _decompose_chain(("index", "A", ("var", "i")))
-    ('A', [('var', 'i')])
-    >>> _decompose_chain(("chain_index", ("index", "A", ("var", "i")), ("var", "k")))  # noqa: E501
-    ('A', [('var', 'i'), ('var', 'k')])
+    >>> from physika.utils.ast_utils import subscript_parts
+    >>> subscript_parts(("chain_index", ("index", "A", ("var", "i")),
+    ...                  ("var", "k")))
+    (('var', 'A'), [('var', 'i'), ('var', 'k')])
+    >>> subscript_parts(("var", "A")) is None
+    True
     """
-    if not isinstance(expr, tuple):
-        return None, []
-    if expr[0] == "index":
-        _, arr, idx = expr
-        if isinstance(arr, str):
-            return arr, [idx]
-        return None, []
-    if expr[0] == "chain_index":
-        base_name, base_idxs = _decompose_chain(expr[1])
-        return base_name, base_idxs + [expr[2]]
-    return None, []
+    if not isinstance(node, tuple) or not node:
+        return None
+    tag = node[0]
+    if tag in ("index", "chain_index"):
+        items = [node[2]]
+    elif tag in ("indexN",
+                 "chain_indexN") or (isinstance(tag, str) and tag.endswith(
+                     ("_index_assign_nd", "_index_pluseq"))):
+        items = [
+            None
+            if i[0] == "slice_item" else i[1] if i[0] == "index_item" else i
+            for i in node[2]
+        ]
+    elif tag == "call_index":
+        # f(x)[k]
+        return ("call", node[1], node[2]), [node[3]]
+    else:
+        return None
+    base = ("var", node[1]) if isinstance(node[1], str) else node[1]
+    inner = subscript_parts(base)
+    if inner is None:
+        return base, items
+    if None in inner[1]:
+        # A[0:2][i]: the axes after a slice are no longer those of A
+        return base, items
+    return inner[0], inner[1] + items
 
 
-def _infer_range(var: str, expr: ASTNode, skip: str) -> str | None:
+def declared_in(node: ASTNode) -> set[str]:
+    """
+    Names bound by the statements and expressions in ``node``.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import declared_in
+    >>> declared_in([("loop_assign", "t", ("var", "x"))])
+    {'t'}
+    """
+    names: set[str] = set()
+    for sub in subnodes(node):
+        names.update(declared_names(sub))
+    return names
+
+
+def unknown_range(loop_var: str, reason: str) -> SyntaxError:
+    """
+    Error for a loop without a range that cannot be inferred.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import unknown_range
+    >>> print(unknown_range("k", "no array is indexed by it"))
+    cannot infer the range of loop variable 'k': no array is indexed by it, give a range as in `for k : ℕ(n)`
+    """  # noqa: E501
+    return SyntaxError(
+        f"cannot infer the range of loop variable '{loop_var}': {reason}, "
+        f"give a range as in `for {loop_var} : ℕ(n)`")
+
+
+# Operators of an expression that may be evaluated twice, once for its shape
+_PURE_OPS = ("var", "num", "field_access", "add", "sub", "mul", "div", "mod",
+             "pow", "matmul", "neg", "transpose")
+
+
+def _infer_range(var: str,
+                 expr: ASTNode,
+                 skip: str,
+                 loop_vars: Collection[str] = ()) -> str | None:
     """Walk an AST expression and return a ``shape`` string for *var*.
 
-    Searches the expression tree for array-index nodes where *var*
-    appears as a subscript, then returns the corresponding
-    shape as string.  The array named *skip* is excluded from
+    Searches the expression tree for a subscript by *var* and returns the
+    length of that axis. What is subscripted can be a variable, a field or
+    an expression built from them. The array named *skip* is excluded from
     the search as it is the accumulation target being defined.
-
-    Handles ``("indexN", arr, [idx, ...])``,
-    ``("index", arr, idx)`` (1-D indexing), and
-    ``("chain_index", ...)`` (chained bracket indexing A[i][k]).
 
     Parameters
     ----------
@@ -400,6 +448,9 @@ def _infer_range(var: str, expr: ASTNode, skip: str) -> str | None:
         The RHS AST expression to search.
     skip : str
         Name of the tensor being accumulated into.
+    loop_vars : collection of str
+        All variables of the loop. An array computed from them is not known
+        where the range is evaluated.
 
     Returns
     -------
@@ -415,33 +466,61 @@ def _infer_range(var: str, expr: ASTNode, skip: str) -> str | None:
     'A.shape[0]'
     >>> _infer_range("k", rhs, "C")
     'A.shape[1]'
+    >>> squares = ("mul", ("var", "A"), ("var", "A"))
+    >>> _infer_range("k", ("chain_index", squares, ("var", "k")), "C")
+    '(A * A).shape[0]'
     """
-    if not isinstance(expr, tuple):
-        return None
-    op = expr[0]
-    if op == "indexN":
-        arr = expr[1]
-        if arr != skip:
-            for dim, ie in enumerate(expr[2]):
-                if _is_loop_var(ie, var):
-                    return f"{arr}.shape[{dim}]"
-    elif op == "index":
-        _, arr, ie = expr
-        if isinstance(arr, str) and arr != skip:
-            if _is_loop_var(ie, var):
-                return f"{arr}.shape[0]"
-    elif op == "chain_index":
-        base_name, idx_exprs = _decompose_chain(expr)
-        if base_name and base_name != skip:
-            for dim, ie in enumerate(idx_exprs):
-                if _is_loop_var(ie, var):
-                    return f"{base_name}.shape[{dim}]"
-    for child in expr[1:]:
-        if isinstance(child, tuple):
-            r = _infer_range(var, child, skip)
-            if r is not None:
-                return r
+    unknown = {skip, var, *loop_vars} | declared_in(expr)
+    for node in subnodes(expr):
+        parts = subscript_parts(node)
+        if parts is None:
+            continue
+        base, indices = parts
+        for dim, index in enumerate(indices):
+            if (index is not None and _is_loop_var(index, var)
+                    and all(n[0] in _PURE_OPS
+                            and not (n[0] == "var" and n[1] in unknown)
+                            for n in subnodes(base))):
+                return f"{ast_to_torch_expr(base)}.shape[{dim}]"
     return None
+
+
+def multi_loop_ranges(loop_vars: list[str], expr: ASTNode,
+                      target: str) -> dict[str, str]:
+    """
+    Range of every variable of a ``for i j k:`` loop, as Python code.
+
+    Parameters
+    ----------
+    loop_vars : list[str]
+        Variables of the loop.
+    expr : ASTNode
+        Right hand side of the loop's statement.
+    target : str
+        Array the statement assigns.
+
+    Raises
+    ------
+    SyntaxError
+        If no known array in ``expr`` is indexed by one of the variables.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import multi_loop_ranges
+    >>> rhs = ("indexN", "A", [("var", "r"), ("var", "c")])
+    >>> multi_loop_ranges(["r", "c"], rhs, "B")
+    {'r': 'A.shape[0]', 'c': 'A.shape[1]'}
+    """
+    ranges = {}
+    for v in loop_vars:
+        size = _infer_range(v, expr, target, loop_vars)
+        if size is None:
+            raise SyntaxError(
+                f"cannot infer the range of loop variable '{v}': the value "
+                f"assigned to '{target}' has no array known before the loop "
+                f"that is indexed by '{v}'")
+        ranges[v] = size
+    return ranges
 
 
 def _lhs_var_name(expr: ASTNode) -> str | None:
@@ -1446,12 +1525,7 @@ def emit_body_stmts(
             assign_stmt = loop_body[0]
             _, tensor_name, lhs_idx_exprs, rhs_expr = assign_stmt
 
-            ranges = {
-                v:
-                _infer_range(v, rhs_expr, tensor_name)
-                or f"# range unknown for {v}"
-                for v in loop_vars
-            }
+            ranges = multi_loop_ranges(loop_vars, rhs_expr, tensor_name)
 
             rhs_code = ast_to_torch_expr(rhs_expr,
                                          current_loop_var=set(loop_vars))
@@ -1486,12 +1560,7 @@ def emit_body_stmts(
             # Generate one differentiable torch.stack expression per target
             # tensor
             for tensor_name, (lhs_idx_exprs, rhs_expr) in accums.items():
-                ranges = {
-                    v:
-                    _infer_range(v, rhs_expr, tensor_name)
-                    or f"# range unknown for {v}"
-                    for v in loop_vars
-                }
+                ranges = multi_loop_ranges(loop_vars, rhs_expr, tensor_name)
                 lhs_vars = [
                     n for n in (_lhs_var_name(e) for e in lhs_idx_exprs) if n
                 ]

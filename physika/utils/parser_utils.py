@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
-from physika.utils.ast_utils import ASTNode, _is_loop_var
-from physika.utils.macro_utils import declared_names, subnodes
+from physika.utils.ast_utils import (ASTNode, _is_loop_var, declared_in,
+                                     subscript_parts, unknown_range)
+from physika.utils.macro_utils import subnodes
 
 
 def find_indexed_arrays(ast: ASTNode, loop_var: str) -> list[str]:
@@ -79,54 +80,6 @@ def find_indexed_arrays(ast: ASTNode, loop_var: str) -> list[str]:
     return arrays
 
 
-def subscript_parts(node: ASTNode) -> Optional[tuple[ASTNode, list[ASTNode]]]:
-    """
-    Split a subscripted expression into its base and its index of each axis.
-
-    ``A[i, k]``, ``A[i][k]`` and ``this.A[i][k]`` all index axis 0 with ``i``
-    and axis 1 with ``k``.
-
-    Parameters
-    ----------
-    node : ASTNode
-        Expression, or indexed assignment statement, to split.
-
-    Returns
-    -------
-    tuple[ASTNode, list[ASTNode]] or None
-        Base expression and indices, with ``None`` in place of a slice, or
-        ``None`` if ``node`` has no subscript.
-
-    Examples
-    --------
-    >>> from physika.utils.parser_utils import subscript_parts
-    >>> subscript_parts(("chain_index", ("index", "A", ("var", "i")),
-    ...                  ("var", "k")))
-    (('var', 'A'), [('var', 'i'), ('var', 'k')])
-    >>> subscript_parts(("var", "A")) is None
-    True
-    """
-    if not isinstance(node, tuple) or not node:
-        return None
-    tag = node[0]
-    if tag in ("index", "chain_index"):
-        items = [node[2]]
-    elif tag in ("indexN",
-                 "chain_indexN") or (isinstance(tag, str) and tag.endswith(
-                     ("_index_assign_nd", "_index_pluseq"))):
-        items = [i[1] if i[0] == "index_item" else None for i in node[2]]
-    else:
-        return None
-    base = ("var", node[1]) if isinstance(node[1], str) else node[1]
-    inner = subscript_parts(base)
-    if inner is None:
-        return base, items
-    if None in inner[1]:
-        # A[0:2][i]: the axes after a slice are no longer those of A
-        return base, items
-    return inner[0], inner[1] + items
-
-
 def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
     """
     Number of iterations of a loop written without a range, as an AST
@@ -173,9 +126,8 @@ def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
     if arrays:
         return ("call", "len", [("var", arrays[0])])
 
-    local = {loop_var}
-    for node in subnodes(body):
-        local.update(declared_names(node))
+    local = {loop_var} | declared_in(body)
+    reason = "no array is indexed by it"
     for node in subnodes(body):
         parts = subscript_parts(node)
         if parts is None:
@@ -184,17 +136,16 @@ def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
         root = base
         while isinstance(root, tuple) and root[0] == "field_access":
             root = root[1]
-        if not (isinstance(root, tuple) and root[0] == "var"
-                and root[1] not in local):
-            # Computed in the loop, or a call that would run twice
-            continue
+        known = (isinstance(root, tuple) and root[0] == "var"
+                 and root[1] not in local)
         for index in indices:
             if index is not None and _is_loop_var(index, loop_var):
-                return ("call", "len", [base])
+                if known:
+                    return ("call", "len", [base])
+                # Computed in the loop, or a call that would run twice
+                reason = "it only indexes calls or values computed in the loop"
             base = ("chain_index", base, ("num", 0))
-    raise SyntaxError(
-        f"cannot infer the range of loop variable '{loop_var}': no array is "
-        f"indexed by it, give a range as in `for {loop_var} : ℕ(n)`")
+    raise unknown_range(loop_var, reason)
 
 
 class GrammarActionError(Exception):

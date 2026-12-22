@@ -1,5 +1,6 @@
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
+from physika.utils.ast_utils import multi_loop_ranges
 from physika.utils.parser_utils import (find_indexed_arrays, implicit_loop_end,
                                         surface_action_errors)
 import sys
@@ -574,6 +575,13 @@ def p_func_body_stmt_for_implicit(p):
         raise SyntaxError(
             f"'for {' '.join(loop_vars)}:' body has no indexed `+=` or `=` "
             "statement to run over the loop variables")
+    # Code generation needs these ranges, report a missing one with its line
+    checked = set()
+    for stmt in (loop_body[:1] if has_assign else loop_body):
+        if stmt and stmt[0] in ("loop_index_pluseq", "loop_index_assign_nd"):
+            if stmt[1] not in checked:
+                multi_loop_ranges(loop_vars, stmt[3], stmt[1])
+                checked.add(stmt[1])
     if has_pluseq:
         p[0] = ("body_for_accum", loop_vars, loop_body)
     if has_assign:
