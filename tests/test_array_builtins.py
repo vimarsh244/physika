@@ -194,6 +194,99 @@ class TestConcat:
                                                           [3.0, 4.0]]
 
 
+class TestGrowingArrays:
+    """An array that grows in a loop or a branch has no fixed size there."""
+
+    GROW = ("def f(k: ℕ): ℝ[m, 2]:\n"
+            "    y: ℝ[m, 2] = zeros({start}, 2)\n"
+            "    for i: ℕ(k):\n"
+            "        y = concat(y, [[1.0, 2.0]])\n"
+            "    return y\n")
+
+    @pytest.mark.parametrize("start", [0, 1])
+    def test_in_function(self, start):
+        """The result is not taken for that of a single iteration."""
+        src = self.GROW.format(start=start) + "y = f(3)\n"
+        assert value(src) == [[0.0, 0.0]] * start + [[1.0, 2.0]] * 3
+
+    def test_in_method(self):
+        """Methods follow the same rule."""
+        src = ("class C(a: ℝ):\n"
+               "    def λ(k: ℕ) → ℝ[m]:\n"
+               "        y: ℝ[m] = [a]\n"
+               "        for i: ℕ(k):\n"
+               "            y = concat(y, [1.0])\n"
+               "        return y\n"
+               "c: C = C(2.0)\ny = c(3)\n")
+        assert value(src) == [2.0, 1.0, 1.0, 1.0]
+
+    def test_at_top_level(self):
+        """The declared size after the loop is accepted."""
+        src = ("v: ℝ[1] = [0.0]\nfor i: ℕ(3):\n    v = concat(v, [1.0])\n"
+               "y: ℝ[4] = v * 2.0\n")
+        assert value(src) == [0.0, 2.0, 2.0, 2.0]
+
+    def test_through_another_variable(self):
+        """A copy of the growing array, in nested loops, grows as well."""
+        src = ("def f(k: ℕ): ℝ[p]:\n"
+               "    v = [1.0]\n"
+               "    w = [1.0]\n"
+               "    for i: ℕ(k):\n"
+               "        w = v\n"
+               "        for j: ℕ(2):\n"
+               "            v = concat(v, [2.0])\n"
+               "    return w + [1.0, 1.0, 1.0]\n"
+               "y = f(2)\n")
+        assert value(src) == [2.0, 3.0, 3.0]
+
+    def test_other_sizes_are_kept(self):
+        """Only the size that changes is unknown."""
+        src = self.GROW.format(start=1) + "f(3)\n"
+        src = src.replace("(k: ℕ): ℝ[m, 2]", "(k: ℕ): ℝ[p]")
+        src = src.replace("return y", "return y @ [1.0, 2.0, 3.0]")
+        [error] = type_errors(src)
+        assert "different dims 2 ≠ 3" in error
+
+    def test_first_iteration_is_checked(self):
+        """The sizes before the loop are those of the first iteration."""
+        src = ("def f(k: ℕ): ℝ:\n"
+               "    v = [1.0, 2.0]\n"
+               "    t: ℝ = 0.0\n"
+               "    for i: ℕ(k):\n"
+               "        t = t + sum(v + [1.0, 2.0, 3.0])\n"
+               "        v = concat(v, v)\n"
+               "    return t\n"
+               "f(1)\n")
+        [error] = type_errors(src)
+        assert "Shape mismatch in add: ℝ[2] vs ℝ[3]" in error
+
+    @pytest.mark.parametrize("c, expected", [(1.0, 9.0), (3.0, 8.0)])
+    def test_in_branch(self, c, expected):
+        """The other branch and the code after it see the original array."""
+        src = ("def f(c: ℝ): ℝ:\n"
+               "    v = [1.0, 2.0]\n"
+               "    t: ℝ = 0.0\n"
+               "    if c > 2.0:\n"
+               "        v = concat(v, [5.0])\n"
+               "    else:\n"
+               "        t = sum(v + [1.0, 2.0])\n"
+               "    return t + sum(v)\n"
+               f"y = f({c})\n")
+        assert type_errors(src) == []
+        assert cli_errors(src) == []
+        assert float(run_phyk(src)["y"]) == expected
+
+    def test_after_branch_without_else(self):
+        """The array may still have its original size."""
+        src = ("def f(c: ℝ): ℝ[2]:\n"
+               "    v = [1.0, 2.0]\n"
+               "    if c > 2.0:\n"
+               "        v = concat(v, [5.0])\n"
+               "    return v + [1.0, 2.0]\n"
+               "y = f(1.0)\n")
+        assert value(src) == [2.0, 4.0]
+
+
 class TestUserDefinition:
     """A user definition takes precedence over the builtin."""
 
