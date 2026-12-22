@@ -8,7 +8,7 @@ from physika.runtime import _math_tensor
 from physika.runtime import _physika_index
 
 # === Functions ===
-def tanh(z):
+def user__tanh(z):
     num = (torch.exp(_math_tensor(z)) - torch.exp(_math_tensor((-z))))
     denom = (torch.exp(_math_tensor(z)) + torch.exp(_math_tensor((-z))))
     res = (num / denom)
@@ -27,7 +27,7 @@ def neg_entropy_per_site(p):
 def mean_field_reference(J, h, β, iters):
     m = 0.0
     for it in range(int(0), int(iters)):
-        m = tanh((β * (((2.0 * J) * m) + h)))
+        m = user__tanh((β * (((2.0 * J) * m) + h)))
     return ((1.0 + m) * 0.5)
 
 # === Classes ===

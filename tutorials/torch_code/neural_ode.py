@@ -19,7 +19,7 @@ def linspace(start, end, n):
         x[int(i)] = (start + (i * dx))
     return x
 
-def tanh(x):
+def user__tanh(x):
     return ((torch.exp(_math_tensor(x)) - torch.exp(_math_tensor((0.0 - x)))) / (torch.exp(_math_tensor(x)) + torch.exp(_math_tensor((0.0 - x)))))
 
 def rk4_step(state, t, Δt, ode_func):
@@ -137,7 +137,7 @@ class ODEFunc(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        h1 = tanh(((self.W1 @ x) + self.B1))
+        h1 = user__tanh(((self.W1 @ x) + self.B1))
         out = ((self.W2 @ h1) + self.B2)
         return out
 

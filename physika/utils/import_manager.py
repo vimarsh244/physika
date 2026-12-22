@@ -2,6 +2,7 @@ from physika.parser import parser
 from physika.lexer import lexer
 from pathlib import Path
 from physika.parser import symbol_table
+from physika.utils.user_functions import BUILTIN_NAMES, rename_functions
 import physika
 
 STDLIB_PATH = Path(physika.__file__).resolve().parent / "std"
@@ -129,6 +130,70 @@ def collect_func_dependencies(func_name: str, module_symbols: dict,
     return visited
 
 
+def rename_helpers(module_name: str, symbols: list, module_ast: list,
+                   module_symbols: dict) -> tuple[list, dict]:
+    """
+    Rename a module's functions that have the name of a builtin and are not
+    imported themselves.
+
+    Imported functions may need them, but the program did not ask for them:
+    its own calls must still reach the builtin.
+
+    Parameters
+    ----------
+    module_name : str
+        Name of the module, which starts the new names.
+    symbols : list
+        The names to import.
+    module_ast : list
+        Parsed statements of the module.
+    module_symbols : dict
+        Symbol table of the module.
+
+    Returns
+    -------
+    tuple[list, dict]
+        The statements and the symbol table with the new names.
+
+    Examples
+    --------
+    >>> from physika.utils.import_manager import rename_helpers
+    >>> f = {"params": [("x", "ℝ")], "return_type": "ℝ", "statements": [],
+    ...      "body": ("call", "exp", [("var", "x")])}
+    >>> exp = {**f, "body": ("var", "x")}
+    >>> table = {"exp": {"type": "function", "value": exp},
+    ...          "f": {"type": "function", "value": f}}
+    >>> nodes = [("func_def", "exp"), ("func_def", "f")]
+    >>> nodes, table = rename_helpers("m", ["f"], nodes, table)
+    >>> nodes
+    [('func_def', 'm__exp'), ('func_def', 'f')]
+    >>> table["f"]["value"]["body"]
+    ('call', 'm__exp', [('var', 'x')])
+    """
+    stem = module_name.replace(".", "_")
+    names = {
+        name: f"{stem}__{name}"
+        for name, entry in module_symbols.items()
+        if entry["type"] == "function" and name in BUILTIN_NAMES
+        and name not in symbols
+    }
+    if not names:
+        return module_ast, module_symbols
+    kinds = {"function": "functions", "class": "classes"}
+    unified: dict = {"functions": {}, "classes": {}, "program": module_ast}
+    for name, entry in module_symbols.items():
+        if entry["type"] in kinds:
+            unified[kinds[entry["type"]]][name] = entry["value"]
+    unified = rename_functions(unified, names)
+    renamed = {}
+    for name, entry in module_symbols.items():
+        name = names.get(name, name)
+        if entry["type"] in kinds:
+            entry = {**entry, "value": unified[kinds[entry["type"]]][name]}
+        renamed[name] = entry
+    return unified["program"], renamed
+
+
 def resolve_imports(local_program_ast: list, source_file_path: Path) -> list:
     """
     Resolve imported Physika symbols from external ``.phyk`` modules.
@@ -181,6 +246,8 @@ def resolve_imports(local_program_ast: list, source_file_path: Path) -> list:
             # restore original symbol table
             symbol_table.clear()
             symbol_table.update(saved_symbols)
+            module_ast, module_symbols = rename_helpers(
+                module_name, symbols, module_ast, module_symbols)
             for symbol in symbols:
                 # collect dependencies if it's a function
                 deps = collect_func_dependencies(symbol, module_symbols, set())

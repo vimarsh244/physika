@@ -6,6 +6,7 @@ from physika.utils.print_utils import print_unified_ast
 from physika.elf import REGISTRY
 from physika.units import infer_unit, unit_to_str, UnitError
 from physika.utils.lexer_utils import resolve_superscript_names
+from physika.utils.user_functions import Notation, separate_builtins
 
 UNARY_MATH = ("exp", "log", "sin", "cos", "sqrt", "abs", "sum", "mean", "real")
 
@@ -2105,6 +2106,7 @@ def build_unified_ast(
 
     # resolve superscript names
     unified = resolve_superscript_names(unified)
+    unified = separate_builtins(unified)
 
     if print_ast:
         print("\n=== UNIFIED AST ===")
@@ -2138,7 +2140,7 @@ def implicit_this_calls(node: Any, methods: Collection[str]) -> Any:
     if not isinstance(node, tuple):
         return node
     if (len(node) == 3 and node[0] in ("call", "body_call", "loop_call")
-            and node[1] in methods):
+            and node[1] in methods and not isinstance(node[1], Notation)):
         call = ("method_call", ("var", "this"), node[1],
                 implicit_this_calls(node[2], methods))
         return call if node[0] == "call" else ("body_expr", call)
