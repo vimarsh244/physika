@@ -1,0 +1,172 @@
+# ============================================================
+# S4: forecasting a damped harmonic oscillator
+# ============================================================
+# x'' + 2ζω x' + ω² x = 0 has the solution
+#
+#   x(t) = e^(-ζωt) (x₀ cos(ω_d t) + (v₀ + ζω x₀)/ω_d sin(ω_d t)),
+#   ω_d = ω √(1 - ζ²).
+#
+# The model is trained to predict the next position from the noisy
+# positions so far (training uses the convolution view on whole
+# sequences). To forecast, it observes the first T₀ steps and then
+# feeds its own predictions back in (rollout). ω, ζ, x₀ and v₀ are
+# different for every sequence and are never given to the model.
+
+from utils import tr, eye, concat_cols, tile_rows, tile_cols, split_cols, merge_rows, bcast_row, bcast_col, row_sums, col_sums
+from fft import fft_core, fft_cols, ifft_cols, next_pow2
+from linalg import conj, as_col, sum_last, eigh
+from hippo import legs_entry, hippo_legs_A, hippo_legs_B, hippo_legs_P, dplr_hippo
+from conv import arange_col, kernel, conv
+from adam import adam_m, adam_v, adam_step
+from layers import dense, layer_norm, skip, cplx, eigs, apply
+from ssm import randn_c, hippo_params
+from s4 import batch_to_time, time_to_batch, s4_block
+
+# x(t) at t = 0, dt, …, (L-1) dt for N oscillators, parameters ℝ[r, 1]
+def oscillators(ω: ℝ[r, 1], ζ: ℝ[r, 1], x0: ℝ[r, 1], v0: ℝ[r, 1], t: ℝ[1, L]): ℝ[r, L]:
+    n_L: ℕ = len(t[0])
+    n_N: ℕ = len(ω)
+    ωd: ℝ[r, 1] = ω * sqrt(1.0 - ζ * ζ)
+    T_t: ℝ[r, L] = bcast_row(t, n_N)
+    decay: ℝ[r, L] = exp(0.0 - bcast_col(ζ * ω, n_L) * T_t)
+    a: ℝ[r, L] = bcast_col(x0, n_L)
+    c: ℝ[r, L] = bcast_col((v0 + ζ * ω * x0) / ωd, n_L)
+    W_d: ℝ[r, L] = bcast_col(ωd, n_L)
+    return decay * (a * cos(W_d * T_t) + c * sin(W_d * T_t))
+
+# mask[j, k] = 1 for k < T₀[j], 0 after: clip(T₀ - k, 0, 1)
+def observed(T0: ℝ[r, 1], k_row: ℝ[1, L]): ℝ[r, L]:
+    d: ℝ[r, L] = bcast_col(T0, len(k_row[0])) - bcast_row(k_row, len(T0))
+    c: ℝ[r, L] = (d + abs(d)) / 2.0
+    return (c + 1.0 - abs(c - 1.0)) / 2.0
+
+def mse(p: ℝ[b, L], y: ℝ[b, L]): ℝ:
+    e: ℝ[b, L] = p - y
+    return sum(e * e) / (len(p) * len(p[0]))
+
+# The classifier of s4.phyk with a Dense decoder at every time step
+# instead of the mean over time: output k predicts position k + 1.
+# rollout keeps the observed inputs (mask 1) and replaces the others
+# with the prediction of the step before. Repeating that n_it times
+# fixes one more step each time, because the model is causal.
+class S4Forecaster(W_enc: ℝ[1, h], b_enc: ℝ[1, h], w_norm: ℝ[l, 1, h], b_norm: ℝ[l, 1, h], Λ: ℝ[l, 2, h, 1, n], P: ℝ[l, 2, h, 1, n], B: ℝ[l, 2, h, 1, n], C: ℝ[l, 2, h, 1, n], D: ℝ[l, 1, h], log_Δ: ℝ[l, h, 1, 1], W: ℝ[l, h, h], b_mix: ℝ[l, 1, h], W_dec: ℝ[h, 1], b_dec: ℝ[1, 1], n_layers: ℕ):
+    m: ℝ[P]
+    v: ℝ[P]
+    t: ℝ
+    def λ(u: ℝ[b, L]) → ℝ[b, L]:
+        n_b: ℕ = len(u)
+        n_L: ℕ = len(u[0])
+        u_flat: ℝ[q] = reshape(u, n_b * n_L)
+        u_row: ℝ[1, q] = [u_flat]
+        X: ℝ[q, h] = dense(u_rowᵀ, this.W_enc, this.b_enc)
+        for k: ℕ(this.n_layers):
+            X = s4_block(X, n_b, this.w_norm[k], this.b_norm[k], this.Λ[k], this.P[k], this.B[k], this.C[k], this.D[k], this.log_Δ[k], this.W[k], this.b_mix[k])
+        zc: ℝ[q, 1] = dense(X, this.W_dec, this.b_dec)
+        z: ℝ[1, q] = zcᵀ
+        return for bi: ℕ(n_b) → z[0, bi * n_L:(bi + 1) * n_L]
+    def loss(u: ℝ[b, L], y: ℝ[b, L]) → ℝ:
+        return mse(this(u), y)
+    def rollout(U0: ℝ[b, L], Mk: ℝ[b, L], n_it: ℕ) → ℝ[b, L]:
+        u: ℝ[b, L] = U0 + 0.0
+        o: ℝ[b, L] = U0 + 0.0
+        n_L: ℕ = len(U0[0])
+        for it: ℕ(n_it):
+            o = detach(this(u))
+            u = Mk * U0 + (1.0 - Mk) * concat_cols(U0[:, 0:1], o[:, 0:n_L - 1])
+        return u
+    def update_params(lr: ℝ, L: ℝ):
+        g: ℝ[P] = ∇(L, this.learnable_params)
+        this.t = this.t + 1.0
+        for idx:
+            this.m[idx] = adam_m(this.m[idx], g[idx])
+            this.v[idx] = adam_v(this.v[idx], g[idx])
+            this.learnable_params[idx] = this.learnable_params[idx] - adam_step(this.m[idx], this.v[idx], this.t, lr)
+    def fit(U: ℝ[q, L], Y: ℝ[q, L], epochs: ℕ, batch: ℕ, lr: ℝ, report: ℕ) → ℝ[n_ep, n_rep]:
+        n_steps: ℕ = len(U) / batch
+        n_r: ℕ = n_steps / report
+        H: ℝ[n_ep, n_rep] = zeros(epochs, n_r)
+        L_b: ℝ = this.loss(U[0:batch], Y[0:batch])
+        this.m = ∇(0.0 * L_b, this.learnable_params)
+        this.v = ∇(0.0 * L_b, this.learnable_params)
+        this.t = 0.0 * detach(L_b)
+        L_b = detach(L_b)
+        running: ℝ = 0.0
+        for ep: ℕ(epochs):
+            for st: ℕ(n_steps):
+                L_b = this.loss(U[st * batch:(st + 1) * batch], Y[st * batch:(st + 1) * batch])
+                this.update_params(lr, L_b)
+                L_b = detach(L_b)
+                running = running + L_b
+                if (st + 1) % report == 0:
+                    H[ep, (st + 1) / report - 1] = running / report
+                    running = 0.0
+            print(H[ep])
+        return H
+
+def s4_forecaster_init(h: ℕ, n: ℕ, n_layers: ℕ): S4Forecaster:
+    μ_enc: ℝ[1, h] = zeros(1, h)
+    μ_W: ℝ[l, h, h] = zeros(n_layers, h, h)
+    μ_dec: ℝ[h, 1] = zeros(h, 1)
+    z_Δ: ℝ[l, h, 1, 1] = zeros(n_layers, h, 1, 1)
+    σ_h: ℝ = 1.0 / h ** 0.5
+    W_enc: ℝ[1, h] ~ Normal(μ_enc, 1.0)
+    log_Δ: ℝ[l, h, 1, 1] ~ Uniform(z_Δ + log(0.01), z_Δ + log(0.5))
+    W: ℝ[l, h, h] ~ Normal(μ_W, σ_h)
+    W_dec: ℝ[h, 1] ~ Normal(μ_dec, σ_h)
+    ΛPB: ℝ[3, 2, h, 1, n] = hippo_params(n, h)
+    Λ: ℝ[l, 2, h, 1, n] = for k: ℕ(n_layers) → ΛPB[0]
+    P: ℝ[l, 2, h, 1, n] = for k: ℕ(n_layers) → ΛPB[1]
+    B: ℝ[l, 2, h, 1, n] = for k: ℕ(n_layers) → ΛPB[2]
+    C: ℝ[l, 2, h, 1, n] = for k: ℕ(n_layers) → randn_c(h, n, 0.5 ** 0.5)
+    zero_lh: ℝ[l, 1, h] = zeros(n_layers, 1, h)
+    one_lh: ℝ[l, 1, h] = zero_lh + 1.0
+    return S4Forecaster(W_enc, zeros(1, h), one_lh, zero_lh, Λ, P, B, C, one_lh, log_Δ, W, zero_lh, W_dec, zeros(1, 1), n_layers)
+
+physika.seed(0)
+
+# time grid: L = 256 steps of dt = 0.05 s
+L: ℕ = 256
+dt: ℝ = 0.05
+ks: ℝ[L] = for k: ℕ(L) → 1.0 * k
+k_row: ℝ[1, L] = [ks]
+t_row: ℝ[1, L] = k_row * dt
+
+# training set: ω ∈ [1.5, 4] rad/s, ζ ∈ [0.02, 0.3], x₀, v₀/ω ∈ [-1, 1].
+# Input: noisy positions 0 … L-2 (σ = 0.03); target: clean positions
+# 1 … L-1.
+n_tr: ℕ = 6144
+z_N: ℝ[n_tr, 1] = zeros(n_tr, 1)
+ω: ℝ[n_tr, 1] ~ Uniform(z_N + 1.5, z_N + 4.0)
+ζ: ℝ[n_tr, 1] ~ Uniform(z_N + 0.02, z_N + 0.3)
+x0: ℝ[n_tr, 1] ~ Uniform(z_N - 1.0, z_N + 1.0)
+r0: ℝ[n_tr, 1] ~ Uniform(z_N - 1.0, z_N + 1.0)
+Y: ℝ[n_tr, L] = oscillators(ω, ζ, x0, r0 * ω, t_row)
+μ_N: ℝ[n_tr, L] = zeros(n_tr, L)
+ε: ℝ[n_tr, L] ~ Normal(μ_N, 0.03)
+U: ℝ[n_tr, L] = Y + ε
+
+model: S4Forecaster = s4_forecaster_init(32, 32, 3)
+H: ℝ[8, 12] = model.fit(U[:, 0:L - 1], Y[:, 1:L], 8, 32, 0.003, 16)
+
+# demo: 4 oscillators, each observed for T₀ = 16, 24, …, 256 steps
+# (row j is oscillator j % 4 with T₀ = 16 + 8·⌊j/4⌋), then rolled out
+ω4: ℝ[4, 1] = [[2.0], [3.6], [1.6], [2.8]]
+ζ4: ℝ[4, 1] = [[0.05], [0.12], [0.25], [0.03]]
+x4: ℝ[4, 1] = [[1.0], [-0.4], [0.2], [0.6]]
+r4: ℝ[4, 1] = [[0.0], [0.9], [-1.0], [-0.7]]
+n_d: ℕ = 124
+js: ℝ[n_d] = for j: ℕ(n_d) → 16.0 + 8.0 * ((j - j % 4) / 4)
+T0_d: ℝ[n_d, 1] = tr([js])
+ω_d: ℝ[n_d, 1] = tile_rows(ω4, 31)
+Y_d: ℝ[n_d, L] = oscillators(ω_d, tile_rows(ζ4, 31), tile_rows(x4, 31), tile_rows(r4 * ω4, 31), t_row)
+Mk_d: ℝ[n_d, L] = observed(T0_d, k_row)
+μ_d: ℝ[n_d, L] = zeros(n_d, L)
+ε_d: ℝ[n_d, L] ~ Normal(μ_d, 0.03)
+U_d: ℝ[n_d, L] = Mk_d * (Y_d + ε_d)
+R_d: ℝ[n_d, L] = model.rollout(U_d, Mk_d, L - 16)
+O_d: ℝ[n_d, L] = detach(model(R_d))
+P_d: ℝ[n_d, L] = Mk_d * concat_cols(U_d[:, 0:1], O_d[:, 0:L - 1]) + (1.0 - Mk_d) * R_d
+mse(P_d, Y_d)
+Y_d[0:4]
+U_d
+P_d
