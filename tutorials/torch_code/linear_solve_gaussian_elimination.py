@@ -5,6 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import _math_tensor
+from physika.runtime import reshape
+from physika.runtime import concat
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -76,13 +78,13 @@ def gaussian_solve(A, b):
             rows_between = aug[int((lo + 1)):int(hi), :]
             current_row = aug[int(lo):int((lo + 1)), :]
             rows_below = aug[int((hi + 1)):, :]
-            aug = torch.cat([rows_above, pivot_row, rows_between, current_row, rows_below])
+            aug = concat(rows_above, pivot_row, rows_between, current_row, rows_below)
         pivot_row = aug[int(i):int((i + 1)), :]
         pivot_value = aug[int(i), int(i)]
         rows_below = aug[int((i + 1)):, :]
         elimination_factors = (rows_below[:, int(i):int((i + 1))] / pivot_value)
         eliminated_rows = (rows_below - (elimination_factors * pivot_row))
-        aug = torch.cat([aug[:int((i + 1)), :], eliminated_rows])
+        aug = concat(aug[:int((i + 1)), :], eliminated_rows)
     x = torch.zeros(int(0), device=DEVICE)
     for i in range(int(0), int(a_row)):
         idx = ((a_col - 1) - i)
@@ -90,8 +92,8 @@ def gaussian_solve(A, b):
         for j in range(int((idx + 1)), int(a_row)):
             total = (total - (aug[_physika_index(idx), int(j)] * x[_physika_index(((j - idx) - 1))]))
         val = (total / aug[_physika_index(idx), _physika_index(idx)])
-        val = torch.reshape(val, (1,) if isinstance(1, int) else 1)
-        x = torch.cat([val, x])
+        val = reshape(val, 1)
+        x = concat(val, x)
     return x
 
 # === Program ===

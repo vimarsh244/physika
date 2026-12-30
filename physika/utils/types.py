@@ -233,10 +233,12 @@ class TList:
 
     Parameters
     ----------
-    elements : tuple
+    elements : tuple, optional
         Tuple containing the inferred type of each list element. The tuple may
         contain scalar types, tensor types, function or instance types, and
-        nested ``TList`` values.
+        nested ``TList`` values. ``None`` means the length and element types
+        are unknown, as for a parameter declared ``list``. ``()`` is the empty
+        list.
 
     Examples
     --------
@@ -266,7 +268,7 @@ class TList:
     >>> t.elements
     (ℝ, list)
     """
-    elements: tuple
+    elements: Optional[tuple]
 
     def __repr__(self) -> str:
         return "list"
@@ -526,6 +528,8 @@ class Substitution(dict):
         if isinstance(t, TInstance):
             return t
         if isinstance(t, TList):
+            if t.elements is None:
+                return t
             return TList(
                 tuple(
                     self.apply(element) if element is not None else None
@@ -679,7 +683,9 @@ def check_function(
     >>> errors
     []
     """
-    from physika.utils.type_checker_utils import from_typespec, unify, type_to_str  # noqa: E501
+    from physika.utils.type_checker_utils import (fixed_sizes, from_typespec,
+                                                  local_names, size_names,
+                                                  type_to_str, unify)
     from physika.utils.infer_expr import infer_expr
     from physika.utils.infer_stmts import infer_stmts
 
@@ -688,8 +694,10 @@ def check_function(
     body = fdef.get("body")
     return_type = from_typespec(fdef.get("return_type"))
 
-    local_env = dict(global_types or {})
+    local_env: dict = dict(global_types or {})
     local_env.update({pn: from_typespec(pt) or new_var() for pn, pt in params})
+    local_env.update(fixed_sizes(params, stmts, size_names(fdef)))
+    local_env[("__locals__", )] = local_names(params, stmts)
 
     s = Substitution()
 
@@ -730,7 +738,7 @@ def check_function(
                     # if its a list, add actual contents from body types into
                     #  return type.
                     if (isinstance(return_type, TList)
-                            and not return_type.elements
+                            and return_type.elements is None
                             and isinstance(body_t, TList)):
                         return_type = body_t
                 except TypeError as e:
@@ -789,7 +797,11 @@ def check_class(
     >>> errors
     []
     """
-    from physika.utils.type_checker_utils import from_typespec, unify, type_to_str  # noqa: E501
+    from physika.utils.type_checker_utils import (fixed_sizes, from_typespec,
+                                                  local_names,
+                                                  order_errors_only,
+                                                  result_spec, size_names,
+                                                  type_to_str, unify)
     from physika.utils.infer_expr import infer_expr
     from physika.utils.infer_stmts import infer_stmts
 
@@ -810,29 +822,36 @@ def check_class(
         "methods": {
             m["name"]: {
                 "params": m.get("params", []),
-                "return_type": m.get("return_type")
+                "return_type": result_spec(m)
             }
             for m in methods
         },
     }
 
-    local_env = {pn: (from_typespec(pt) or new_var()) for pn, pt in fields}
-    local_env["this"] = TInstance(name)
+    field_env = {pn: (from_typespec(pt) or new_var()) for pn, pt in fields}
+    field_env["this"] = TInstance(name)
 
     skip_methods = skip_methods or set()
 
     for method in methods:
 
         method_name = method.get("name")
-        if f"{name}.{method_name}" in skip_methods:
-            # CIC verified
-            continue
+        # CIC verified, except for the order of ℂ values
+        report = (order_errors_only(add_error)
+                  if f"{name}.{method_name}" in skip_methods else add_error)
         method_params = method.get("params", [])
         method_stmts = method.get("statements", [])
         body = method.get("body")
         return_type = from_typespec(method.get("return_type"))
 
         # register method params in local_env
+        local_env = dict(field_env)
+        local_env.update(
+            fixed_sizes(method_params, method_stmts,
+                        size_names([fields, method])))
+        # `self` is the instance in the generated method
+        local_env[("__locals__", )] = {"self"} | local_names(
+            fields + method_params, method_stmts)
         for pn, pt in method_params:
             local_env[pn] = from_typespec(pt) or new_var()
 
@@ -844,7 +863,7 @@ def check_class(
             s,
             func_env,
             class_env,
-            lambda msg: add_error(
+            lambda msg: report(
                 f"In class '{name}', method '{method_name}': {msg}"),
             name,
             return_type,
@@ -855,7 +874,7 @@ def check_class(
             err_prefix = f"In class '{name}', method '{method_name}'"
 
             def _add(msg):
-                add_error(f"{err_prefix}: {msg}")
+                report(f"{err_prefix}: {msg}")
 
             if (isinstance(body, tuple) and body[0] == "tuple_return"
                     and isinstance(return_type, tuple)
