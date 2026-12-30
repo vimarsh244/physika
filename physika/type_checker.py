@@ -6,6 +6,7 @@ from physika.utils.types import (
     check_statement,
     check_class,
     TInstance,
+    mentions_complex,
     counter,
 )
 
@@ -172,7 +173,7 @@ class TypeChecker:
             if stmt and stmt[0] == "decl"
         }
         for name, fdef in self.unified_ast["functions"].items():
-            if name in self.skip_functions:
+            if name in self.skip_functions and not mentions_complex(fdef):
                 continue
             check_function(name, fdef, self.func_env, self.class_env,
                            self.errors.append, global_types)

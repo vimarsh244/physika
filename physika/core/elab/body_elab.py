@@ -1772,6 +1772,10 @@ def elab_expr_matmul(node: tuple, fvar_env: Dict[str, Expr], elab: ElabT,
     vector is ``ℝ[n, 1]``). This elaboration rules covers matrix-vector
     and matrix-matrix with one axiom (``Mat.matmul``).
 
+    The axioms do not relate the inner dimensions of the operands. They are
+    compared here: a product whose inner dimensions differ is left
+    unverified, and the fallback type checker reports it.
+
     Parameters
     ----------
     node : tuple
@@ -1795,9 +1799,14 @@ def elab_expr_matmul(node: tuple, fvar_env: Dict[str, Expr], elab: ElabT,
     >>> mat_ty = App(App(Const("Vec", ()), row_ty), Lit(2))
     >>> elab, m_fv = elab.with_local("m", mat_ty)
     >>> env = {"m": m_fv}
-    >>> node = ("matmul", ("var", "m"), ("var", "m"))
+    >>> elab, v_fv = elab.with_local("v", row_ty)
+    >>> env = {"m": m_fv, "v": v_fv}
+    >>> node = ("matmul", ("var", "m"), ("var", "v"))  # ℝ[2,3] @ ℝ[3]
     >>> isinstance(elab_expr_matmul(node, env, elab, [], None), MVar)
     False
+    >>> node = ("matmul", ("var", "m"), ("var", "m"))  # ℝ[2,3] @ ℝ[2,3]
+    >>> isinstance(elab_expr_matmul(node, env, elab, [], None), MVar)
+    True
     """
     a_cic = elaborate_expr(node[1], fvar_env, elab, errors)
     b_cic = elaborate_expr(node[2], fvar_env, elab, errors)
@@ -1813,24 +1822,26 @@ def elab_expr_matmul(node: tuple, fvar_env: Dict[str, Expr], elab: ElabT,
             n_expr, _ = vec_shape_of(b_elem) if b_elem is not None else (None,
                                                                          None)
             if (m_expr is not None and k_expr is not None
-                    and k2_expr is not None and n_expr is not None):
+                    and k2_expr is not None and n_expr is not None
+                    and elab.unify(k_expr, k2_expr)):
                 return App(
                     App(
                         App(App(App(Const("Mat.matmul", ()), m_expr), k_expr),
                             n_expr), a_cic), b_cic)
             # ℝ[k] @ ℝ[k, n], ℝ[m, k] @ ℝ[k] and ℝ[k] @ ℝ[k]
             if (m_expr is not None and k_expr is None and k2_expr is not None
-                    and n_expr is not None):
+                    and n_expr is not None and elab.unify(m_expr, k2_expr)):
                 return App(
                     App(App(App(Const("Mat.vecmul", ()), m_expr), n_expr),
                         a_cic), b_cic)
             if (m_expr is not None and k_expr is not None
-                    and k2_expr is not None and n_expr is None):
+                    and k2_expr is not None and n_expr is None
+                    and elab.unify(k_expr, k2_expr)):
                 return App(
                     App(App(App(Const("Mat.mulvec", ()), m_expr), k_expr),
                         a_cic), b_cic)
             if (m_expr is not None and k_expr is None and k2_expr is not None
-                    and n_expr is None):
+                    and n_expr is None and elab.unify(m_expr, k2_expr)):
                 return App(App(App(Const("Vec.dot", ()), m_expr), a_cic),
                            b_cic)
     return elab.new_mvar("_matmul", _TYPE_0_LEVEL)

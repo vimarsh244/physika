@@ -43,7 +43,7 @@ complex_mul
 # square_root(10)
 # -> 3.162
 # -------------------------------------------
-def magnitude(z: ℂ): ℂ:
+def magnitude(z: ℂ): ℝ:
     return abs(z)
 
 magnitude(x)
@@ -76,7 +76,7 @@ nested_complex
 
 # scalar input
 
-def f(x: ℂ): ℂ:
+def f(x: ℂ): ℝ:
     return abs(x**2)
 
 scalar_x: ℂ = 1 + 3j
@@ -96,7 +96,7 @@ tensor_grad
 # grad in class
 
 class A(x: ℂ):
-    def f(y: R): ℂ:
+    def f(y: R): ℝ:
         return abs(this.x**y)
     def λ(y: R) → ℂ:
         f_value = this.f(y)

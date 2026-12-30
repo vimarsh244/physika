@@ -176,7 +176,7 @@ class TestElaborateExpr:
         ``body_if_else_return`` builds a ``Real.ite`` conditional value.
         """
         elab = Elab(Environment())
-        row_ty = App(App(Const("Vec", ()), _REAL_CONST), Lit(3))
+        row_ty = App(App(Const("Vec", ()), _REAL_CONST), Lit(2))
         mat_ty = App(App(Const("Vec", ()), row_ty), Lit(2))
         elab, m_fv = elab.with_local("m", mat_ty)
         node = ("matmul", ("var", "m"), ("var", "m"))
@@ -654,7 +654,7 @@ class TestElabExprMatmul:
         A square matrix times itself builds ``Mat.matmul``.
         """
         elab = Elab(Environment())
-        row_ty = App(App(Const("Vec", ()), _REAL_CONST), Lit(3))
+        row_ty = App(App(Const("Vec", ()), _REAL_CONST), Lit(2))
         mat_ty = App(App(Const("Vec", ()), row_ty), Lit(2))
         elab, m_fv = elab.with_local("m", mat_ty)
         env = {"m": m_fv}
