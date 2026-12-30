@@ -660,6 +660,10 @@ rules same as ``expr_div``:
    # shape mismatch error
    expr_mod(("mod",(TTensor(((3, "invariant"),))),(TTensor(((2, "invariant"),)))), ctx) → (None, s) + "Shape mismatch in mod: ℝ[3] vs ℝ[2]"
 
+Floor division ``//`` (``("intdiv", left, right)``) uses the same rules. It
+rounds towards minus infinity, as in Python: ``7 // 2`` is ``3`` and
+``-7 // 2`` is ``-4``.
+
 **expr_matmul** (Matrix multiplication ``("matmul", left, right)``)
 
 Inner dimensions must match.  Supported rank combinations:
