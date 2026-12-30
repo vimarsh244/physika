@@ -1660,6 +1660,31 @@ It is primarily useful for inspecting results, debugging programs etc..
    for i:ℕ(2):
       print(arr[i])
 
+Mathematical functions
+----------------------
+
+These functions need no import. A function that the program defines under one
+of the names is used instead.
+
+- elementwise, for numbers and arrays: ``exp``, ``log``, ``log10``, ``sqrt``,
+  ``abs``, ``sin``, ``cos``, ``tan``, ``asin``, ``acos``, ``atan``, ``sinh``,
+  ``cosh``, ``tanh``, ``erf``, ``floor``, ``ceil``, ``sign``, ``real``,
+  ``imag``, ``conj``
+- ``atan2(y, x)``, ``min(x, y)``, ``max(x, y)``
+- of all elements: ``sum(x)``, ``mean(x)``, ``prod(x)``, ``min(x)``,
+  ``max(x)``
+- along one axis: ``sum(A, 0)`` and ``mean(A, 0)``; ``cumsum(x)`` runs along
+  the first axis
+- the index of an element of a vector: ``argmin(x)``, ``argmax(x)``
+- ``linspace(a, b, n)``: ``n`` evenly spaced points, both ends included
+
+.. code-block:: text
+
+   A : ℝ[2, 3] = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+   columns : ℝ[3] = sum(A, 0)
+   x : ℝ[5] = linspace(0.0, 1.0, 5)
+   largest : ℝ = max(tan(x))
+
 Expression and precision rules
 ------------------------------
 
