@@ -5,6 +5,10 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
+from physika.runtime import _physika_index
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -16,7 +20,7 @@ def get_1d_array_length(x):
     return total
 
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def linspace(start, end, n):
@@ -30,7 +34,7 @@ def wave_equation(u, dx, c):
     nx = get_1d_array_length(u)
     f = zero_1d_array(nx)
     for i in range(int(1), int((nx - 1))):
-        f[int(i)] = (((c ** 2) / (dx ** 2)) * ((u[int((i - 1))] - (2 * u[int(i)])) + u[int((i + 1))]))
+        f[int(i)] = (((c ** 2) / (dx ** 2)) * ((u[_physika_index((i - 1))] - (2 * u[int(i)])) + u[_physika_index((i + 1))]))
     return f
 
 def solver(c, u0, dx, dt, nt):
@@ -41,7 +45,7 @@ def solver(c, u0, dx, dt, nt):
         accel = wave_equation(u_curr, dx, c)
         u_next = (((2 * u_curr) - u_prev) + ((dt ** 2) * accel))
         u_next[int(0)] = 0
-        u_next[int((nx - 1))] = 0
+        u_next[_physika_index((nx - 1))] = 0
         u_prev = u_curr
         u_curr = u_next
     return u_curr
@@ -68,9 +72,9 @@ true_c = 0.5
 x = linspace(a, b, nx)
 u0 = zero_1d_array(nx)
 for i in range(int(0), int(nx)):
-    u0[int(i)] = torch.sin(((2 * pi) * x[int(i)]) if isinstance(((2 * pi) * x[int(i)]), torch.Tensor) else torch.tensor(float(((2 * pi) * x[int(i)]))))
+    u0[_physika_index(i)] = torch.sin(phyk_math_arg(((2 * pi) * x[int(i)])))
 true_values = solver(true_c, u0, dx, dt, nt)
-c = torch.tensor(0.1, requires_grad=True)
+c = torch.tensor(0.1, device=DEVICE, requires_grad=True)
 learning_rate = 0.01
 epochs = 1
 for i in range(int(0), int(epochs)):

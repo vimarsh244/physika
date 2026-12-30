@@ -168,12 +168,12 @@ def normal_dist(args: List[Tuple], to_expr: Callable, **ctx) -> str:
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> args = [('num', 0.0), ('num', 1.0)]
     >>> normal_dist(args, ast_to_torch_expr)
-    'torch.distributions.Normal(0.0, 1.0).rsample()'
+    'torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()'
     """
     param_args, shape_args, mode = extract_dist_args(args, n_params=2)
     mu = to_expr(param_args[0])
     sigma = to_expr(param_args[1])
-    dist = f"torch.distributions.Normal({mu}, {sigma})"
+    dist = f"torch.distributions.Normal(*phyk_params({mu}, {sigma}))"
     return sample(dist, shape_args, mode, "reparam", to_expr)
 
 
@@ -197,12 +197,12 @@ def uniform_dist(args: List[Tuple], to_expr: Callable, **ctx) -> str:
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> args = [('num', 0.0), ('num', 1.0)]
     >>> normal_dist(args, ast_to_torch_expr)
-    'torch.distributions.Normal(0.0, 1.0).rsample()'
+    'torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()'
     """
     param_args, shape_args, mode = extract_dist_args(args, n_params=2)
     lo = to_expr(param_args[0])
     hi = to_expr(param_args[1])
-    dist = f"torch.distributions.Uniform({lo}, {hi})"
+    dist = f"torch.distributions.Uniform(*phyk_params({lo}, {hi}))"
     return sample(dist, shape_args, mode, "reparam", to_expr)
 
 
@@ -226,12 +226,12 @@ def beta_dist(args: List[Tuple], to_expr: Callable, **ctx) -> str:
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> args = [('num', 0.0), ('num', 1.0)]
     >>> beta_dist(args, ast_to_torch_expr)
-    'torch.distributions.Beta(0.0, 1.0).rsample()'
+    'torch.distributions.Beta(*phyk_params(0.0, 1.0)).rsample()'
     """
     param_args, shape_args, mode = extract_dist_args(args, n_params=2)
     alpha = to_expr(param_args[0])
     beta = to_expr(param_args[1])
-    dist = f"torch.distributions.Beta({alpha}, {beta})"
+    dist = f"torch.distributions.Beta(*phyk_params({alpha}, {beta}))"
     return sample(dist, shape_args, mode, "reparam", to_expr)
 
 
@@ -255,12 +255,12 @@ def gamma_dist(args: List[Tuple], to_expr: Callable, **ctx) -> str:
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> args = [('num', 0.0), ('num', 1.0)]
     >>> gamma_dist(args, ast_to_torch_expr)
-    'torch.distributions.Gamma(0.0, 1.0).rsample()'
+    'torch.distributions.Gamma(*phyk_params(0.0, 1.0)).rsample()'
     """
     param_args, shape_args, mode = extract_dist_args(args, n_params=2)
     conc = to_expr(param_args[0])
     rate = to_expr(param_args[1])
-    dist = f"torch.distributions.Gamma({conc}, {rate})"
+    dist = f"torch.distributions.Gamma(*phyk_params({conc}, {rate}))"
     return sample(dist, shape_args, mode, "reparam", to_expr)
 
 
@@ -284,13 +284,13 @@ def bernoulli_dist(args: List[Tuple], to_expr: Callable, **ctx) -> str:
     >>> from physika.utils.ast_utils import ast_to_torch_expr
     >>> args = [('num', 0.0)]
     >>> bernoulli_dist(args, ast_to_torch_expr)
-    'torch.distributions.Bernoulli(0.0).sample().detach()'
+    'torch.distributions.Bernoulli(*phyk_params(0.0)).sample().detach()'
     """
     # Bernoulli has no reparametrization trick sampling (non-continours)
     # always score function estimator mode
     param_args, shape_args, _ = extract_dist_args(args, n_params=1)
     p = to_expr(param_args[0])
-    dist = f"torch.distributions.Bernoulli({p})"
+    dist = f"torch.distributions.Bernoulli(*phyk_params({p}))"
     return sample(dist, shape_args, "score", "score", to_expr)
 
 
@@ -596,8 +596,8 @@ class RandomnessFeature(ELF):
             p[0] = ("sample_expr", p[1], p[3])
 
         def p_for_sample(p):
-            """func_factor : FOR ID COLON TYPE LPAREN func_expr RPAREN ARROW sample
-               factor : FOR ID COLON TYPE LPAREN func_expr RPAREN ARROW sample"""  # noqa: E501
+            """func_factor : FOR ID COLON base_type LPAREN func_expr RPAREN ARROW sample
+               factor : FOR ID COLON base_type LPAREN func_expr RPAREN ARROW sample"""  # noqa: E501
             _, samp_name, type_spec, call_node, _ = p[9]
             if type_spec:
                 body = ("typed_sample_expr", samp_name, type_spec, call_node)
@@ -996,7 +996,7 @@ class RandomnessFeature(ELF):
         >>> # x ~ Normal(0.0, 1.0)
         >>> node = ("sample", "x", ("call", "Normal", [("num", 0.0), ("num", 1.0)]))  # noqa: E501
         >>> rules["sample"](node, ast_to_torch_expr)
-        'x = torch.distributions.Normal(0.0, 1.0).rsample()'
+        'x = torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()'
         """
 
         def sample_expr_emit(node: Tuple, to_expr: Callable, **ctx):
@@ -1027,7 +1027,7 @@ class RandomnessFeature(ELF):
             >>> rules = RandomnessFeature().forward_rules()
             >>> node = ("sample_expr", "ε", ("call", "Normal", [("num", 0.0), ("num", 1.0), ("num", 2)]))  # noqa: E501
             >>> rules["sample_expr"](node, ast_to_torch_expr)
-            'torch.distributions.Normal(0.0, 1.0).rsample((int(2),))'
+            'torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(2),))'
             """
             if node[0] == "typed_sample_expr":
                 call_node = node[3]
@@ -1065,7 +1065,7 @@ class RandomnessFeature(ELF):
             >>> rules = RandomnessFeature().forward_rules()
             >>> node = ("sample", "x", ("call", "Normal", [("num", 0.0), ("num", 1.0)]))  # noqa: E501
             >>> rules["sample"](node, ast_to_torch_expr)
-            'x = torch.distributions.Normal(0.0, 1.0).rsample()'
+            'x = torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()'
             """
             name = node[1]
             typed = node[0] in ("typed_sample", "body_typed_sample",
@@ -1108,7 +1108,7 @@ class RandomnessFeature(ELF):
             ...         ("call", "Bernoulli", [("num", 0.5), ("num", 10),
             ...                                ("string", "score-function")]))
             >>> print(rules["dual_sample"](node, ast_to_torch_expr))
-            _dist_b_s = torch.distributions.Bernoulli(0.5)
+            _dist_b_s = torch.distributions.Bernoulli(*phyk_params(0.5))
             b_s = _dist_b_s.sample((int(10),)).detach()
             lp = _dist_b_s.log_prob(b_s)
             >>> node = ("dual_sample", "b_s", ("tensor", [(10, "invariant")]),
@@ -1116,7 +1116,7 @@ class RandomnessFeature(ELF):
             ...         ("call", "Bernoulli", [("num", 0.5), ("num", 10),
             ...                                ("string", "score-function")]))
             >>> print(rules["dual_sample"](node, ast_to_torch_expr))
-            _dist_b_s = torch.distributions.Bernoulli(0.5)
+            _dist_b_s = torch.distributions.Bernoulli(*phyk_params(0.5))
             b_s = _dist_b_s.sample((int(10),)).detach()
             lp = _dist_b_s.log_prob(b_s).sum()
             """
@@ -1133,6 +1133,9 @@ class RandomnessFeature(ELF):
             param_args = raw_args[:
                                   -declared_rank] if declared_rank > 0 else raw_args  # noqa: E501
             params_str = ", ".join(to_expr(a) for a in param_args)
+            if f"call:{dist_name}" in rules:
+                # Physika distributions take real parameters only
+                params_str = f"*phyk_params({params_str})"
             dist_cls = f"torch.distributions.{dist_name}"
             dist_var = f"_dist_{name1}"
             shape = ""
@@ -1171,7 +1174,7 @@ class RandomnessFeature(ELF):
             >>> rules = RandomnessFeature().forward_rules()
             >>> node = ("call", "Normal", [("num", 0.0), ("num", 1.0)])
             >>> rules["call:Normal"](node, ast_to_torch_expr)
-            'torch.distributions.Normal(0.0, 1.0).rsample()'
+            'torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()'
             """
 
             def wrapper(node: Tuple, to_expr: Callable, **ctx):
@@ -1210,7 +1213,7 @@ class RandomnessFeature(ELF):
             _, expr = node
             return f"torch.manual_seed(int({to_expr(expr)}))"
 
-        return {
+        rules = {
             "sample": sample_stmt_emit,
             "body_sample": sample_stmt_emit,
             "for_sample": sample_stmt_emit,
@@ -1227,3 +1230,4 @@ class RandomnessFeature(ELF):
             "call:Bernoulli": make_call_emit(bernoulli_dist),
             "seed": seed_emit,
         }
+        return rules

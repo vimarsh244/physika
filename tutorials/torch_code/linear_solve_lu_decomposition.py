@@ -4,6 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_math_arg
+from physika.runtime import _physika_index
 
 # === Functions ===
 def get_2d_array_num_rows(x):
@@ -24,7 +26,7 @@ def lu_decomposition(A, b):
     for j in range(int(0), int(n_size)):
         max_row = j
         for i in range(int((j + 1)), int(n_size)):
-            if torch.abs(A[int(i), int(j)] if isinstance(A[int(i), int(j)], torch.Tensor) else torch.tensor(float(A[int(i), int(j)]))) > torch.abs(A[int(max_row), int(j)] if isinstance(A[int(max_row), int(j)], torch.Tensor) else torch.tensor(float(A[int(max_row), int(j)]))):
+            if torch.abs(phyk_math_arg(A[int(i), int(j)])) > torch.abs(phyk_math_arg(A[_physika_index(max_row), int(j)])):
                 max_row = i
         A_next = torch.zeros(int(n_size), int(n_size), device=DEVICE)
         L_next = torch.zeros(int(n_size), int(n_size), device=DEVICE)
@@ -37,9 +39,9 @@ def lu_decomposition(A, b):
                 if r == max_row:
                     source = j
             for c in range(int(0), int(n_size)):
-                A_next[int(r), int(c)] = A[int(source), int(c)]
-                L_next[int(r), int(c)] = L[int(source), int(c)]
-                P_next[int(r), int(c)] = P[int(source), int(c)]
+                A_next[int(r), int(c)] = A[_physika_index(source), int(c)]
+                L_next[int(r), int(c)] = L[_physika_index(source), int(c)]
+                P_next[int(r), int(c)] = P[_physika_index(source), int(c)]
         A = A_next
         L = L_next
         P = P_next
@@ -103,10 +105,10 @@ def lu_decomposition(A, b):
     results = torch.zeros(int(n_size), device=DEVICE)
     for i in range(int(0), int(n_size)):
         idx = ((n_size - 1) - i)
-        total = y[int(idx)]
+        total = y[_physika_index(idx)]
         for j in range(int((idx + 1)), int(n_size)):
-            total = (total - (U[int(idx), int(j)] * results[int(j)]))
-        solved_val = (total / U[int(idx), int(idx)])
+            total = (total - (U[_physika_index(idx), int(j)] * results[int(j)]))
+        solved_val = (total / U[_physika_index(idx), _physika_index(idx)])
         results_next = torch.zeros(int(n_size), device=DEVICE)
         for c in range(int(0), int(n_size)):
             if c == idx:

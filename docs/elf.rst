@@ -159,9 +159,10 @@ Inside a Physika method body, the current instance is referred as ``this``. The 
 ``generate_class`` transforms a parsed class definition into a ``torch.nn.Module`` subclass:
 
 * The class inherits from ``nn.Module``.
-* An ``__init__`` method is generated from the constructor parameters. Scalar (``ℝ``) and tensor parameters are converted with ``torch.as_tensor`` objects. If the class defines learnable parameters (e.g. inside a forward method), these are wrapped in ``nn.Parameter``.
-  Whereas, if a parameter is passed as ``list`` data type and if each element of ``list`` contains class instances (``nn.Module``) it gets generated as ``nn.ModuleList`` to preserve the parameters else it gets converted to
-  ``torch.as_tensor``.
+* An ``__init__`` method is generated from the constructor parameters. Scalar (``ℝ``) and tensor parameters are converted to tensors on ``DEVICE`` according to their declared type, with ``phyk_real`` (``ℝ``), ``phyk_complex`` (``ℂ``) or ``phyk_array`` (arrays). Method parameters are converted the same way. If the class defines learnable parameters (e.g. inside a forward method), these are wrapped in ``nn.Parameter``.
+  A parameter declared ``list`` goes through ``phyk_list``: class instances (``nn.Module``) are kept in an ``nn.ModuleList`` to preserve their parameters, scalars become one tensor, and anything else stays a list.
+* Fields that a class with constructor parameters declares in its body are buffers when their size is known (``ℝ``, ``ℂ``, ``ℝ[2]``). They start at zero, and assigned values are converted to the declared type.
+* A field that some method differentiates by, as in ``∇(this.energy(), this.x)``, requires gradients.
 * If any class has learnable parameters and a forward lambda (``λ``) method ``learnable_params`` gets added as a class field which can be accessed with ``this.learnable_params`` syntax.
 * Each Physika method is emitted by ``emit_method``, walking down the AST, which handles ``this`` to ``self`` rewriting and fields substitution via ``replace_class_params``
 

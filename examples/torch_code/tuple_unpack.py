@@ -4,6 +4,11 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_real
+from physika.runtime import phyk_complex
+from physika.runtime import phyk_array
+from physika.runtime import phyk_range
 
 # === Functions ===
 def unpack_simple_array(arr):
@@ -11,7 +16,7 @@ def unpack_simple_array(arr):
     return a
 
 def return_array(n):
-    results = torch.stack([(i * 1) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 1) for _fi_i, i in phyk_range(0, int(n))])
     return results
 
 def unpack_array_in_function_call(n):
@@ -22,7 +27,7 @@ def unpack_array_in_function_call(n):
 class Simple(nn.Module):
     def __init__(self, v):
         super().__init__()
-        self.v = torch.as_tensor(v).to(torch.get_default_dtype())
+        self.v = phyk_real(v)
 
     def get(self):
         this = self
@@ -39,8 +44,8 @@ class Simple(nn.Module):
 class Pair(nn.Module):
     def __init__(self, a, b):
         super().__init__()
-        self.a = torch.as_tensor(a).to(torch.get_default_dtype())
-        self.b = torch.as_tensor(b).to(torch.get_default_dtype())
+        self.a = phyk_real(a)
+        self.b = phyk_real(b)
 
     def get(self):
         this = self
@@ -54,8 +59,8 @@ class Pair(nn.Module):
 class Model(nn.Module):
     def __init__(self, a, b):
         super().__init__()
-        self.a = torch.as_tensor(a).to(torch.get_default_dtype())
-        self.b = torch.as_tensor(b).to(torch.get_default_dtype())
+        self.a = phyk_real(a)
+        self.b = phyk_real(b)
 
     def pair(self):
         this = self
@@ -73,11 +78,11 @@ class Model(nn.Module):
 class Grid(nn.Module):
     def __init__(self, v):
         super().__init__()
-        self.v = torch.as_tensor(v).to(torch.get_default_dtype())
+        self.v = phyk_real(v)
 
     def compute(self, n):
         this = self
-        arr = torch.stack([self.v for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+        arr = phyk_stack([self.v for _fi_i in range(int(3))])
         total = 0.0
         for k in range(int(0), int(n)):
             a, b, c = arr
@@ -87,8 +92,8 @@ class Grid(nn.Module):
 class Point(nn.Module):
     def __init__(self, x, y):
         super().__init__()
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
-        self.y = torch.as_tensor(y).to(torch.get_default_dtype())
+        self.x = phyk_real(x)
+        self.y = phyk_real(y)
 
     def get(self):
         this = self
@@ -97,10 +102,10 @@ class Point(nn.Module):
 class Vec4(nn.Module):
     def __init__(self, w, x, y, z):
         super().__init__()
-        self.w = torch.as_tensor(w).to(torch.get_default_dtype())
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
-        self.y = torch.as_tensor(y).to(torch.get_default_dtype())
-        self.z = torch.as_tensor(z).to(torch.get_default_dtype())
+        self.w = phyk_real(w)
+        self.x = phyk_real(x)
+        self.y = phyk_real(y)
+        self.z = phyk_real(z)
 
     def f(self):
         this = self
@@ -109,8 +114,8 @@ class Vec4(nn.Module):
 class Tensors(nn.Module):
     def __init__(self, a, b):
         super().__init__()
-        self.a = torch.as_tensor(a).to(torch.get_default_dtype())
-        self.b = torch.as_tensor(b).to(torch.get_default_dtype())
+        self.a = phyk_array(a)
+        self.b = phyk_array(b)
 
     def sum_parts(self):
         this = self
@@ -120,8 +125,8 @@ class Tensors(nn.Module):
 class Vec2(nn.Module):
     def __init__(self, x, y):
         super().__init__()
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
-        self.y = torch.as_tensor(y).to(torch.get_default_dtype())
+        self.x = phyk_real(x)
+        self.y = phyk_real(y)
 
     def f(self):
         this = self
@@ -130,11 +135,11 @@ class Vec2(nn.Module):
 class A(nn.Module):
     def __init__(self, x, y, z, c1, c2, total1, total2):
         super().__init__()
-        self.x = torch.as_tensor(x).to(torch.get_default_dtype())
-        self.y = torch.as_tensor(y).to(torch.get_default_dtype())
-        self.z = torch.as_tensor(z).to(torch.get_default_dtype())
-        self.c1 = torch.as_tensor(c1).to(torch.get_default_dtype())
-        self.c2 = torch.as_tensor(c2).to(torch.get_default_dtype())
+        self.x = phyk_real(x)
+        self.y = phyk_real(y)
+        self.z = phyk_real(z)
+        self.c1 = phyk_complex(c1)
+        self.c2 = phyk_complex(c2)
         self.total1 = int(total1)
         self.total2 = int(total2)
 

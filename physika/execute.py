@@ -1,5 +1,6 @@
-import sys
+import argparse
 from pathlib import Path
+from typing import List, Optional
 
 import physika.runtime
 from physika.lexer import lexer
@@ -9,6 +10,7 @@ from physika.type_checker import TypeChecker
 from physika.utils.print_utils import print_type_check_results
 from physika.utils.ast_utils import build_unified_ast
 from physika.utils.import_manager import resolve_imports
+from physika.utils.user_functions import with_source_names
 
 from physika.core.elab.elab import Elab
 from physika.core.inductive import mk_builtin_env
@@ -16,14 +18,43 @@ from physika.units import dim_analysis
 from physika.solver.solver import solve_equations, solve_bindings
 
 
-def main():
-    print_code = "--print-code" in sys.argv
-    print_ast = "--print-ast" in sys.argv
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+def main(argv: Optional[List[str]] = None) -> None:
+    """
+    Type check, compile and run a ``.phyk`` program.
 
-    source_file_path = Path(args[0]).resolve()
-    with open(args[0], "r", encoding="utf-8") as f:
-        source = f.read()
+    Parameters
+    ----------
+    argv : list of str, optional
+        Command arguments without the executable name. Defaults to
+        ``sys.argv[1:]``.
+    """
+    # Without allow_abbrev=False, "--print" would be read as a known flag.
+    cli = argparse.ArgumentParser(
+        prog="physika",
+        description="Type check, compile and run a Physika program.",
+        allow_abbrev=False)
+    cli.add_argument("file", type=Path, help="program to run (.phyk)")
+    cli.add_argument("--print-ast",
+                     action="store_true",
+                     help="also print the parsed syntax tree")
+    cli.add_argument("--print-code",
+                     action="store_true",
+                     help="also print the generated PyTorch code")
+    cli.add_argument("--no-run",
+                     action="store_true",
+                     help="type check and generate code, but do not run it")
+    cli.add_argument("--verbose",
+                     action="store_true",
+                     help="also list what the CIC checker did not verify")
+    args = cli.parse_args(argv)
+
+    source_file_path = args.file.resolve()
+    try:
+        source = args.file.read_text(encoding="utf-8")
+    except OSError as error:
+        cli.error(f"cannot read {args.file}: {error.strerror}")
+    except UnicodeDecodeError as error:
+        cli.error(f"cannot read {args.file}: not UTF-8 text ({error})")
 
     # Parse tokens to AST
     local_program_ast = parser.parse(source, lexer=lexer)
@@ -34,13 +65,13 @@ def main():
     # Build CIC env with user defined functions
     cic_elab = Elab(mk_builtin_env())
 
-    unified_ast = None
+    unified_ast: dict = {}
     func_sigs: dict = {}  # name keys, (param units, return units) values
     solved_bindings: dict = {}  # Solve-derived closed forms, name -> AST
     if physika_nodes:
         unified_ast = build_unified_ast(physika_nodes,
                                         symbol_table,
-                                        print_ast=print_ast)
+                                        print_ast=args.print_ast)
 
         # 1. CIC elaboration and kernel check
         cic_result = cic_elab.elaborate(unified_ast)
@@ -54,14 +85,14 @@ def main():
 
         if unit_errors:
             print(f"{len(unit_errors)} dimensional analysis error(s) found.")
-            for e in unit_errors:
+            for e in with_source_names(unit_errors, unified_ast):
                 print(f"  ✗ {e}")
 
         # Kernel-verified equation solving
         solve_report = solve_equations(unified_ast, cic_elab.state.env)
         if solve_report:
             print("\nEquation solver:")
-            for line in solve_report:
+            for line in with_source_names(solve_report, unified_ast):
                 print(f"  {line}")
 
         # solve closed forms as runtime bindings
@@ -71,8 +102,18 @@ def main():
             print(f"(CIC: {len(cic_errors)} construct(s) not fully verified "
                   "yet; switching to HM type checking and standard codegen "
                   "for those)")
-            for e in cic_errors:
+            for e in with_source_names(cic_errors, unified_ast):
                 print(f"    - {e}")
+
+        deferred = cic_result.get("deferred", [])
+        if deferred:
+            hint = "" if args.verbose else "; --verbose lists them"
+            print(f"(CIC: {len(deferred)} definition(s) or statement(s) not "
+                  "verified, left to the fallback type checker"
+                  f"{hint})")
+        if args.verbose:
+            for note in with_source_names(deferred, unified_ast):
+                print(f"    - {note}")
 
         # 2. Fall back to the Hindley-Milner for terms that failed elaboration.
         type_status = TypeChecker(
@@ -87,7 +128,7 @@ def main():
 
     generated_code = from_ast_to_torch(
         unified_ast,
-        print_code=print_code,
+        print_code=args.print_code,
         resolved_bodies=cic_result.get("resolved_bodies"),
         resolved_methods=cic_result.get("resolved_methods"),
         resolved_program=cic_result.get("resolved_program"),
@@ -97,7 +138,11 @@ def main():
         func_sigs=func_sigs,
         solve_bindings=solved_bindings,
     )
-    exec(generated_code, vars(physika.runtime))
+    if args.no_run:
+        return
+    # A copy: names the program defines, such as its own `max`, must not
+    # replace those the runtime uses
+    exec(generated_code, dict(vars(physika.runtime)))
 
 
 if __name__ == "__main__":

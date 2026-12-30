@@ -1,4 +1,5 @@
 import pytest
+from physika.runtime import DEVICE
 from tests.conftest import exec_phyk
 
 
@@ -64,7 +65,8 @@ class TestNDIndexing:
         3D array: T[i, j, k] on a 2x3x4 tensor with values from 1 to 24.
         """
         import torch
-        expected = torch.arange(1, 25, dtype=torch.int64).reshape(2, 3, 4)
+        expected = torch.arange(1, 25, dtype=torch.int64,
+                                device=DEVICE).reshape(2, 3, 4)
         assert arrays_ns["T"].shape == expected.shape
         assert torch.allclose(arrays_ns["T"], expected)
 
@@ -76,9 +78,11 @@ class TestNDIndexing:
         assert torch.equal(
             arrays_ns["T0"],
             torch.tensor([[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0],
-                          [9.0, 10.0, 11.0, 12.0]]))
-        assert torch.equal(arrays_ns["T12"],
-                           torch.tensor([21.0, 22.0, 23.0, 24.0]))
+                          [9.0, 10.0, 11.0, 12.0]],
+                         device=DEVICE))
+        assert torch.equal(
+            arrays_ns["T12"],
+            torch.tensor([21.0, 22.0, 23.0, 24.0], device=DEVICE))
         assert float(arrays_ns["T000"]) == 1.0
         assert float(arrays_ns["T123"]) == 24.0
         assert float(arrays_ns["T012"]) == 7.0

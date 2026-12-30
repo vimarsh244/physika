@@ -4,11 +4,14 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def face_speed(a, axis):
     neighbor = torch.roll(a, (-1), axis)
-    return (0.5 * ((a + neighbor) + torch.abs((a - neighbor) if isinstance((a - neighbor), torch.Tensor) else torch.tensor(float((a - neighbor))))))
+    return (0.5 * ((a + neighbor) + torch.abs(phyk_math_arg((a - neighbor)))))
 
 def divergence(w, f, flux_y, ax, ay, dx, dy):
     F = (0.5 * (f + torch.roll(f, (-1), 0)))
@@ -20,12 +23,12 @@ def divergence(w, f, flux_y, ax, ay, dx, dy):
 def rhs(q, g, dx, dy):
     h, hu, hv = q[int(0)], q[int(1)], q[int(2)]
     u, v = (hu / h), (hv / h)
-    c = torch.sqrt((g * h) if isinstance((g * h), torch.Tensor) else torch.tensor(float((g * h))))
-    ax = face_speed((torch.abs(u if isinstance(u, torch.Tensor) else torch.tensor(float(u))) + c), 0)
-    ay = face_speed((torch.abs(v if isinstance(v, torch.Tensor) else torch.tensor(float(v))) + c), 1)
+    c = torch.sqrt(phyk_math_arg((g * h)))
+    ax = face_speed((torch.abs(phyk_math_arg(u)) + c), 0)
+    ay = face_speed((torch.abs(phyk_math_arg(v)) + c), 1)
     pressure = (((0.5 * g) * h) * h)
     dh, dhu, dhv = divergence(h, hu, hv, ax, ay, dx, dy), divergence(hu, ((hu * u) + pressure), (hv * u), ax, ay, dx, dy), divergence(hv, (hu * v), ((hv * v) + pressure), ax, ay, dx, dy)
-    return torch.stack([torch.as_tensor(dh), torch.as_tensor(dhu), torch.as_tensor(dhv)])
+    return phyk_stack([dh, dhu, dhv])
 
 def rk3_step(q, g, dx, dy, Δt):
     q1 = (q + (Δt * rhs(q, g, dx, dy)))
@@ -34,13 +37,13 @@ def rk3_step(q, g, dx, dy, Δt):
     return q_next
 
 def initial_state(Nx, Ny, H, amplitude):
-    x = torch.stack([((i + 0.5) / Nx) for _fi_i in range(int(Nx)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    y = torch.stack([((j + 0.5) / Ny) for _fi_j in range(int(Ny)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]])
+    x = phyk_stack([((i + 0.5) / Nx) for _fi_i, i in phyk_range(0, int(Nx))])
+    y = phyk_stack([((j + 0.5) / Ny) for _fi_j, j in phyk_range(0, int(Ny))])
     pi = 3.141592653589793
-    bump = torch.stack([torch.stack([torch.exp((((torch.cos(((2 * pi) * (x[int(i)] - 0.5)) if isinstance(((2 * pi) * (x[int(i)] - 0.5)), torch.Tensor) else torch.tensor(float(((2 * pi) * (x[int(i)] - 0.5))))) + torch.cos(((2 * pi) * (y[int(j)] - 0.5)) if isinstance(((2 * pi) * (y[int(j)] - 0.5)), torch.Tensor) else torch.tensor(float(((2 * pi) * (y[int(j)] - 0.5)))))) - 2.0) / 0.12) if isinstance((((torch.cos(((2 * pi) * (x[int(i)] - 0.5)) if isinstance(((2 * pi) * (x[int(i)] - 0.5)), torch.Tensor) else torch.tensor(float(((2 * pi) * (x[int(i)] - 0.5))))) + torch.cos(((2 * pi) * (y[int(j)] - 0.5)) if isinstance(((2 * pi) * (y[int(j)] - 0.5)), torch.Tensor) else torch.tensor(float(((2 * pi) * (y[int(j)] - 0.5)))))) - 2.0) / 0.12), torch.Tensor) else torch.tensor(float((((torch.cos(((2 * pi) * (x[int(i)] - 0.5)) if isinstance(((2 * pi) * (x[int(i)] - 0.5)), torch.Tensor) else torch.tensor(float(((2 * pi) * (x[int(i)] - 0.5))))) + torch.cos(((2 * pi) * (y[int(j)] - 0.5)) if isinstance(((2 * pi) * (y[int(j)] - 0.5)), torch.Tensor) else torch.tensor(float(((2 * pi) * (y[int(j)] - 0.5)))))) - 2.0) / 0.12)))) for _fi_j in range(int(Ny)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(Nx)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    bump = phyk_stack([phyk_stack([torch.exp(phyk_math_arg((((torch.cos(phyk_math_arg(((2 * pi) * (x[int(_fi_i)] - 0.5)))) + torch.cos(phyk_math_arg(((2 * pi) * (y[int(_fi_j)] - 0.5))))) - 2.0) / 0.12))) for _fi_j in range(int(Ny))]) for _fi_i in range(int(Nx))])
     h = (H + (amplitude * bump))
     zero = (0.0 * h)
-    return torch.stack([torch.as_tensor(h), torch.as_tensor(zero), torch.as_tensor(zero)])
+    return phyk_stack([h, zero, zero])
 
 # === Program ===
 Nx = 24
@@ -53,5 +56,5 @@ initial = initial_state(Nx, Ny, H, 0.05)
 final = initial
 for step in range(int(0), int(steps)):
     final = rk3_step(final, g, dx, dy, Δt)
-mean_depth_change = torch.mean((final[int(0)] - initial[int(0)]) if isinstance((final[int(0)] - initial[int(0)]), torch.Tensor) else torch.tensor(float((final[int(0)] - initial[int(0)]))))
+mean_depth_change = torch.mean(phyk_math_arg((final[int(0)] - initial[int(0)])))
 print(mean_depth_change)

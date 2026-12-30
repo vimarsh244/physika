@@ -2,44 +2,41 @@ import pytest
 import torch
 from tests.conftest import exec_phyk
 from physika.lexer import lexer
+from physika.parser import parser
+from physika.runtime import DEVICE
 
 
-def first_type_value(src):
-    """Return the value of the first TYPE token lexed from src."""
+def declared_type(notation):
+    """Return the type parsed from a declaration written with notation."""
     lexer.lexer.lineno = 1
-    lexer.input(src)
-    while True:
-        tok = lexer.token()
-        if tok is None:
-            return None
-        if tok.type == "TYPE":
-            return tok.value
+    (decl, ) = parser.parse(f"x : {notation} = 1\n", lexer=lexer)
+    return decl[2]
 
 
 class TestTypeNotations:
-    """Each Unicode / LaTeX / ASCII notation lexes to its type."""
+    """Each Unicode / LaTeX / ASCII notation declares its type."""
 
     def test_real_forms(self):
-        assert first_type_value("ℝ") == "ℝ"
-        assert first_type_value(r"\mathbb{R}") == "ℝ"
-        assert first_type_value(r"\R") == "ℝ"
-        assert first_type_value("R") == "ℝ"
+        assert declared_type("ℝ") == "ℝ"
+        assert declared_type(r"\mathbb{R}") == "ℝ"
+        assert declared_type(r"\R") == "ℝ"
+        assert declared_type("R") == "ℝ"
 
     def test_integer_forms(self):
-        assert first_type_value("ℤ") == "ℤ"
-        assert first_type_value(r"\mathbb{Z}") == "ℤ"
-        assert first_type_value(r"\Z") == "ℤ"
-        assert first_type_value("Z") == "ℤ"
+        assert declared_type("ℤ") == "ℤ"
+        assert declared_type(r"\mathbb{Z}") == "ℤ"
+        assert declared_type(r"\Z") == "ℤ"
+        assert declared_type("Z") == "ℤ"
 
     def test_natural_forms(self):
-        assert first_type_value("ℕ") == "ℕ"
-        assert first_type_value(r"\mathbb{N}") == "ℕ"
-        assert first_type_value(r"\N") == "ℕ"
-        assert first_type_value("N") == "ℕ"
+        assert declared_type("ℕ") == "ℕ"
+        assert declared_type(r"\mathbb{N}") == "ℕ"
+        assert declared_type(r"\N") == "ℕ"
+        assert declared_type("N") == "ℕ"
 
     def test_complex_forms(self):
-        assert first_type_value("ℂ") == "ℂ"
-        assert first_type_value(r"\mathbb{C}") == "ℂ"
+        assert declared_type("ℂ") == "ℂ"
+        assert declared_type(r"\mathbb{C}") == "ℂ"
 
 
 @pytest.fixture(scope="module")
@@ -59,9 +56,10 @@ class TestRealDeclarations:
 
     def test_real_arrays(self, decl_ns):
         assert torch.allclose(decl_ns["r_vector"],
-                              torch.tensor([1.0, 2.0, 3.0]))
-        assert torch.allclose(decl_ns["r_matrix"],
-                              torch.tensor([[1.0, 2.0], [3.0, 4.0]]))
+                              torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
+        assert torch.allclose(
+            decl_ns["r_matrix"],
+            torch.tensor([[1.0, 2.0], [3.0, 4.0]], device=DEVICE))
 
 
 class TestIntegerDeclarations:
@@ -75,7 +73,7 @@ class TestIntegerDeclarations:
 
     def test_integer_array(self, decl_ns):
         assert torch.allclose(decl_ns["z_vector"].float(),
-                              torch.tensor([1.0, 2.0, 3.0]))
+                              torch.tensor([1.0, 2.0, 3.0], device=DEVICE))
 
 
 class TestNaturalDeclarations:
@@ -88,8 +86,9 @@ class TestNaturalDeclarations:
         assert float(decl_ns["n_ascii"]) == 1.0
 
     def test_natural_array(self, decl_ns):
-        assert torch.allclose(decl_ns["n_vector"].float(),
-                              torch.tensor([0.0, 1.0, 2.0, 3.0]))
+        assert torch.allclose(
+            decl_ns["n_vector"].float(),
+            torch.tensor([0.0, 1.0, 2.0, 3.0], device=DEVICE))
 
 
 class TestComplexDeclarations:
@@ -101,4 +100,4 @@ class TestComplexDeclarations:
 
     def test_complex_array(self, decl_ns):
         assert torch.allclose(decl_ns["c_vector"],
-                              torch.tensor([1 + 2j, 3 + 4j]))
+                              torch.tensor([1 + 2j, 3 + 4j], device=DEVICE))

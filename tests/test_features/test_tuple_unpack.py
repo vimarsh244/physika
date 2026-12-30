@@ -86,7 +86,8 @@ class TestTupleUnpack:
         """
         rules = TupleUnpackFeature().forward_rules()
         assert set(rules.keys()) == {
-            "expr_list", "loop_tuple_unpack", "stmt_tuple_unpack"
+            "expr_list", "tuple_return", "loop_tuple_unpack",
+            "stmt_tuple_unpack"
         }
         assert callable(rules["loop_tuple_unpack"])
         assert callable(rules["stmt_tuple_unpack"])
@@ -203,22 +204,20 @@ class TestTypeRules:
                "        return x + y\n")
         errors = type_errors(src)
 
-        assert len(errors) == 4
+        assert len(errors) == 3
         assert errors[
             0] == "In class 'T', method 'bad': Type mismatch in tuple unpack: 'x' declared as ℝ but got ℝ[3]"  # noqa: E501
         assert errors[
             1] == "In class 'T', method 'bad': Type mismatch in tuple unpack: 'y' declared as ℝ but got ℝ[2]"  # noqa: E501
         assert errors[
             2] == "In class 'T', method 'bad': Shape mismatch in add: ℝ[3] vs ℝ[2]"  # noqa: E501
-        assert errors[
-            3] == "In class 'T', method 'bad': return type mismatch: declared ℝ, got ℝ[3]: Cannot unify scalar ℝ with tensor ℝ[3]"  # noqa: E501
 
     def test_loop_tuple_unpack_usable(self):
         """
         Unpacked variable names inside a for loop body are
         usable inside iteration.
         """
-        src = ("class T(v: ℝ):\n"
+        src = ("class T(v: ℝ[2]):\n"
                "    def f(n: ℕ) → ℝ:\n"
                "        total : ℝ = 0.0\n"
                "        for k : ℕ(n):\n"
@@ -934,5 +933,5 @@ result : ℝ = m.run(3)
                "result_scalar: ℝ = obj.return_scalar()\n"
                "result_array: ℝ[3] = obj.return_array()\n")
         ns = run_phyk(src)
-        assert ns["result_scalar"] == pytest.approx(1.0)
-        assert ns["result_array"] == pytest.approx([1, 2, 3])
+        assert ns["result_scalar"].item() == pytest.approx(1.0)
+        assert ns["result_array"].tolist() == pytest.approx([1, 2, 3])

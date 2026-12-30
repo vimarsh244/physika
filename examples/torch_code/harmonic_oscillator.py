@@ -8,6 +8,10 @@ from physika.runtime import print
 from physika.runtime import solve
 from physika.runtime import compute_grad
 from physika.runtime import animate
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
+from physika.runtime import _physika_index
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -19,11 +23,11 @@ def get_1d_array_length(x):
     return total
 
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([(i * 0) for _fi_i, i in phyk_range(0, int(len))])
     return results
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = phyk_stack([phyk_stack([(j * 0) for _fi_j, j in phyk_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def solve(A, b):
@@ -33,7 +37,7 @@ def solve(A, b):
     for i in range(int(0), int(n)):
         for j in range(int(0), int(n)):
             Aug[int(i), int(j)] = A[int(i), int(j)]
-        Aug[int(i), int(n)] = b[int(i)]
+        Aug[int(i), _physika_index(n)] = b[int(i)]
     for pivot in range(int(0), int(n)):
         for i in range(int((pivot + 1)), int(n)):
             factor = (Aug[int(i), int(pivot)] / Aug[int(pivot), int(pivot)])
@@ -41,20 +45,20 @@ def solve(A, b):
                 Aug[int(i), int(j)] = (Aug[int(i), int(j)] - (factor * Aug[int(pivot), int(j)]))
     for i in range(int(0), int(n)):
         ri = ((n - 1) - i)
-        result[int(ri)] = Aug[int(ri), int(n)]
+        result[_physika_index(ri)] = Aug[_physika_index(ri), _physika_index(n)]
         for j in range(int((ri + 1)), int(n)):
-            result[int(ri)] = (result[int(ri)] - (Aug[int(ri), int(j)] * result[int(j)]))
-        result[int(ri)] = (result[int(ri)] / Aug[int(ri), int(ri)])
+            result[_physika_index(ri)] = (result[_physika_index(ri)] - (Aug[_physika_index(ri), int(j)] * result[int(j)]))
+        result[_physika_index(ri)] = (result[_physika_index(ri)] / Aug[_physika_index(ri), _physika_index(ri)])
     return result
 
 def U(k, m, t, x0, v0):
     omega = ((k / m) ** 0.5)
     A = torch.tensor([[1.0, 0.0], [0.0, omega]], device=DEVICE)
-    B = torch.stack([torch.as_tensor(x0), torch.as_tensor(v0)])
+    B = phyk_stack([x0, v0])
     coeffs = solve(A, B)
     a = coeffs[int(0)]
     b = coeffs[int(1)]
-    return ((a * torch.cos((omega * t) if isinstance((omega * t), torch.Tensor) else torch.tensor(float((omega * t))))) + (b * torch.sin((omega * t) if isinstance((omega * t), torch.Tensor) else torch.tensor(float((omega * t))))))
+    return ((a * torch.cos(phyk_math_arg((omega * t)))) + (b * torch.sin(phyk_math_arg((omega * t)))))
 
 # === Program ===
 k = 1.0
@@ -70,9 +74,9 @@ print(U(k, m, 0.0, 0.0, 1.0))
 print(U(k, m, 1.5708, 0.0, 1.0))
 print(U(k, m, 3.1416, 0.0, 1.0))
 animate(U, k, m, x0, v0, 0.0, 31.1416)
-t0 = torch.tensor(0.0, requires_grad=True)
+t0 = torch.tensor(0.0, device=DEVICE, requires_grad=True)
 print(compute_grad(lambda _dt0: U(k, m, _dt0, x0, v0), t0))
-t1 = torch.tensor(1.5708, requires_grad=True)
+t1 = torch.tensor(1.5708, device=DEVICE, requires_grad=True)
 print(compute_grad(lambda _dt1: U(k, m, _dt1, x0, v0), t1))
-t2 = torch.tensor(3.1416, requires_grad=True)
+t2 = torch.tensor(3.1416, device=DEVICE, requires_grad=True)
 print(compute_grad(lambda _dt2: U(k, m, _dt2, x0, v0), t2))
