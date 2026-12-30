@@ -542,6 +542,110 @@ def index_code(expr: str, loop_var: str | set[str] | None = None) -> str:
     return f"_physika_index({expr})"
 
 
+# Nodes whose first child is the bare name of a variable
+_NAMED_NODES = ("var", "index", "indexN", "slice", "field_access",
+                "method_call")
+
+
+def _variables(node: Any) -> set[str]:
+    """
+    Names of the variables that an expression reads.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _variables
+    >>> sorted(_variables(("mul", ("var", "k"), ("index", "x", ("num", 0)))))
+    ['k', 'x']
+    >>> _variables(("for_expr", "j", ("num", 3), ("var", "j")))
+    set()
+    """
+    if isinstance(node, list):
+        return set().union(*map(_variables, node))
+    if not (isinstance(node, tuple) and node):
+        return set()
+    names = set().union(*map(_variables, node[1:]))
+    if node[0] in ("for_expr", "for_expr_range"):
+        # the loop variable is visible in the body only
+        outer = set().union(*map(_variables, node[2:-1]))
+        return outer | (_variables(node[-1]) - {node[1]})
+    if node[0] in _NAMED_NODES and isinstance(node[1], str):
+        names.add(node[1])
+    return names
+
+
+def _rename_variable(node: Any, old: str, new: str) -> Any:
+    """
+    Rename a variable in an expression, except where a loop hides it.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _rename_variable
+    >>> _rename_variable(("call", "x", [("var", "x")]), "x", "y")
+    ('call', 'x', [('var', 'y')])
+    >>> _rename_variable(("string", "x"), "x", "y")
+    ('string', 'x')
+    """
+    if isinstance(node, list):
+        return [_rename_variable(n, old, new) for n in node]
+    if not (isinstance(node, tuple) and node):
+        return node
+    renamed = tuple(_rename_variable(n, old, new) for n in node)
+    if node[0] in ("for_expr", "for_expr_range") and node[1] == old:
+        return (*renamed[:-1], node[-1])
+    if node[0] in _NAMED_NODES and node[1] == old:
+        return (node[0], new, *renamed[2:])
+    return renamed
+
+
+def _grad_to_torch(args: list, indent: int,
+                   current_loop_var: str | set[str] | None) -> str:
+    """
+    Generate code for ``grad(output, x)``.
+
+    ``output`` becomes a function of ``x``, so that ``compute_grad`` can
+    evaluate it on a fresh leaf. A stored result, as in ``grad(H, x)``, is
+    differentiated through the graph it was computed with. So is an
+    expression that reads other variables, because they may depend on ``x``.
+
+    Parameters
+    ----------
+    args : list
+        The arguments of ``grad``.
+    indent : int
+        Current indentation level.
+    current_loop_var : str or set, optional
+        Active loop variable(s).
+
+    Returns
+    -------
+    str
+        A call of ``compute_grad``.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _grad_to_torch
+    >>> x = ("var", "x")
+    >>> _grad_to_torch([("call", "f", [("mul", ("num", 2.0), x)]), x], 0, None)
+    'compute_grad(lambda _dx: f((2.0 * _dx)), x)'
+    >>> _grad_to_torch([("pow", x, ("num", 2)), x], 0, None)
+    'compute_grad(lambda _dx: (_dx ** 2), x)'
+    >>> _grad_to_torch([("var", "H"), x], 0, None)
+    'compute_grad(H, x)'
+    """
+    if (len(args) == 2 and isinstance(args[0], tuple) and args[0]
+            and isinstance(args[1], tuple) and args[1][0] == "var"):
+        output, name = args[0], args[1][1]
+        is_function = output[0] == "call" or (output[0] != "var"
+                                              and _variables(output) == {name})
+        if is_function:
+            leaf = f"_d{name}"
+            body = ast_to_torch_expr(_rename_variable(output, name, leaf),
+                                     indent, current_loop_var)
+            return f"compute_grad(lambda {leaf}: {body}, {name})"
+    codes = [ast_to_torch_expr(a, indent, current_loop_var) for a in args]
+    return f"compute_grad({', '.join(codes)})"
+
+
 def ast_to_torch_expr(node: ASTNode,
                       indent: int = 0,
                       current_loop_var: str | set[str] | None = None,
@@ -799,26 +903,7 @@ def ast_to_torch_expr(node: ASTNode,
 
         elif func_name == "grad":
             # grad(output, input) -> compute_grad(output, input)
-            inner = args[0]
-            diff_var_node = args[1]
-            diff_var_name = (diff_var_node[1]
-                             if isinstance(diff_var_node, tuple)
-                             and diff_var_node[0] == "var" else None)
-
-            if isinstance(inner,
-                          tuple) and inner[0] == "call" and diff_var_name:
-                # wrap in lambda so compute_grad evaluates on a fresh leaf
-                inner_func = inner[1]
-                inner_call_args = inner[2]
-                lamb_var = f"_d{diff_var_name}"
-                new_arg_strs = [
-                    lamb_var if a == ("var", diff_var_name) else
-                    ast_to_torch_expr(a, indent, current_loop_var)
-                    for a in inner_call_args
-                ]
-                inner_call = f"{inner_func}({', '.join(new_arg_strs)})"
-                return f"compute_grad(lambda {lamb_var}: {inner_call}, {arg_strs[1]})"  # noqa
-            return f"compute_grad({', '.join(arg_strs)})"
+            return _grad_to_torch(args, indent, current_loop_var)
 
         elif func_name == "subs":
             # Substitution is used in mathematical expression which replace
@@ -876,9 +961,12 @@ def ast_to_torch_expr(node: ASTNode,
         ]
         idx = ast_to_torch_expr(index_ast, indent, current_loop_var)
 
-        target = "compute_grad" if func_name == "grad" else func_name
         selector = index_code(idx, current_loop_var)
-        return f"{target}({', '.join(arg_strs)})[{selector}]"
+        if func_name == "grad":
+            # grad(output, input)[i] -> compute_grad(output, input)[i]
+            grad_code = _grad_to_torch(args, indent, current_loop_var)
+            return f"{grad_code}[{selector}]"
+        return f"{func_name}({', '.join(arg_strs)})[{selector}]"
 
     elif op == "imaginary":
         # If we're inside a for-expr whose loop var is 'i', emit 'i'.
