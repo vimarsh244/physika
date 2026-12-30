@@ -20,10 +20,10 @@ precedence = (
     ("right", "EQUALS"),
     ("left", "PLUS", "MINUS"),
     ("left", "TIMES", "DIVIDE", "MOD"),
-    ("left", "MATMUL"),
+    ("left", "MATMUL", "OTIMES"),
     ("right", "POWER"),
     (
-        "left", "LBRACKET", "DOT"
+        "left", "LBRACKET", "DOT", "DAGGER"
     ),  # parse [ before doing arithmetic operations for multiple iter indexing
 )
 

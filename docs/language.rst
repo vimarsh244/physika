@@ -1685,6 +1685,58 @@ of the names is used instead.
    x : ℝ[5] = linspace(0.0, 1.0, 5)
    largest : ℝ = max(tan(x))
 
+Linear algebra and Dirac notation
+---------------------------------
+
+A state is a vector and an operator is a matrix. They can be written as on
+paper:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Notation
+     - Meaning
+     - As a function
+   * - ``A†``
+     - adjoint (conjugate transpose)
+     - ``dag(A)``
+   * - ``A ⊗ B``
+     - tensor product of matrices or of vectors
+     - ``kron(A, B)``
+   * - ``⟨φ|ψ⟩``
+     - inner product, conjugated on the left
+     - ``inner(φ, ψ)``
+   * - ``⟨ψ|H|ψ⟩``
+     - matrix element
+     - ``expect(ψ, H)``
+   * - ``|ψ⟩⟨φ|``
+     - outer product, conjugated on the right
+     - ``outer(ψ, φ)``
+
+``⟨`` and ``⟩`` are the mathematical angle brackets, not ``<`` and ``>``.
+``⊗`` has the precedence of ``*`` and ``@``, and ``†`` binds more tightly.
+
+- ``comm(A, B)`` and ``acomm(A, B)``: commutator and anticommutator
+- ``trace(A)``, ``det(A)``, ``inv(A)``, ``expm(A)``, ``norm(x)``
+- ``eigvalsh(H)`` and ``E, V = eigh(H)``: eigenvalues in ascending order, and
+  the eigenvectors as the columns of ``V``. ``H`` must be Hermitian.
+- ``eye(n)``, ``diag(x)``
+- ``ptrace(ρ, [d0, d1], k)``: the state of subsystem ``k`` of a density matrix
+- ``entropy(ρ)``: von Neumann entropy, in nats
+
+.. code-block:: text
+
+   σx : ℂ[2, 2] = [[0.0, 1.0], [1.0, 0.0]]
+   up : ℂ[2] = [1.0, 0.0]
+   U = expm(-0.5j * σx)
+   ψ = U @ up
+   p = |⟨up|ψ⟩|**2
+
+Declare states and operators as ``ℂ`` if they are used together with complex
+ones: ``@`` does not multiply an array of ``ℝ`` by an array of ``ℂ``.
+The expectation value of a ``ℂ`` operator is a ``ℂ``. Use ``real`` before
+``grad``, as in ``grad(real(⟨ψ|H|ψ⟩), θ)``.
+
 Expression and precision rules
 ------------------------------
 

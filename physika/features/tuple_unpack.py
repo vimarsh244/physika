@@ -308,15 +308,22 @@ class TupleUnpackFeature(ELF):
             from physika.utils.type_checker_utils import from_typespec, type_to_str  # noqa: E501
             _, names, expr = node
 
+            rhs_types = None
             if isinstance(expr, tuple) and expr[0] == "expr_list":
                 # RHS is a literal comma list: `a, b = 1.0, 2.0`
                 # Infer the type of each RHS element independently
-                rhs_exprs = expr[1]
                 rhs_types = []
-                for e in rhs_exprs:
+                for e in expr[1]:
                     t, s = infer_expr(e, env, s, func_env, class_env,
                                       add_error)
                     rhs_types.append(t)
+            else:
+                t, s = infer_expr(expr, env, s, func_env, class_env, add_error)
+                if isinstance(t, tuple) and t[0] == "tuple_type":
+                    # the types that the called function returns
+                    rhs_types = t[1]
+
+            if rhs_types is not None:
 
                 for i, entry in enumerate(names):
                     # Pair each LHS name with its corresponding RHS type
@@ -346,7 +353,6 @@ class TupleUnpackFeature(ELF):
             else:
                 # when rhs is a single expression: `a, b = f()` (function or
                 # method call).
-                _, s = infer_expr(expr, env, s, func_env, class_env, add_error)
                 element_type = TScalar("ℝ")
                 for entry in names:
                     if isinstance(entry, tuple):

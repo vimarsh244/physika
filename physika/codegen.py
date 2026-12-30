@@ -12,7 +12,7 @@ from physika.utils.ast_utils import (ast_uses_solve, ast_uses_func,
                                      local_assigned_names, var_names_used)
 from physika.features.classes import generate_class
 from physika.elf import REGISTRY
-from physika import mathlib
+from physika import linalg, mathlib
 from physika.units import update_unit_env
 
 # fallback to ast codegen
@@ -307,7 +307,7 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
         if name not in unified_ast["functions"] and ast_uses_func(
                 unified_ast, name):
             imports.append(f"from physika.runtime import {name}")
-    for module in (mathlib, ):
+    for module in (mathlib, linalg):
         used = [
             name for name in module.TYPE_RULES
             if name not in unified_ast["functions"] and any(
@@ -316,6 +316,8 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
         ]
         if used:
             imports.append(f"from {module.__name__} import {', '.join(used)}")
+    if linalg.uses_notation(unified_ast):
+        imports.append("from physika import linalg as _linalg")
     if needs_solve:
         imports.append("from physika.runtime import solve")
     if needs_train:

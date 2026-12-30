@@ -542,6 +542,24 @@ def index_code(expr: str, loop_var: str | set[str] | None = None) -> str:
     return f"_physika_index({expr})"
 
 
+def _is_real_array_of_complex(type_spec: Any, expr: ASTNode) -> bool:
+    """
+    Whether an array without complex literals is declared as an array of ℂ.
+
+    Examples
+    --------
+    >>> from physika.utils.ast_utils import _is_real_array_of_complex
+    >>> up = ("array", [("num", 1.0), ("num", 0.0)])
+    >>> _is_real_array_of_complex(("tensor", [(2, "invariant")], "ℂ"), up)
+    True
+    >>> _is_real_array_of_complex(("tensor", [(2, "invariant")]), up)
+    False
+    """
+    return (isinstance(type_spec, tuple) and type_spec[0] == "tensor"
+            and type_spec[-1] == "ℂ" and isinstance(expr, tuple)
+            and expr[0] == "array" and not _has_complex(expr))
+
+
 def ast_to_torch_expr(node: ASTNode,
                       indent: int = 0,
                       current_loop_var: str | set[str] | None = None,
@@ -1358,6 +1376,8 @@ def emit_body_stmts(
             if isinstance(expr, tuple) and expr[0] == "string":
                 equation_vars.add(var_name)
             expr_code = generate_solve_call(expr, type_info=var_type)
+            if _is_real_array_of_complex(var_type, expr):
+                expr_code = f"{expr_code}.to(torch.tensor(1j).dtype)"
             lines.append(f"{prefix}{var_name} = {expr_code}")
             known_vars.append(var_name)
             # dims the declaration introduces, with their CIC solved values
@@ -1911,6 +1931,9 @@ def generate_statement(stmt: ASTNode,
         expr = stmt[3]
         expr_code = (resolved_expr_code if resolved_expr_code is not None else
                      ast_to_torch_expr(expr, type_info=type_spec))
+
+        if _is_real_array_of_complex(type_spec, expr):
+            expr_code = f"{expr_code}.to(torch.tensor(1j).dtype)"
 
         # Class instance
         if (isinstance(type_spec, tuple) and type_spec[0] == "struct_type"

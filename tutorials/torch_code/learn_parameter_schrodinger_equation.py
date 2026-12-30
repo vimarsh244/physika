@@ -77,7 +77,7 @@ def RK4_step(ψ, dt, V, Δx, ℏ, mass):
 def solver(V):
     x = linspace((-200), 200, Nx)
     ψ0 = ((((1 / (σ * torch.sqrt(_math_tensor(3.14)))) ** 0.5) * torch.exp(_math_tensor(((1j * k0) * x)))) * torch.exp(_math_tensor(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
-    history = torch.stack([torch.as_tensor(ψ0)])
+    history = torch.stack([torch.as_tensor(ψ0)]).to(torch.tensor(1j).dtype)
     counter = 0
     ψ = ψ0
     for i in range(int(0), int(Nt)):

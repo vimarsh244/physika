@@ -1,0 +1,31 @@
+# States and operators, written as on paper.
+# A state is a vector ℂ[d] and an operator a matrix ℂ[d, d].
+
+σx : ℂ[2, 2] = [[0.0, 1.0], [1.0, 0.0]]
+σy : ℂ[2, 2] = [[0.0, -1j], [1j, 0.0]]
+σz : ℂ[2, 2] = [[1.0, 0.0], [0.0, -1.0]]
+
+up : ℂ[2] = [1.0, 0.0]
+down : ℂ[2] = [0.0, 1.0]
+
+# [σx, σy] = 2i σz
+comm(σx, σy)
+
+# A Bell pair: each spin alone is random, together they are correlated.
+bell = (up ⊗ up + down ⊗ down) / sqrt(2.0)
+⟨bell|σz ⊗ eye(2)|bell⟩
+⟨bell|σz ⊗ σz|bell⟩
+
+# Entanglement entropy, log(2) for a Bell pair
+ρ = |bell⟩⟨bell|
+entropy(ptrace(ρ, [2, 2], 0))
+
+# Rabi oscillation: exp(-iHt) turns |up⟩ into |down⟩ and back.
+def flip_probability(Ω: ℝ, t: ℝ): ℝ:
+    H = 0.5 * Ω * σx
+    U = expm(-1j * t * H)
+    ψ = U @ up
+    return |⟨down|ψ⟩|**2
+
+flip_probability(2.0, 0.5)
+sin(0.5)**2
