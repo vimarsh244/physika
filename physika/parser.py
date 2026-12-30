@@ -2,6 +2,7 @@ from typing import Any
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
 from physika.utils.parser_utils import find_indexed_arrays
+from physika.utils.syntax_errors import unexpected_token
 import sys
 from pathlib import Path
 from physika.elf import REGISTRY
@@ -1591,10 +1592,7 @@ def p_args_multi(p):
 
 
 def p_error(p):
-    if p:
-        raise SyntaxError(f"Syntax error at '{p.value}'")
-    else:
-        raise SyntaxError("Syntax error at EOF")
+    raise unexpected_token(p, lexer_mod.lexer.lexer.lexdata)
 
 
 def p_solve_conds(p):
