@@ -118,20 +118,20 @@ def make_parser_rules():
         p[0] = ("indexN", p[1], p[3])
 
     def p_for_statement_index_assign(p):
-        """for_statement : ID LBRACKET ID RBRACKET EQUALS func_expr NEWLINE"""
+        """for_statement : ID LBRACKET func_expr RBRACKET EQUALS func_expr NEWLINE"""  # noqa: E501
         # 1-D Indexed assignment inside top-level for-body
         # Example:
         #   for i:ℕ(epochs):
         #       loss_history[epoch] = loss
         # Parameters:
         #   p[1] - array name
-        #   p[3] - index variable
+        #   p[3] - index expression
         #   p[6] - right-hand side expression
 
         p[0] = (
             "for_index_assign_nd",
             p[1],
-            [("index_item", ("var", p[3]))],
+            [("index_item", p[3])],
             p[6],
         )
 

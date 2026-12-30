@@ -128,39 +128,30 @@ def expr_imaginary(node: Any,
     """
     Infer the type of the imaginary unit ``i``.
 
-    Inside ``for i : Fin(n)`` body ``i`` is bound as a loop index (``ℝ``). But
-    at the top level it is the imaginary unit ``ℂ``.
+    An ``i`` that names a variable is a ``("var", "i")`` node, see
+    ``resolve_imaginary``.
 
     Parameters
     ----------
     node : tuple
         AST node ``("imaginary",)``.
     ctx : ExprContext
-        Current inference context.  When ``"i"`` is present in ``ctx.env``
-        the loop variable shadows the imaginary unit.
+        Current inference context.
 
     Returns
     -------
     tuple[Type, Substitution]
-        ``(T_REAL, ctx.s)`` when ``"i"`` is a live loop variable;
-        ``(T_COMPLEX, ctx.s)`` otherwise.
+        Always ``(T_COMPLEX, ctx.s)``.
 
     Examples
     --------
-    >>> from physika.utils.infer_expr import ExprContext, expr_imaginary, T_REAL, T_COMPLEX
+    >>> from physika.utils.infer_expr import ExprContext, expr_imaginary
     >>> from physika.utils.types import Substitution
     >>> ctx = ExprContext({}, Substitution(), {}, {}, [].append)
     >>> t, _= expr_imaginary(("imaginary",), ctx)
     >>> t
     ℂ
-    >>> ctx_loop = ExprContext({"i": T_REAL}, Substitution(), {}, {}, [].append)  # noqa: E501
-    >>> t, _= expr_imaginary(("imaginary",), ctx_loop)  # loop var shadows ℂ
-    >>> t
-    ℝ
     """
-    if "i" in ctx.env:
-        # Loop variable shadows the imaginary unit inside for-expr bodies.
-        return ctx.s.apply(ctx.env["i"]), ctx.s
     return T_COMPLEX, ctx.s
 
 

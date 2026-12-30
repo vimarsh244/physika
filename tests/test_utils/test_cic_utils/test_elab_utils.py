@@ -942,7 +942,7 @@ class TestTryElaborateIndexWriteLoop:
         elab, arr_fv = elab.with_local("arr", vec_ty)
         elab, dst_fv = elab.with_local("dst", vec_ty)
         loop_body = [("loop_index_assign_nd", "dst",
-                      [("index_item", ("imaginary", ))], ("num", 2.0))]
+                      [("index_item", ("var", "i"))], ("num", 2.0))]
         name, result = try_elaborate_index_write_loop("i", loop_body, {
             "arr": arr_fv,
             "dst": dst_fv
@@ -959,8 +959,8 @@ class TestTryElaborateIndexWriteLoop:
         vec_ty = App(App(Const("Vec", ()), _REAL_CONST), Lit(3))
         elab, arr_fv = elab.with_local("arr", vec_ty)
         loop_body = [("loop_index_assign_nd", "arr", [
-            ("index_item", ("imaginary", ))
-        ], ("index", "arr", ("imaginary", )))]
+            ("index_item", ("var", "i"))
+        ], ("index", "arr", ("var", "i")))]
         assert try_elaborate_index_write_loop("i", loop_body, {"arr": arr_fv},
                                               elab, []) is None
 

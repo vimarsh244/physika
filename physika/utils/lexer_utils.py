@@ -13,6 +13,10 @@ _MANGLE = {
     },
 }
 
+# ASCII spelling of the scalar types, which has this meaning only in the
+# position of a type
+ASCII_TYPES = {"R": "ℝ", "Z": "ℤ", "N": "ℕ"}
+
 
 def mangle_identifier(name: str) -> str:
     """
