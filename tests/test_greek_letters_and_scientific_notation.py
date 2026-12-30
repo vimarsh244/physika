@@ -359,3 +359,16 @@ class TestNameCollisions:
         with pytest.raises(SyntaxError,
                            match="line 2.*module 'helpers', line 1"):
             run_phyk("from helpers import f\nL: ℝ = f(1.0)\n", main)
+
+
+def test_power_of_a_marked_name():
+    """``x̄²`` is the square of ``x̄``, in the program and in a class."""
+    ns = run_phyk("x̄: ℝ = 3.0\n"
+                  "y: ℝ = x̄² + x̄\n"
+                  "class A:\n"
+                  "    m̂: ℝ\n"
+                  "    def f(): ℝ:\n"
+                  "        return this.m̂² + m̂²\n"
+                  "z: ℝ = A(2.0).f()\n")
+    assert ns["y"] == 12.0
+    assert ns["z"] == 8.0

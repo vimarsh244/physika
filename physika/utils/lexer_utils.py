@@ -62,6 +62,8 @@ def without_power(name: str, suffix: str) -> str:
     >>> base = without_power(Name.written("x̄²", 3), "_sq")
     >>> base, base.spelling == "x̄"
     ('x_bar', True)
+    >>> without_power(Name.written("x_sq²", 3), "_sq")
+    'x_sq'
     >>> without_power("r_sq", "_sq"), without_power("r", "_sq")
     ('r', 'r')
     """
@@ -72,7 +74,8 @@ def without_power(name: str, suffix: str) -> str:
     written = name.spelling
     for char, (mangled, _) in POWERS.items():
         if mangled == suffix:
-            written = written.removesuffix(char).removesuffix(suffix)
+            written = written.removesuffix(
+                char if written.endswith(char) else suffix)
     return Name.written(written, name.line, name.module)
 
 
