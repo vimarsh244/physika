@@ -654,3 +654,17 @@ class TestNameClashes:
                         b=self.HELPER,
                         c="def f(x: ℝ): ℝ:\n    return x\n",
                         main="from b import f\nfrom c import f\n")
+
+    def test_power_written_as_superscript(self, tmp_path):
+        """``r²`` in a module is the square of the ``r`` of that module."""
+        ns = run_modules(tmp_path,
+                         c="r: ℝ = 3.0\n",
+                         b=("from c import r\n"
+                            "s: ℝ = 2.0\n"
+                            "a: ℝ = r² + s²\n"
+                            "def g(q: ℝ): ℝ:\n"
+                            "    return q² + a\n"),
+                         main=("from b import g\n"
+                               "s: ℝ = 5.0\n"
+                               "y: ℝ = g(1.0) + s²\n"))
+        assert ns["y"] == 39.0

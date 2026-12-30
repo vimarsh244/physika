@@ -7,6 +7,7 @@ import physika.runtime
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
 from physika.utils.ast_utils import ASTNode
+from physika.utils.lexer_utils import resolve_superscript_names
 from physika.utils.name_utils import (DECLARATIONS, Resolver, bound_names,
                                       changed_names, declared_names,
                                       names_used_by_definition,
@@ -141,10 +142,34 @@ class _Definition(NamedTuple):
     name: str
 
 
+def _resolve_powers(nodes: list, symbols: dict) -> list:
+    """
+    Read ``r²`` as a power of ``r`` where ``r`` is defined and ``r²`` is not.
+
+    ``build_unified_ast`` does this for the whole program, too late to see
+    that a definition using ``r²`` needs the ``r`` of its module.
+    """
+    imported = [("decl", name) for node in nodes
+                if isinstance(node, tuple) and node[0] == "import"
+                for name in node[2]]
+    kinds: dict[str, dict] = {"function": {}, "class": {}}
+    for name, entry in symbols.items():
+        if entry["type"] in kinds:
+            kinds[entry["type"]][name] = entry["value"]
+    program = imported + [node for node in nodes if node is not None]
+    resolve_superscript_names({
+        "program": program,
+        "functions": kinds["function"],
+        "classes": kinds["class"],
+    })
+    return program[len(imported):]
+
+
 class _Module:
     """The parsed definitions of one ``.phyk`` file."""
 
     def __init__(self, path: Path, nodes: list, symbols: dict) -> None:
+        nodes = _resolve_powers(nodes, symbols)
         self.path = path
         self.nodes = nodes
         self.assigned = bound_names(nodes)  # at the top level
