@@ -350,8 +350,8 @@ class TestMakeParserRules:
         # make_parser_rules returns a plain list
         assert isinstance(make_parser_rules(), list)
 
-        # Exactly 25 grammar rules
-        assert len(make_parser_rules()) == 25
+        # Exactly 26 grammar rules
+        assert len(make_parser_rules()) == 26
 
         # every item should be a callable p_ functino
         for rule in make_parser_rules():
