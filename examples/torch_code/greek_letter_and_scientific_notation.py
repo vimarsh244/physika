@@ -54,8 +54,8 @@ print(print(abs_v))
 v_expr = (z + 2)
 abs_v_expr = torch.abs(_math_tensor(v_expr))
 print(print(abs_v_expr))
-x̂ = 2.0
-ŷ = 3.0
-θ̂ = 4.0
-ẑ = ((x̂ + ŷ) + θ̂)
-print(print(ẑ))
+x_hat = 2.0
+y_hat = 3.0
+θ_hat = 4.0
+z_hat = ((x_hat + y_hat) + θ_hat)
+print(print(z_hat))
