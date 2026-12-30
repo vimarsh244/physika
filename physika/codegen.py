@@ -6,7 +6,6 @@ from physika.core.torch_lowering import (lower, lower_expr,
 from physika.core.environment import Environment
 from physika.core.expr import FVar, FVarId, Proj
 from physika.core.elab.dim_typespec import struct_field_names
-from physika.utils.ast_utils import UNARY_MATH
 from physika.utils.ast_utils import (ast_uses_solve, ast_uses_func,
                                      collect_grad_targets, generate_function,
                                      generate_statement, ast_uses_sympy,
@@ -25,8 +24,8 @@ def check_reserved_names(code: str) -> None:
     """
     Reject programs that redefine a name the generated code itself uses.
 
-    These are the names in ``DEVICE_HELPERS``, and ``torch`` and ``DEVICE`` where
-    generated code needs them.
+    These are the names in ``DEVICE_HELPERS``, and ``torch`` and ``DEVICE``
+    where generated code needs them.
 
     Parameters
     ----------

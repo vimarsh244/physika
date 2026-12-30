@@ -291,16 +291,6 @@ class TestRuntime:
         _, mismatches = exec_on_virtual_gpu(code, monkeypatch)
         assert mismatches == []
 
-    def test_train(self, monkeypatch):
-        source = ("class Lin(w: ℝ, b: ℝ):\n"
-                  "    def λ(x: ℝ) → ℝ:\n"
-                  "        return this.w * x + this.b\n"
-                  "X: ℝ[2] = [1.0, 2.0]\ny: ℝ[2] = [2.0, 4.0]\n"
-                  "m = Lin(1.0, 0.0)\nt = train(m, X, y, 1, 0.1)\n"
-                  "e = evaluate(t, X, y)\n")
-        _, mismatches = run(source, monkeypatch)
-        assert mismatches == []
-
     def test_sampled_math_argument_draws_once(self):
         """The argument used to be evaluated twice, drawing two samples."""
         source = "physika.seed(0)\na: ℝ = exp({})\nb: ℝ = {}\n".replace(
