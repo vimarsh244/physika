@@ -89,6 +89,18 @@ def test_eigh():
     assert type_errors(f"{HEAD}E, V = eigh(Y)\nx : ℝ[3] = E\n") != []
 
 
+@pytest.mark.parametrize("t", [0.05, 0.5, 3.0, 10.0])
+def test_expm_accuracy(t):
+    """Accurate to single precision, and differentiable."""
+    x = torch.tensor(t, requires_grad=True)
+    U = linalg.expm(-1j * x * torch.tensor(SX, dtype=torch.complex64))
+    assert U.dtype == torch.complex64
+    expected = np.cos(t) * np.eye(2) - 1j * np.sin(t) * SX
+    assert np.allclose(U.detach().numpy(), expected, rtol=0, atol=2e-7)
+    grad, = torch.autograd.grad(U[0, 0].real, x)
+    assert float(grad) == pytest.approx(-np.sin(t), abs=1e-6)
+
+
 def test_partial_trace():
     """Each subsystem of a product state is recovered."""
     rng = np.random.default_rng(0)

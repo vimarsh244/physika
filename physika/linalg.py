@@ -167,9 +167,14 @@ def expm(A: Any) -> torch.Tensor:
     """
     Return the matrix exponential.
 
-    ``expm(-1j * t * H)`` is the time evolution operator of ``H``.
+    ``expm(-1j * t * H)`` is the time evolution operator of ``H``. It is
+    computed in double precision, because the single precision version of
+    PyTorch has errors above 1e-5, which add up over the steps of an
+    evolution.
     """
-    return torch.linalg.matrix_exp(_square("expm", A))
+    A = _square("expm", A)
+    double = torch.complex128 if A.is_complex() else torch.float64
+    return torch.linalg.matrix_exp(A.to(double)).to(A.dtype)
 
 
 def eigvalsh(H: Any) -> torch.Tensor:
