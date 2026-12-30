@@ -774,6 +774,9 @@ def ast_to_torch_expr(node: ASTNode,
         list_arg_funcs = {
             "concat": "torch.cat",
         }
+        if func_name in ("sum", "mean") and len(arg_strs) == 2:
+            return f"torch.{func_name}({arg}, dim=int({arg_strs[1]}))"
+
         if func_name in UNARY_MATH:
             return f"torch.{func_name}(_math_tensor({arg}))"
 

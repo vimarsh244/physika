@@ -4,6 +4,7 @@ from physika.utils.types import (Substitution, Type, TVar, TDim, TTensor,
                                  T_COMPLEX, TList, new_dim)
 from physika.utils.ast_utils import ASTNode
 from physika.elf import REGISTRY
+from physika import mathlib
 
 
 class ExprContext:
@@ -964,6 +965,51 @@ def expr_neg(node: Any,
                       ctx.add_error)
 
 
+def reduced_type(t: Optional[Type], axis: Any,
+                 add_error: Callable[[str], None]) -> Optional[Type]:
+    """
+    Type of a tensor after a sum or mean over one axis.
+
+    Parameters
+    ----------
+    t : Type or None
+        Type of the tensor.
+    axis : ASTNode
+        The axis. The result is unknown if it is not a constant.
+    add_error : callable
+        Receives an error if the tensor does not have the axis.
+
+    Returns
+    -------
+    Type or None
+        The type without the axis.
+
+    Examples
+    --------
+    >>> from physika.utils.infer_expr import reduced_type
+    >>> from physika.utils.types import TTensor
+    >>> A = TTensor(((2, "invariant"), (3, "invariant")))
+    >>> reduced_type(A, ("num", 0), print)
+    ℝ[3]
+    >>> reduced_type(TTensor(((2, "invariant"),)), ("num", 0), print)
+    ℝ
+    >>> reduced_type(A, ("num", 2), print)
+    Axis 2 is out of range for ℝ[2,3]
+    """
+    sign = 1
+    if isinstance(axis, tuple) and axis[0] == "neg":
+        sign, axis = -1, axis[1]
+    if not isinstance(t, TTensor) or axis[0] != "num":
+        return None
+    k = sign * int(axis[1])
+    if not -len(t.dims) <= k < len(t.dims):
+        add_error(f"Axis {k} is out of range for {t!r}")
+        return None
+    dims = list(t.dims)
+    del dims[k]
+    return TTensor(tuple(dims), t.dtype) if dims else TScalar(t.dtype)
+
+
 def expr_call(node: Any,
               ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
     """
@@ -1045,7 +1091,11 @@ def expr_call(node: Any,
                 return T_REAL, s
         return arg, s
 
-    if func_name in ("sum"):
+    if func_name in ("sum", "mean") and len(arg_types) == 2:
+        # the sum over one axis has the other axes
+        summed = arg_types[0] and s.apply(arg_types[0])
+        return reduced_type(summed, args[1], ctx.add_error), s
+    if func_name == "sum":
         return T_REAL, s
     if func_name == "grad":
         # TODO: We should add support to get the tangent space type (e.g. Tₓ)
@@ -1105,6 +1155,16 @@ def expr_call(node: Any,
 
                     ret_type = from_typespec(lambda_info.get("return_type"))
                     return ret_type, s
+    if func_name in mathlib.TYPE_RULES:
+        arity = mathlib.ARITY.get(func_name, (1, ))
+        if len(args) not in arity:
+            expected = " or ".join(map(str, arity))
+            ctx.add_error(f"Function '{func_name}' expects {expected} "
+                          f"args, got {len(args)}")
+            return None, s
+        types = [s.apply(t) if t is not None else None for t in arg_types]
+        return mathlib.TYPE_RULES[func_name](types, args, s), s
+
     # Unknown call
     return None, s
 
