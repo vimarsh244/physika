@@ -4,7 +4,7 @@ from physika.utils.types import (Substitution, Type, TVar, TDim, TTensor,
                                  T_COMPLEX, TList, new_dim)
 from physika.utils.ast_utils import ASTNode
 from physika.elf import REGISTRY
-from physika import mathlib
+from physika import linalg, mathlib
 
 
 class ExprContext:
@@ -260,6 +260,16 @@ def expr_array(node: Any,
                              ctx.add_error)
         elem_types.append(et)
 
+    # A real number is a complex number, so ``[0.0, 1j]`` is an array of ℂ.
+    dtype = "ℝ"
+    if any(getattr(t, "dtype", t) in (T_COMPLEX, "ℂ") for t in elem_types):
+        dtype = "ℂ"
+        elem_types = [
+            T_COMPLEX if t in (T_REAL, T_NAT) else
+            TTensor(t.dims, "ℂ") if isinstance(t, TTensor) else t
+            for t in elem_types
+        ]
+
     # Unify element types pairwise to find a common type for the whole array.
     base = elem_types[0]
     for i, et in enumerate(elem_types[1:], 1):
@@ -273,8 +283,8 @@ def expr_array(node: Any,
     n = len(elements)
     # For a nested array, prepend the outer length as a new leading dimension.
     if isinstance(base, TTensor):
-        return TTensor(((n, "invariant"), ) + base.dims), cur
-    return make_tensor([n]), cur
+        return TTensor(((n, "invariant"), ) + base.dims, base.dtype), cur
+    return TTensor(((n, "invariant"), ), dtype), cur
 
 
 def expr_list(node: Any,
@@ -1155,15 +1165,17 @@ def expr_call(node: Any,
 
                     ret_type = from_typespec(lambda_info.get("return_type"))
                     return ret_type, s
-    if func_name in mathlib.TYPE_RULES:
-        arity = mathlib.ARITY.get(func_name, (1, ))
+    for module in (mathlib, linalg):
+        if func_name not in module.TYPE_RULES:
+            continue
+        arity = module.ARITY.get(func_name, (1, ))
         if len(args) not in arity:
             expected = " or ".join(map(str, arity))
             ctx.add_error(f"Function '{func_name}' expects {expected} "
                           f"args, got {len(args)}")
             return None, s
         types = [s.apply(t) if t is not None else None for t in arg_types]
-        return mathlib.TYPE_RULES[func_name](types, args, s), s
+        return module.TYPE_RULES[func_name](types, args, s), s
 
     # Unknown call
     return None, s
