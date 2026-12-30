@@ -1737,6 +1737,23 @@ ones: ``@`` does not multiply an array of ``ℝ`` by an array of ``ℂ``.
 The expectation value of a ``ℂ`` operator is a ``ℂ``. Use ``real`` before
 ``grad``, as in ``grad(real(⟨ψ|H|ψ⟩), θ)``.
 
+``std.quantum`` has common operators, with ℏ = 1: ``sigmax``, ``sigmay``,
+``sigmaz``, ``sigmam`` (lowering), ``destroy(n)``, ``site(A, k, n)`` for the
+operator ``A`` on spin ``k`` of ``n``, ``ising_chain(J, h, n)``,
+``heisenberg_chain(J, n)``, ``evolve(H, ψ, t)``, ``thermal_state(H, β)`` and
+``lindblad(H, L, γ, ρ)``. For the ground state of a chain:
+
+.. code-block:: text
+
+   from std.quantum import ising_chain, sigmaz, site
+   H = ising_chain(1.0, 0.5, 6)
+   E, V = eigh(H)
+   ψ0 = V[:, 0]
+   ⟨ψ0|site(sigmaz(), 0, 6) @ site(sigmaz(), 5, 6)|ψ0⟩
+
+A state of ``n`` spins has ``2**n`` components and an operator the square of
+that. The matrices are dense, so use up to about 12 spins.
+
 Expression and precision rules
 ------------------------------
 
