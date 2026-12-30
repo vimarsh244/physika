@@ -1,6 +1,7 @@
 import ply.lex as lex
 from ply.lex import TOKEN
 from physika.utils.lexer_utils import mangle_identifier
+from physika.utils.syntax_errors import syntax_error
 from string import ascii_lowercase, digits
 
 tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
@@ -189,7 +190,8 @@ def t_ID(t):
 
 
 def t_error(t):
-    raise SyntaxError(f"Illegal character '{t.value[0]}'")
+    raise syntax_error(f"Illegal character '{t.value[0]}'", t.lexer.lexdata,
+                       t.lexpos, t.value[0])
 
 
 _raw_lexer = lex.lex()

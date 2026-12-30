@@ -9,6 +9,7 @@ from physika.type_checker import TypeChecker
 from physika.utils.print_utils import print_type_check_results
 from physika.utils.ast_utils import build_unified_ast
 from physika.utils.import_manager import resolve_imports
+from physika.utils.syntax_errors import format_syntax_error
 
 from physika.core.elab.elab import Elab
 from physika.core.inductive import mk_builtin_env
@@ -26,8 +27,13 @@ def main():
         source = f.read()
 
     # Parse tokens to AST
-    local_program_ast = parser.parse(source, lexer=lexer)
-    local_program_ast = resolve_imports(local_program_ast, source_file_path)
+    try:
+        local_program_ast = parser.parse(source, lexer=lexer)
+        local_program_ast = resolve_imports(local_program_ast,
+                                            source_file_path)
+    except SyntaxError as error:
+        error.filename = error.filename or args[0]
+        sys.exit(format_syntax_error(error))
 
     physika_nodes = [s for s in local_program_ast]
 
