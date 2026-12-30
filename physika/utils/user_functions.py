@@ -19,8 +19,8 @@ from physika.utils.type_checker_utils import CODEGEN_FUNCTIONS, bound_names
 BUILTIN_NAMES = CODEGEN_FUNCTIONS | {
     # type checker, units and solver
     "tan", "tanh", "imag", "atan2", "len", "deriv", "d_dx", "D",
-    # training and plotting
-    "train", "evaluate", "simulate", "animate",
+    # plotting
+    "simulate", "animate",
     # constants of the CIC environment
     "cons", "Nat", "Int", "Bool", "Fin", "Vec", "Prod", "DimVec", "Quantity",
     "Real", "dim_mul", "dim_div", "dim_pow", "instOfNatNat", "instOfNatReal",

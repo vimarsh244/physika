@@ -172,22 +172,15 @@ x: ℝ = 3.0
 
 
 def test_runtime_is_not_affected(run):
-    """``train`` calls ``max``, which must be the one of Python."""
+    """``solve`` calls ``sorted``, which must stay the one of Python."""
     assert run("""
-class Net(w: ℝ):
-    def λ(x: ℝ) → ℝ:
-        return this.w * x
-    def loss(y: ℝ, t: ℝ) → ℝ:
-        return (y - t) ** 2.0
-def max(v: ℝ[n]): ℝ:
+def sorted(v: ℝ[n]): ℝ:
     return v[0]
-X: ℝ[2] = [1.0, 2.0]
-y: ℝ[2] = [2.0, 4.0]
-net: Net = Net(2.0)
-trained: Net = train(net, X, y, 1, 0.1)
-max([8.0, 9.0])
-""")[-1] == "8.0"
-    assert "max" not in vars(physika.runtime)
+sorted([8.0, 9.0])
+""") == ["8.0"]
+    assert "sorted" not in vars(physika.runtime)
+    x, = physika.runtime.solve("y = 2 * x", y=6.0)
+    assert x == 3.0
 
 
 module = """
