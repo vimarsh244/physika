@@ -186,6 +186,20 @@ Output::
 
    2.0 ∈ ℝ
 
+More branches follow with ``elif``. Conditions are joined with ``and``, ``or``
+and ``not``, which have the precedence of Python. A condition after ``and`` or
+``or`` is evaluated only if it matters.
+
+.. code-block:: text
+
+   def phase(t: ℝ, p: ℝ): ℝ:
+       if t < 273.15 and p > 611.0:
+           return 0.0
+       elif t < 373.15 or p > 101325.0:
+           return 1.0
+       else:
+           return 2.0
+
 
 Gradients
 ---------

@@ -614,7 +614,7 @@ def p_func_body_stmt_for(p):
 
 
 def p_condition_eq(p):
-    """condition : func_expr EQEQ func_expr"""
+    """comparison : func_expr EQEQ func_expr"""
     # Example:
     # left == right
     # Returns:
@@ -623,7 +623,7 @@ def p_condition_eq(p):
 
 
 def p_condition_neq(p):
-    """condition : func_expr NEQ func_expr"""
+    """comparison : func_expr NEQ func_expr"""
     # Example:
     # left != right
     # Returns:
@@ -632,7 +632,7 @@ def p_condition_neq(p):
 
 
 def p_condition_lt(p):
-    """condition : func_expr LT func_expr"""
+    """comparison : func_expr LT func_expr"""
     # Example:
     # left < right
     # Returns:
@@ -641,7 +641,7 @@ def p_condition_lt(p):
 
 
 def p_condition_gt(p):
-    """condition : func_expr GT func_expr"""
+    """comparison : func_expr GT func_expr"""
     # Example:
     # left > right
     # Returns:
@@ -650,7 +650,7 @@ def p_condition_gt(p):
 
 
 def p_condition_leq(p):
-    """condition : func_expr LEQ func_expr"""
+    """comparison : func_expr LEQ func_expr"""
     # Example:
     # left <= right
     # Returns:
@@ -659,7 +659,7 @@ def p_condition_leq(p):
 
 
 def p_condition_geq(p):
-    """condition : func_expr GEQ func_expr"""
+    """comparison : func_expr GEQ func_expr"""
     # Example:
     # left >= right
     # Returns:

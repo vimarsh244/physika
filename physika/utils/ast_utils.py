@@ -978,6 +978,9 @@ def condition_to_expr(cond: ASTNode,
     'n == 0.0'
     >>> condition_to_expr(("cond_lt", ("var", "x"), ("num", 1.0)))
     'x < 1.0'
+    >>> small = ("cond_lt", ("var", "x"), ("num", 1.0))
+    >>> condition_to_expr(("cond_and", ("cond_not", small), small))
+    '(not (x < 1.0)) and (x < 1.0)'
     """
     op_map = {
         "cond_eq": "==",
@@ -989,6 +992,13 @@ def condition_to_expr(cond: ASTNode,
     }
     cond_t = cast(tuple[Any, ...], cond)
     op = cond_t[0]
+    if op in ("cond_and", "cond_or", "cond_not"):
+        parts = [
+            f"({condition_to_expr(c, current_loop_var=current_loop_var)})"
+            for c in cond_t[1:]
+        ]
+        word = op[len("cond_"):]
+        return f"not {parts[0]}" if word == "not" else f" {word} ".join(parts)
     left = ast_to_torch_expr(cond_t[1], current_loop_var=current_loop_var)
     right = ast_to_torch_expr(cond_t[2], current_loop_var=current_loop_var)
     return f"{left} {op_map[op]} {right}"
