@@ -238,7 +238,6 @@ class TestNameCollisions:
 
     @pytest.mark.parametrize("first, second, name", [
         ("A\u0304", "A_bar", "A_bar"),
-        ("x²", "x_sq", "x_sq"),
         ("x\u0304\u0304", "x\u0304_bar", "x_bar_bar"),
         ("∂x", "partial_x", "partial_x"),
         ("𝘓", "L", "L"),
@@ -256,8 +255,8 @@ class TestNameCollisions:
         ("def 𝘓(θ: ℝ, ω: ℝ, L: ℝ): ℝ:\n"
          "    return 0.5 * L**2 * ω**2 + 9.81 * L * cos(θ)\n"
          "y: ℝ = 𝘓(0.0, 1.0, 2.0)\n", 21.62),
-        ("def f(x²: ℝ): ℝ:\n    return x²\n"
-         "def g(x_sq: ℝ): ℝ:\n    return x_sq\n"
+        ("def f(x̄: ℝ): ℝ:\n    return x̄\n"
+         "def g(x_bar: ℝ): ℝ:\n    return x_bar\n"
          "y: ℝ = f(1.0) + g(2.0)\n", 3.0),
         ("xᵢ: ℝ = 5.0\n"
          "def f(v: ℝ): ℝ:\n    xi: ℝ = v + 1.0\n    return xi\n"
@@ -265,11 +264,11 @@ class TestNameCollisions:
         ("def f(xᵢ: ℝ[L]): ℝ:\n    return xᵢ[0]\n"
          "𝘓: ℝ = 5.0\n"
          "y: ℝ = f([1.0, 2.0]) + 𝘓\n", 6.0),
-        ("class A:\n    x²: ℝ\n    def f(): ℝ:\n        return this.x²\n"
-         "class B:\n    x_sq: ℝ\n    def f(): ℝ:\n"
-         "        return this.x_sq\n"
+        ("class A:\n    x̄: ℝ\n    def f(): ℝ:\n        return this.x̄\n"
+         "class B:\n    x_bar: ℝ\n    def f(): ℝ:\n"
+         "        return this.x_bar\n"
          "a: A = A(1.0)\nb: B = B(2.0)\n"
-         "y: ℝ = a.f() + b.f() + a.x² + b.x_sq\n", 6.0),
+         "y: ℝ = a.f() + b.f() + a.x̄ + b.x_bar\n", 6.0),
         ("def 𝘓(x: ℝ): ℝ:\n    return 10.0 * x\n"
          "class P:\n    L: ℝ\n    def f(): ℝ:\n"
          "        return 𝘓(this.L)\n"
@@ -291,30 +290,31 @@ class TestNameCollisions:
             "xᵢ: ℝ = 1.0\n"
             "def f(v: ℝ): ℝ:\n    xi: ℝ = v\n    return xi + xᵢ\n",
             # the function would read the variable of the program
-            "x²: ℝ = 1.0\ndef f(v: ℝ): ℝ:\n    return v + x_sq\n",
-            "def h²(x: ℝ): ℝ:\n    return x\nh_sq: ℝ = 2.0\n",
-            "x²: ℝ = 1.0\nfor j: ℕ(2):\n    x_sq = 2.0\n",
+            "x̄: ℝ = 1.0\ndef f(v: ℝ): ℝ:\n    return v + x_bar\n",
+            "def h̄(x: ℝ): ℝ:\n    return x\nh_bar: ℝ = 2.0\n",
+            "x̄: ℝ = 1.0\nfor j: ℕ(2):\n    x_bar = 2.0\n",
             # one attribute, a member read without `this`, and an unknown field
-            "class A:\n    x²: ℝ\n    x_sq: ℝ\n    def f(): ℝ:\n"
-            "        return this.x²\n",
-            "class A:\n    x²: ℝ\n    def f(): ℝ:\n        return this.x_sq\n",
-            "class A:\n    x²: ℝ\n    def f(): ℝ:\n        return x_sq\n",
+            "class A:\n    x̄: ℝ\n    x_bar: ℝ\n    def f(): ℝ:\n"
+            "        return this.x̄\n",
+            "class A:\n    x̄: ℝ\n    def f(): ℝ:\n"
+            "        return this.x_bar\n",
+            "class A:\n    x̄: ℝ\n    def f(): ℝ:\n        return x_bar\n",
             # inside the method, the parameter would be read as the field
-            "class A:\n    x²: ℝ\n    def f(x_sq: ℝ): ℝ:\n"
-            "        return this.x² + x_sq\n",
-            "class A:\n    x²: ℝ\n    def f(): ℝ:\n        return this.x²\n"
-            "a: A = A(1.0)\na.x_sq\n",
+            "class A:\n    x̄: ℝ\n    def f(x_bar: ℝ): ℝ:\n"
+            "        return this.x̄ + x_bar\n",
+            "class A:\n    x̄: ℝ\n    def f(): ℝ:\n        return this.x̄\n"
+            "a: A = A(1.0)\na.x_bar\n",
         ])
     def test_shared_scope(self, src):
         with pytest.raises(SyntaxError, match="are both compiled to"):
             run_phyk(src)
 
     def test_next_program_starts_clean(self):
-        run_phyk("x²: ℝ = 1.0\n")
-        run_phyk("x_sq: ℝ = 1.0\n")
+        run_phyk("x̄: ℝ = 1.0\n")
+        run_phyk("x_bar: ℝ = 1.0\n")
         with pytest.raises(SyntaxError):
-            run_phyk("x²: ℝ = 1.0\nx_sq: ℝ = 1.0\n")
-        run_phyk("x²: ℝ = 1.0\n")
+            run_phyk("x̄: ℝ = 1.0\nx_bar: ℝ = 1.0\n")
+        run_phyk("x̄: ℝ = 1.0\n")
 
     def test_lines_restart_for_each_program(self):
         parser.parse("a: ℝ = 1.0\nb: ℝ = 2.0\n", lexer=lexer)
@@ -322,12 +322,12 @@ class TestNameCollisions:
         assert ast[0][-1] == 1
 
     def test_attributes_are_separate(self):
-        # the field `x²` and the variable `x_sq` cannot be confused
-        src = ("class A:\n    x²: ℝ\n"
-               "    def f(y: ℝ): ℝ:\n        return this.x² + y\n"
+        # the field `x̄` and the variable `x_bar` cannot be confused
+        src = ("class A:\n    x̄: ℝ\n"
+               "    def f(y: ℝ): ℝ:\n        return this.x̄ + y\n"
                "a: A = A(1.0)\n"
-               "x_sq: ℝ = 5.0\n"
-               "y: ℝ = a.f(2.0) + a.x² + x_sq\n")
+               "x_bar: ℝ = 5.0\n"
+               "y: ℝ = a.f(2.0) + a.x̄ + x_bar\n")
         assert float(run_phyk(src)["y"]) == 9.0
 
     def test_square_in_solve_is_an_exponent(self):
@@ -339,15 +339,15 @@ class TestNameCollisions:
         (tmp_path / "helpers.phyk").write_text(
             "def 𝘓(x: ℝ): ℝ:\n    return x\n"
             "def f(x: ℝ): ℝ:\n    return 𝘓(x)\n"
-            "def h²(x: ℝ): ℝ:\n    return x\n"
-            "def g(x: ℝ): ℝ:\n    return h²(x)\n",
+            "def h̄(x: ℝ): ℝ:\n    return x\n"
+            "def g(x: ℝ): ℝ:\n    return h̄(x)\n",
             encoding="utf-8")
         main = str(tmp_path / "main.phyk")
 
         ns = run_phyk("from helpers import f\ny: ℝ = f(1.0)\n", main)
         assert float(ns["y"]) == 1.0
         # one definition, imported with the other spelling
-        ns = run_phyk("from helpers import h_sq, g\ny: ℝ = h_sq(g(1.0))\n",
+        ns = run_phyk("from helpers import h_bar, g\ny: ℝ = h_bar(g(1.0))\n",
                       main)
         assert float(ns["y"]) == 1.0
         # a local name does not reach it
@@ -372,3 +372,10 @@ def test_power_of_a_marked_name():
                   "z: ℝ = A(2.0).f()\n")
     assert ns["y"] == 12.0
     assert ns["z"] == 8.0
+
+
+def test_square_and_sq_are_one_variable():
+    ns = run_phyk("x²: ℝ = 2.0\n"
+                  "x_sq = x² + 1.0\n"
+                  "y: ℝ = x²\n")
+    assert ns["y"] == 3.0

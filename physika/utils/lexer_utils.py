@@ -71,12 +71,8 @@ def without_power(name: str, suffix: str) -> str:
         return name
     if not isinstance(name, Name):
         return name.removesuffix(suffix)
-    written = name.spelling
-    for char, (mangled, _) in POWERS.items():
-        if mangled == suffix:
-            written = written.removesuffix(
-                char if written.endswith(char) else suffix)
-    return Name.written(written, name.line, name.module)
+    return Name.written(name.spelling.removesuffix(suffix), name.line,
+                        name.module)
 
 
 def resolve_powers(node: Any, declared: set[str]) -> Any:
@@ -286,7 +282,8 @@ class Name(str):
     ----------
     spelling : str
         The name in the program, with combining marks (``Ā`` is ``A`` and
-        U+0304, however the file stores it).
+        U+0304, however the file stores it). ``x²`` is spelled ``x_sq``: a
+        program can write either for the same variable.
     line : int
         Line of this use.
     module : str
@@ -294,9 +291,9 @@ class Name(str):
 
     Examples
     --------
-    >>> name = Name.written("x²", 3)
+    >>> name = Name.written("m̂²", 3)
     >>> name, name.spelling, name.line
-    ('x_sq', 'x²', 3)
+    ('m_hat_sq', 'm̂_sq', 3)
     """
 
     spelling: str
@@ -308,6 +305,8 @@ class Name(str):
         """Build the name for an identifier found by the lexer."""
         name = cls(mangle_identifier(spelling))
         name.spelling = unicodedata.normalize("NFD", spelling)
+        for power, (suffix, _) in POWERS.items():
+            name.spelling = name.spelling.replace(power, suffix)
         name.line = line
         name.module = module
         return name

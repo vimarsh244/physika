@@ -1459,16 +1459,16 @@ A letter that Unicode also has with the mark built in, such as Ā (U+0100) or
 Names with the same renamed form
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``x²`` and ``x_sq`` both become ``x_sq`` in the generated Python code, and
+``x̄`` and ``x_bar`` both become ``x_bar`` in the generated Python code, and
 ``𝘓`` and ``L`` are one identifier to Python. Two such spellings in the same
 scope are rejected, as one would replace the other:
 
 .. code-block:: text
 
-   x² : ℝ = 1.0
-   x_sq : ℝ = 2.0
-   # SyntaxError: 'x²' (line 1) and 'x_sq' (line 2) are both compiled to
-   # 'x_sq'; use one spelling or rename one of them
+   x̄ : ℝ = 1.0
+   x_bar : ℝ = 2.0
+   # SyntaxError: 'x̄' (line 1) and 'x_bar' (line 2) are both compiled to
+   # 'x_bar'; use one spelling or rename one of them
 
 A function is a scope of its own, so a Lagrangian can have a length as its
 parameter:
@@ -1481,8 +1481,11 @@ parameter:
 It is an error if a function with a parameter or local variable ``L`` also calls
 ``𝘓``, because the call would reach the local ``L``. The definitions that
 imports bring in share the scope of the program. The fields and methods of a
-class are compared with each other, and with the names its methods use. ``p.x²``
-is rejected if the only classes with such a field call it ``x_sq``.
+class are compared with each other, and with the names its methods use. ``p.x̄``
+is rejected if the only classes with such a field call it ``x_bar``.
+
+``x²`` and ``x_sq`` are the exception: they are the same variable and can be
+mixed.
 
 
 Superscript notation

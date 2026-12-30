@@ -1,9 +1,10 @@
 """Reject two spellings of one generated name.
 
-``x²`` and ``x_sq`` both become ``x_sq`` in the generated code, and Python
+``x̄`` and ``x_bar`` both become ``x_bar`` in the generated code, and Python
 itself reads ``𝘓`` and ``L`` as one identifier (NFKC normalisation). If both
 are used where Python has one variable, one silently takes the place of the
-other. In separate scopes they do not meet, and both can be used.
+other. In separate scopes they do not meet, and both can be used. ``x²`` and
+``x_sq`` are not two spellings: they always mean the same variable.
 """
 
 from typing import Any, Iterable, Iterator, Optional
@@ -184,13 +185,13 @@ def check_names(unified_ast: dict[str, Any]) -> None:
     --------
     >>> from physika.utils.lexer_utils import Name
     >>> from physika.utils.name_check import check_names
-    >>> program = [("decl", Name.written("x²", 1), "ℝ", ("num", 1.0), 1),
-    ...            ("decl", Name.written("x_sq", 2), "ℝ", ("num", 2.0), 2)]
+    >>> program = [("decl", Name.written("x̄", 1), "ℝ", ("num", 1.0), 1),
+    ...            ("decl", Name.written("x_bar", 2), "ℝ", ("num", 2.0), 2)]
     >>> check_names({"functions": {}, "classes": {}, "program": program})
     Traceback (most recent call last):
         ...
-    SyntaxError: 'x²' (line 1) and 'x_sq' (line 2) are both compiled to \
-'x_sq'; use one spelling or rename one of them
+    SyntaxError: 'x̄' (line 1) and 'x_bar' (line 2) are both compiled to \
+'x_bar'; use one spelling or rename one of them
     """
     program = _Scope()
     classes = unified_ast["classes"]
