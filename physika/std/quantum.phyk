@@ -1,0 +1,78 @@
+# Operators of quantum mechanics, with ℏ = 1.
+# A state is a vector ℂ[d] and an operator a matrix ℂ[d, d].
+
+# ----------------------------
+# One spin
+# ----------------------------
+
+def sigmax(): ℂ[2, 2]:
+    σ : ℂ[2, 2] = [[0.0, 1.0], [1.0, 0.0]]
+    return σ
+
+def sigmay(): ℂ[2, 2]:
+    σ : ℂ[2, 2] = [[0.0, -1j], [1j, 0.0]]
+    return σ
+
+def sigmaz(): ℂ[2, 2]:
+    σ : ℂ[2, 2] = [[1.0, 0.0], [0.0, -1.0]]
+    return σ
+
+# |up⟩ → |down⟩
+def sigmam(): ℂ[2, 2]:
+    σ : ℂ[2, 2] = [[0.0, 0.0], [1.0, 0.0]]
+    return σ
+
+# ----------------------------
+# Harmonic oscillator, cut off at n levels
+# ----------------------------
+
+# a|k⟩ = √k |k-1⟩
+def destroy(n: ℕ): ℂ[n, n]:
+    a = 1j * zeros(n, n)
+    for k : ℕ(1, n):
+        a[k - 1, k] = sqrt(1.0 * k)
+    return a
+
+# ----------------------------
+# Chains of n spins
+# ----------------------------
+
+# The operator A on spin k, and the identity on the others
+def site(A: ℂ[2, 2], k: ℕ, n: ℕ): ℂ[d, d]:
+    return eye(2**k) ⊗ A ⊗ eye(2**(n - k - 1))
+
+# -J Σ σz_k σz_{k+1} - h Σ σx_k, with open ends
+def ising_chain(J: ℝ, h: ℝ, n: ℕ): ℂ[d, d]:
+    X = sigmax()
+    Z2 = sigmaz() ⊗ sigmaz()
+    H = -h * site(X, n - 1, n)
+    for k : ℕ(n - 1):
+        H = H - h * site(X, k, n)
+        H = H - J * (eye(2**k) ⊗ Z2 ⊗ eye(2**(n - k - 2)))
+    return H
+
+# J Σ (σx σx + σy σy + σz σz) / 4, with open ends
+def heisenberg_chain(J: ℝ, n: ℕ): ℂ[d, d]:
+    bond = sigmax() ⊗ sigmax() + sigmay() ⊗ sigmay() + sigmaz() ⊗ sigmaz()
+    H = 0.0 * eye(2**n)
+    for k : ℕ(n - 1):
+        H = H + 0.25 * J * (eye(2**k) ⊗ bond ⊗ eye(2**(n - k - 2)))
+    return H
+
+# ----------------------------
+# Time evolution and statistics
+# ----------------------------
+
+# exp(-iHt)|ψ⟩
+def evolve(H: ℂ[d, d], ψ: ℂ[d], t: ℝ): ℂ[d]:
+    U = expm(-1j * t * H)
+    return U @ ψ
+
+# exp(-βH) / Tr exp(-βH)
+def thermal_state(H: ℂ[d, d], β: ℝ): ℂ[d, d]:
+    ρ = expm(-β * H)
+    return ρ / trace(ρ)
+
+# dρ/dt = -i[H, ρ] + γ (LρL† - {L†L, ρ}/2)
+def lindblad(H: ℂ[d, d], L: ℂ[d, d], γ: ℝ, ρ: ℂ[d, d]): ℂ[d, d]:
+    return -1j * comm(H, ρ) + γ * (L @ ρ @ L† - 0.5 * acomm(L† @ L, ρ))

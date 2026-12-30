@@ -1,0 +1,39 @@
+# A transverse-field Ising chain and a qubit that decays
+
+from std.quantum import ising_chain, sigmaz, sigmam, site, evolve, lindblad
+
+# H = -J Σ σz σz - h Σ σx: ground state energy and gap of 6 spins
+H = ising_chain(1.0, 0.5, 6)
+E, V = eigh(H)
+E[0]
+E[1] - E[0]
+
+# The end spins of the ground state are correlated
+ψ0 = V[:, 0]
+C = site(sigmaz(), 0, 6) @ site(sigmaz(), 5, 6)
+⟨ψ0|C|ψ0⟩
+
+# All spins up, evolved for t = 1 under H
+up : ℂ[2] = [1.0, 0.0]
+ψ = up ⊗ up ⊗ up ⊗ up ⊗ up ⊗ up
+φ = evolve(H, ψ, 1.0)
+⟨φ|site(sigmaz(), 0, 6)|φ⟩
+# The energy is still -5
+real(⟨φ|H|φ⟩)
+
+# Spontaneous emission: the excited population decays as exp(-γt)
+def decay(γ: ℝ, t: ℝ, steps: ℕ): ℝ:
+    H = 0.5 * sigmaz()
+    L = sigmam()
+    ρ = |up⟩⟨up|
+    dt = t / steps
+    for k : ℕ(steps):
+        k1 = lindblad(H, L, γ, ρ)
+        k2 = lindblad(H, L, γ, ρ + 0.5 * dt * k1)
+        k3 = lindblad(H, L, γ, ρ + 0.5 * dt * k2)
+        k4 = lindblad(H, L, γ, ρ + dt * k3)
+        ρ = ρ + dt * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+    return real(⟨up|ρ|up⟩)
+
+decay(0.7, 2.0, 40)
+exp(-0.7 * 2.0)
