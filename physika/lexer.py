@@ -1,3 +1,4 @@
+import re
 import ply.lex as lex
 from ply.lex import TOKEN
 from physika.utils.lexer_utils import mangle_identifier
@@ -70,12 +71,6 @@ t_COMMA = r","
 t_NABLA = r"∇"
 t_SUMMATION = r"∑"
 t_PIPE = r"\|"
-
-
-def t_LAMBDA(t):
-    r"λ"
-    return t
-
 
 t_LPAREN = r"\("
 t_RPAREN = r"\)"
@@ -177,6 +172,9 @@ def t_ID(t):
         pos -= 1
     if pos and t.lexer.lexdata[pos - 1] == ".":
         t.type = "ID"
+    elif t.value == "λ" and re.search(r"(?<!\S)def$", t.lexer.lexdata[:pos]):
+        # The forward method of a class. Elsewhere `λ` is a name.
+        t.type = "LAMBDA"
     elif t.value in ("R", "Z", "N", "list", "string"):
         t.type = "TYPE"
         t.value = {"R": "ℝ", "Z": "ℤ", "N": "ℕ"}.get(t.value, t.value)
