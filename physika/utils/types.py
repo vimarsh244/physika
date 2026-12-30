@@ -634,6 +634,28 @@ class Substitution(dict):
         return result
 
 
+def mentions_complex(definition: Any) -> bool:
+    """
+    Whether a function or method uses the type ``ℂ``.
+
+    CIC has no complex numbers and elaborates ``ℂ`` as ``ℝ``, so what it
+    verifies about such a definition says nothing about ``ℂ`` against ``ℝ``.
+
+    Examples
+    --------
+    >>> from physika.utils.types import mentions_complex
+    >>> mentions_complex({"params": [("z", "ℂ")], "return_type": "ℝ"})
+    True
+    >>> mentions_complex({"params": [("x", "ℝ")], "return_type": "ℝ"})
+    False
+    """
+    if isinstance(definition, dict):
+        return any(map(mentions_complex, definition.values()))
+    if isinstance(definition, (tuple, list)):
+        return any(map(mentions_complex, definition))
+    return isinstance(definition, str) and definition == "ℂ"
+
+
 def check_function(
     name: str,
     fdef: dict,
@@ -824,7 +846,8 @@ def check_class(
     for method in methods:
 
         method_name = method.get("name")
-        if f"{name}.{method_name}" in skip_methods:
+        if (f"{name}.{method_name}" in skip_methods
+                and not mentions_complex(method)):
             # CIC verified
             continue
         method_params = method.get("params", [])
