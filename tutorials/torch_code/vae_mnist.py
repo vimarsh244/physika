@@ -12,7 +12,7 @@ from physika.runtime import phyk_array
 from physika.runtime import phyk_matmul
 
 # === Functions ===
-def tanh(z):
+def user__tanh(z):
     num = (torch.exp(phyk_math_arg(z)) - torch.exp(phyk_math_arg((-z))))
     denom = (torch.exp(phyk_math_arg(z)) + torch.exp(phyk_math_arg((-z))))
     res = (num / denom)
@@ -24,9 +24,6 @@ def sigmoid(z):
 
 def rand_array(n, m, μ):
     return phyk_stack([phyk_stack([(μ * torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample()) for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
-
-def zeros(n, m):
-    return phyk_stack([phyk_stack([0.0 for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
 # === Classes ===
 class Encoder(nn.Module):
@@ -43,7 +40,7 @@ class Encoder(nn.Module):
     def forward(self, x):
         this = self
         x = phyk_array(x)
-        he = tanh((phyk_matmul(x, self.We) + self.be))
+        he = user__tanh((phyk_matmul(x, self.We) + self.be))
         μ = (phyk_matmul(he, self.Wμ) + self.bμ)
         lv = (phyk_matmul(he, self.Wl) + self.bl)
         return (μ, lv)
@@ -76,7 +73,7 @@ class Decoder(nn.Module):
     def forward(self, z):
         this = self
         z = phyk_array(z)
-        hid = tanh((phyk_matmul(z, self.Wa) + self.ba))
+        hid = user__tanh((phyk_matmul(z, self.Wa) + self.ba))
         return sigmoid((phyk_matmul(hid, self.Wo) + self.bo))
 
     def update_params(self, lr, learnable_grads):

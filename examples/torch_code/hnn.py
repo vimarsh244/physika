@@ -20,7 +20,7 @@ def hamiltonian(x):
     H = (((p ** 2) / (2 * m)) + (((m * (ω ** 2)) * (q ** 2)) / 2))
     return H
 
-def tanh(x):
+def user__tanh(x):
     return ((torch.exp(phyk_math_arg(x)) - torch.exp(phyk_math_arg((-x)))) / (torch.exp(phyk_math_arg(x)) + torch.exp(phyk_math_arg((-x)))))
 
 def loss(pred, true, N=None):
@@ -47,7 +47,7 @@ class HamiltonianNet(nn.Module):
     def forward(self, x):
         this = self
         x = phyk_array(x).requires_grad_(True)
-        H = (phyk_matmul(self.W2, tanh((phyk_matmul(self.W1, x) + self.b1)))[int(0)] + self.b2)
+        H = (phyk_matmul(self.W2, user__tanh((phyk_matmul(self.W1, x) + self.b1)))[int(0)] + self.b2)
         partial_H_over_partial_x = compute_grad(H, x)
         partial_h_over_partial_q = partial_H_over_partial_x[int(0)]
         partial_h_over_partial_p = partial_H_over_partial_x[int(1)]
