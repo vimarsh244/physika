@@ -4,6 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _physika_index
 
 # === Functions ===
 def zero_1d_array(len):
@@ -18,7 +20,7 @@ def linspace(start, end, n):
     return x
 
 def tanh(x):
-    return ((torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) - torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))) / (torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x))) + torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))))
+    return ((torch.exp(_math_tensor(x)) - torch.exp(_math_tensor((0.0 - x)))) / (torch.exp(_math_tensor(x)) + torch.exp(_math_tensor((0.0 - x)))))
 
 def rk4_step(state, t, Δt, ode_func):
     k1 = ode_func(state)
@@ -36,7 +38,7 @@ def odesolver(ode_func, y0, Δt, timesteps):
     state = y0
     trajectory[int(0)] = state
     for i in range(int(1), int(n_times)):
-        current_t = timesteps[int((i - 1))]
+        current_t = timesteps[_physika_index((i - 1))]
         state = rk4_step(state, current_t, Δt, ode_func)
         trajectory[int(i)] = state
     return trajectory
@@ -54,7 +56,7 @@ def generate_dataset(y0, Δt, timesteps):
     state = y0
     trajectory[int(0)] = state
     for i in range(int(1), int(n_times)):
-        current_t = timesteps[int((i - 1))]
+        current_t = timesteps[_physika_index((i - 1))]
         state = rk4_step(state, current_t, Δt, damped_oscillator)
         trajectory[int(i)] = state
     return trajectory
@@ -63,7 +65,7 @@ def compute_vjps(z, a, model):
     z = detach_grad(z)
     a = detach(a)
     f_val = model(z)
-    scalar = torch.sum((a * f_val) if isinstance((a * f_val), torch.Tensor) else torch.tensor(float((a * f_val))))
+    scalar = torch.sum(_math_tensor((a * f_val)))
     parameter_list = [z, model.W1, model.B1, model.W2, model.B2]
     result = compute_grad(scalar, parameter_list)
     dadt = (-result[int(0)])
@@ -108,8 +110,8 @@ def rk4_step_adjoint(z, a, W1g, B1g, W2g, B2g, dt, model):
     return rk4_results
 
 def adjoint_solver(pred_traj, true_trajectory, Δt, n_steps, model):
-    z = pred_traj[int((n_steps - 1))]
-    a = (2 * (pred_traj[int((n_steps - 1))] - true_trajectory[int((n_steps - 1))]))
+    z = pred_traj[_physika_index((n_steps - 1))]
+    a = (2 * (pred_traj[_physika_index((n_steps - 1))] - true_trajectory[_physika_index((n_steps - 1))]))
     W1g = torch.zeros(int(n_neurons), int(2), device=DEVICE)
     B1g = torch.zeros(int(n_neurons), int(1), device=DEVICE)
     W2g = torch.zeros(int(2), int(n_neurons), device=DEVICE)
@@ -118,7 +120,7 @@ def adjoint_solver(pred_traj, true_trajectory, Δt, n_steps, model):
         aug_state = rk4_step_adjoint(z, a, W1g, B1g, W2g, B2g, (-Δt), model)
         z, a, W1g, B1g, W2g, B2g = aug_state
         idx = ((n_steps - 2) - i)
-        a = (a + (2 * (pred_traj[int(idx)] - true_trajectory[int(idx)])))
+        a = (a + (2 * (pred_traj[_physika_index(idx)] - true_trajectory[_physika_index(idx)])))
     results = [a, W1g, B1g, W2g, B2g]
     return results
 
@@ -162,7 +164,7 @@ class AdamOptimizer(nn.Module):
             self.v.copy_(((self.beta2 * self.v) + ((1.0 - self.beta2) * (grad ** 2))))
         m_hat = (self.m / (1.0 - (self.beta1 ** self.t)))
         v_hat = (self.v / (1.0 - (self.beta2 ** self.t)))
-        param_new = (param - ((self.lr * m_hat) / (torch.sqrt(v_hat if isinstance(v_hat, torch.Tensor) else torch.tensor(float(v_hat))) + self.eps)))
+        param_new = (param - ((self.lr * m_hat) / (torch.sqrt(_math_tensor(v_hat)) + self.eps)))
         return param_new
 
 # === Program ===
@@ -188,7 +190,7 @@ for i in range(int(0), int(epochs)):
     print(i)
     pred_traj = odesolver(model, y0, Δt, timesteps)
     diff = (pred_traj - true_trajectory)
-    loss = torch.mean((diff ** 2) if isinstance((diff ** 2), torch.Tensor) else torch.tensor(float((diff ** 2))))
+    loss = torch.mean(_math_tensor((diff ** 2)))
     a_t0, dW1, dB1, dW2, dB2 = adjoint_solver(pred_traj, true_trajectory, Δt, n_steps, model)
     with torch.no_grad():
       model.W1.copy_(adam_W1.step(model.W1, dW1))

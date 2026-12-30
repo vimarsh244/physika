@@ -4,6 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _physika_index
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -55,14 +57,14 @@ def ones_vector(n):
     return torch.stack([((0.0 * i) + 1.0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 def sigma(x):
-    return (1.0 / (1.0 + torch.exp((0.0 - x) if isinstance((0.0 - x), torch.Tensor) else torch.tensor(float((0.0 - x))))))
+    return (1.0 / (1.0 + torch.exp(_math_tensor((0.0 - x)))))
 
 def normalize_adj(A):
     sz = get_2d_array_num_rows(A)
     I = diag_matrix(ones_vector(sz))
     A_plus = (A + I)
     deg = torch.stack([get_sum_of_1d_array(A_plus[int(i)]) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    d_inv_sqrt = torch.stack([(1.0 / torch.sqrt(deg[int(i)] if isinstance(deg[int(i)], torch.Tensor) else torch.tensor(float(deg[int(i)])))) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    d_inv_sqrt = torch.stack([(1.0 / torch.sqrt(_math_tensor(deg[int(i)]))) for _fi_i in range(int(sz)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
     D = diag_matrix(d_inv_sqrt)
     return ((D @ A_plus) @ D)
 
@@ -72,7 +74,7 @@ def masked_graph_sum_pool(H, sz):
     for i in range(int(0), int(sz)):
         row = H[int(i)]
         for j in range(int(0), int(cols)):
-            result[int(j)] += row[int(j)]
+            result[int(j)] += row[_physika_index(j)]
     return result
 
 def mse(pred, target):

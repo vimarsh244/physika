@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -30,7 +31,7 @@ def solver(eps):
 
 def calculate_loss(eps):
     pred = solver(eps)
-    loss = torch.mean(((pred - true_values) ** 2) if isinstance(((pred - true_values) ** 2), torch.Tensor) else torch.tensor(float(((pred - true_values) ** 2))))
+    loss = torch.mean(_math_tensor(((pred - true_values) ** 2)))
     return loss
 
 # === Program ===

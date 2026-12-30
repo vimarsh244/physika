@@ -4,16 +4,17 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
 def torch_funcs_with_scalar_R(x):
-    result_sin = torch.sin(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
-    result_cos = torch.cos(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
-    result_exp = torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
-    result_sqrt = torch.sqrt(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
-    result_log = torch.log(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
-    result_abs = torch.abs(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
+    result_sin = torch.sin(_math_tensor(x))
+    result_cos = torch.cos(_math_tensor(x))
+    result_exp = torch.exp(_math_tensor(x))
+    result_sqrt = torch.sqrt(_math_tensor(x))
+    result_log = torch.log(_math_tensor(x))
+    result_abs = torch.abs(_math_tensor(x))
     return torch.stack([torch.as_tensor(result_sin), torch.as_tensor(result_cos), torch.as_tensor(result_exp), torch.as_tensor(result_sqrt), torch.as_tensor(result_log), torch.as_tensor(result_abs)])
 
 def check_diff_torch_funcs(x):
@@ -22,9 +23,9 @@ def check_diff_torch_funcs(x):
 
 def f(x):
     if x > 0:
-        return torch.cos(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
+        return torch.cos(_math_tensor(x))
     else:
-        return torch.sin(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
+        return torch.sin(_math_tensor(x))
 
 # === Program ===
 x = 1.0

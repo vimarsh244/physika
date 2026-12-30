@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -107,7 +108,7 @@ v_data = solver_salt(true_a)
 a_probe = torch.tensor(0.025, requires_grad=True)
 print(compute_grad(loss_hard, a_probe))
 print(compute_grad(loss_salt, a_probe))
-a_log = torch.log(0.04 if isinstance(0.04, torch.Tensor) else torch.tensor(float(0.04)))
+a_log = torch.log(_math_tensor(0.04))
 learning_rate = 0.004
 beta1 = 0.9
 beta2 = 0.999
@@ -117,7 +118,7 @@ v_adam = 0.0
 t_adam = 0.0
 epochs = 1
 for i in range(int(0), int(epochs)):
-    a_lin = torch.exp(a_log if isinstance(a_log, torch.Tensor) else torch.tensor(float(a_log)))
+    a_lin = torch.exp(_math_tensor(a_log))
     g = compute_grad(loss_salt, a_lin)
     g_log = (g * a_lin)
     t_adam = (t_adam + 1.0)
@@ -125,6 +126,6 @@ for i in range(int(0), int(epochs)):
     v_adam = ((beta2 * v_adam) + ((1.0 - beta2) * (g_log * g_log)))
     mhat = (m_adam / (1.0 - (beta1 ** t_adam)))
     vhat = (v_adam / (1.0 - (beta2 ** t_adam)))
-    a_log = (a_log - ((learning_rate * mhat) / (torch.sqrt(vhat if isinstance(vhat, torch.Tensor) else torch.tensor(float(vhat))) + eps_adam)))
-a_final = torch.exp(a_log if isinstance(a_log, torch.Tensor) else torch.tensor(float(a_log)))
+    a_log = (a_log - ((learning_rate * mhat) / (torch.sqrt(_math_tensor(vhat)) + eps_adam)))
+a_final = torch.exp(_math_tensor(a_log))
 print(print(a_final))

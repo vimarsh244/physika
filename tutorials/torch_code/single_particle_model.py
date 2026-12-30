@@ -4,7 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _physika_index
 
 # === Functions ===
 def zero_1d_array(len):
@@ -36,11 +38,11 @@ def clip_concentration(c_s, c_s_max):
     return c
 
 def tanh_scalar(z):
-    return ((torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) - torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z))))) / (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z))))))
+    return ((torch.exp(_math_tensor(z)) - torch.exp(_math_tensor((-z)))) / (torch.exp(_math_tensor(z)) + torch.exp(_math_tensor((-z)))))
 
 def ocp_negative(θ):
     x = clip_stoichiometry(θ)
-    return (((((1.9793 * torch.exp(((-39.3631) * x) if isinstance(((-39.3631) * x), torch.Tensor) else torch.tensor(float(((-39.3631) * x))))) + 0.2482) - (0.0909 * tanh_scalar((29.8538 * (x - 0.1234))))) - (0.04478 * tanh_scalar((14.9159 * (x - 0.2769))))) - (0.0205 * tanh_scalar((30.4444 * (x - 0.6103)))))
+    return (((((1.9793 * torch.exp(_math_tensor(((-39.3631) * x)))) + 0.2482) - (0.0909 * tanh_scalar((29.8538 * (x - 0.1234))))) - (0.04478 * tanh_scalar((14.9159 * (x - 0.2769))))) - (0.0205 * tanh_scalar((30.4444 * (x - 0.6103)))))
 
 def ocp_positive(θ):
     x = clip_stoichiometry(θ)
@@ -48,10 +50,10 @@ def ocp_positive(θ):
 
 def exchange_current(c_s_surface, c_s_max, k0):
     c_s = clip_concentration(c_s_surface, c_s_max)
-    return (k0 * torch.sqrt(((c_e * c_s) * (c_s_max - c_s)) if isinstance(((c_e * c_s) * (c_s_max - c_s)), torch.Tensor) else torch.tensor(float(((c_e * c_s) * (c_s_max - c_s))))))
+    return (k0 * torch.sqrt(_math_tensor(((c_e * c_s) * (c_s_max - c_s)))))
 
 def asinh_scalar(z):
-    return torch.log((z + torch.sqrt(((z ** 2) + 1.0) if isinstance(((z ** 2) + 1.0), torch.Tensor) else torch.tensor(float(((z ** 2) + 1.0))))) if isinstance((z + torch.sqrt(((z ** 2) + 1.0) if isinstance(((z ** 2) + 1.0), torch.Tensor) else torch.tensor(float(((z ** 2) + 1.0))))), torch.Tensor) else torch.tensor(float((z + torch.sqrt(((z ** 2) + 1.0) if isinstance(((z ** 2) + 1.0), torch.Tensor) else torch.tensor(float(((z ** 2) + 1.0))))))))
+    return torch.log(_math_tensor((z + torch.sqrt(_math_tensor(((z ** 2) + 1.0))))))
 
 def bv_overpotential(reaction_current, i0):
     z = (reaction_current / (2.0 * i0))
@@ -80,11 +82,11 @@ def particle_rhs(c, radius, diffusivity, j_out):
             dc[int(i)] = (((3.0 * diffusivity) * (c[int(1)] - c[int(0)])) / (dr ** 2))
         else:
             if i < last_cell:
-                outward_gradient = (((i + 1) ** 2) * (c[int((i + 1))] - c[int(i)]))
-                inward_gradient = ((i ** 2) * (c[int(i)] - c[int((i - 1))]))
+                outward_gradient = (((i + 1) ** 2) * (c[_physika_index((i + 1))] - c[int(i)]))
+                inward_gradient = ((i ** 2) * (c[int(i)] - c[_physika_index((i - 1))]))
                 dc[int(i)] = (((3.0 * diffusivity) * (outward_gradient - inward_gradient)) / ((dr ** 2) * shell_volume_factor))
             else:
-                diffusion_in = ((((i ** 2) * diffusivity) * (c[int(i)] - c[int((i - 1))])) / dr)
+                diffusion_in = ((((i ** 2) * diffusivity) * (c[int(i)] - c[_physika_index((i - 1))])) / dr)
                 dc[int(i)] = ((3.0 * (((-((i + 1) ** 2)) * j_out) - diffusion_in)) / (dr * shell_volume_factor))
     return dc
 
@@ -122,7 +124,7 @@ def spm_solver(ε_s_p, c_rate, substeps_per_sample, Δt):
         for substep in range(int(0), int(substeps_per_sample)):
             c_n = rk4_particle(c_n, radius_n, diffusivity_n, j_n, Δt)
             c_p = rk4_particle(c_p, radius_p, diffusivity_p, j_p, Δt)
-        voltage[int((sample + 1))] = terminal_voltage(c_n, c_p, ε_s_p, current)
+        voltage[_physika_index((sample + 1))] = terminal_voltage(c_n, c_p, ε_s_p, current)
     return voltage
 
 def validation_protocol_solver(ε_s_p, Δt):
@@ -136,7 +138,7 @@ def validation_protocol_solver(ε_s_p, Δt):
     second_transition = 17
     voltage[int(0)] = terminal_voltage(c_n, c_p, ε_s_p, current)
     for sample in range(int(0), int((validation_num_samples - 1))):
-        current = validation_current_a[int((sample + 1))]
+        current = validation_current_a[_physika_index((sample + 1))]
         j_n = negative_surface_flux(current)
         j_p = positive_surface_flux(current, ε_s_p)
         if sample != first_transition:
@@ -144,7 +146,7 @@ def validation_protocol_solver(ε_s_p, Δt):
                 for substep in range(int(0), int(validation_substeps_per_sample)):
                     c_n = rk4_particle(c_n, radius_n, diffusivity_n, j_n, Δt)
                     c_p = rk4_particle(c_p, radius_p, diffusivity_p, j_p, Δt)
-        voltage[int((sample + 1))] = terminal_voltage(c_n, c_p, ε_s_p, current)
+        voltage[_physika_index((sample + 1))] = terminal_voltage(c_n, c_p, ε_s_p, current)
     return voltage
 
 def rmse(a, b):
@@ -152,11 +154,11 @@ def rmse(a, b):
     n = get_1d_array_length(a)
     for i in range(int(0), int(n)):
         loss = loss + ((a[int(i)] - b[int(i)]) ** 2)
-    return torch.sqrt((loss / n) if isinstance((loss / n), torch.Tensor) else torch.tensor(float((loss / n))))
+    return torch.sqrt(_math_tensor((loss / n)))
 
 def calculate_loss(ε_fit):
     predicted = spm_solver(ε_fit, train_c_rate, train_substeps_per_sample, Δt)
-    return torch.mean(((predicted - dfn_train_voltage) ** 2) if isinstance(((predicted - dfn_train_voltage) ** 2), torch.Tensor) else torch.tensor(float(((predicted - dfn_train_voltage) ** 2))))
+    return torch.mean(_math_tensor(((predicted - dfn_train_voltage) ** 2)))
 
 # === Program ===
 faraday = 96485.33212
@@ -203,7 +205,7 @@ loss_history[int(0)] = (initial_train_rmse ** 2)
 for epoch in range(int(0), int(epochs)):
     g = compute_grad(calculate_loss, ε_s_p)
     ε_s_p = (ε_s_p - (learning_rate * g))
-    loss_history[int((epoch + 1))] = calculate_loss(ε_s_p)
+    loss_history[_physika_index((epoch + 1))] = calculate_loss(ε_s_p)
     learning_rate = (learning_rate * learning_rate_decay)
 fitted_train_voltage = spm_solver(ε_s_p, train_c_rate, train_substeps_per_sample, Δt)
 fitted_train_rmse = rmse(fitted_train_voltage, dfn_train_voltage)

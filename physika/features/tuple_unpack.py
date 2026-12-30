@@ -24,7 +24,7 @@ class TupleUnpackFeature(ELF):
     >>> from physika.features.tuple_unpack import TupleUnpackFeature
     >>> f = TupleUnpackFeature()
     >>> sorted(f.forward_rules().keys())
-    ['expr_list', 'loop_tuple_unpack', 'stmt_tuple_unpack']
+    ['expr_list', 'loop_tuple_unpack', 'stmt_tuple_unpack', 'tuple_return']
     >>> sorted(f.type_rules().keys())
     ['body_tuple_unpack', 'expr_list', 'loop_tuple_unpack', 'stmt_tuple_unpack', 'tuple_return']
     >>> len(f.parser_rules())
@@ -172,11 +172,13 @@ class TupleUnpackFeature(ELF):
 
     def forward_rules(self) -> dict:
         """
-        Three tags are handled:
+        Four tags are handled:
 
         - ``"expr_list"``: comma-separated RHS literal values, e.g.
           ``a, b = 1, 2``.  Each element is emitted independently and
           joined with ``", "``.
+        - ``"tuple_return"``: the values of ``return a, b``, emitted the
+          same way.
         - ``"loop_tuple_unpack"``: produced inside ``for k:`` bodies of
           functions and class methods.  Forwards ``current_loop_var`` so
           index expressions (``arr[k]``) resolve correctly.
@@ -192,8 +194,8 @@ class TupleUnpackFeature(ELF):
         Returns
         -------
         dict
-            ``{"expr_list": handler, "loop_tuple_unpack": handler,
-            "stmt_tuple_unpack": handler}``.
+            ``{"expr_list": handler, "tuple_return": handler,
+            "loop_tuple_unpack": handler, "stmt_tuple_unpack": handler}``.
 
         Examples
         --------
@@ -216,6 +218,9 @@ class TupleUnpackFeature(ELF):
             _, exprs = node
             return ", ".join(to_expr(e) for e in exprs)
 
+        def emit_tuple_return(node: Tuple, to_expr: Callable, **ctx) -> str:
+            return ", ".join(to_expr(e) for e in node[1:])
+
         def emit_loop_tuple_unpack(node: Tuple,
                                    to_expr: Callable,
                                    current_loop_var=None,
@@ -233,6 +238,7 @@ class TupleUnpackFeature(ELF):
 
         return {
             "expr_list": emit_expr_list,
+            "tuple_return": emit_tuple_return,
             "loop_tuple_unpack": emit_loop_tuple_unpack,
             "stmt_tuple_unpack": emit_stmt_tuple_unpack,
         }
@@ -289,6 +295,8 @@ class TupleUnpackFeature(ELF):
         def check_tuple_return(node: tuple, env: dict, s: Substitution,
                                func_env: dict, class_env: dict,
                                add_error: Callable, infer_expr: Callable):
+            # Only infers each value; ``check_tuple_return`` in infer_stmts
+            # compares them with the declared types.
             for expr in node[1:]:
                 _, s = infer_expr(expr, env, s, func_env, class_env, add_error)
             return None, s

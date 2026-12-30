@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -26,7 +27,7 @@ n = int(100)
 x = torch.distributions.Normal(μ, σ).rsample((int(n),))
 y_true = ((m_true * x) + b_true)
 y_pred = ((m_hat * x) + b_hat)
-loss = (torch.sum(((y_pred - y_true) ** 2) if isinstance(((y_pred - y_true) ** 2), torch.Tensor) else torch.tensor(float(((y_pred - y_true) ** 2)))) / n)
+loss = (torch.sum(_math_tensor(((y_pred - y_true) ** 2))) / n)
 print(loss)
 grad_mu = compute_grad(loss, μ)
 grad_sigma = compute_grad(loss, σ)
@@ -37,7 +38,7 @@ for step in range(int(0), int(300)):
     x = torch.distributions.Normal(μ, σ).rsample((int(n),))
     y_true = ((m_true * x) + b_true)
     y_pred = ((m_hat * x) + b_hat)
-    loss = (torch.sum(((y_pred - y_true) ** 2) if isinstance(((y_pred - y_true) ** 2), torch.Tensor) else torch.tensor(float(((y_pred - y_true) ** 2)))) / n)
+    loss = (torch.sum(_math_tensor(((y_pred - y_true) ** 2))) / n)
     grad_mu = compute_grad(loss, μ)
     grad_sigma = compute_grad(loss, σ)
     μ = (μ - (lr * grad_mu))
@@ -47,7 +48,7 @@ print(σ)
 x = torch.distributions.Normal(μ, σ).rsample((int(n),))
 y_true = ((m_true * x) + b_true)
 y_pred = ((m_hat * x) + b_hat)
-loss = (torch.sum(((y_pred - y_true) ** 2) if isinstance(((y_pred - y_true) ** 2), torch.Tensor) else torch.tensor(float(((y_pred - y_true) ** 2)))) / n)
+loss = (torch.sum(_math_tensor(((y_pred - y_true) ** 2))) / n)
 print(loss)
 z = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(10)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 print(z)

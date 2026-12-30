@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 
 # === Classes ===
 class Conv1d(nn.Module):
@@ -127,7 +128,7 @@ class FNO1d(nn.Module):
         pred = torch.as_tensor(pred, device=DEVICE).to(torch.get_default_dtype())
         label = torch.as_tensor(label, device=DEVICE).to(torch.get_default_dtype())
         diff = (pred - label)
-        return torch.mean((diff ** 2) if isinstance((diff ** 2), torch.Tensor) else torch.tensor(float((diff ** 2))))
+        return torch.mean(_math_tensor((diff ** 2)))
 
     def train(self, X, y, epochs, lr):
         this = self

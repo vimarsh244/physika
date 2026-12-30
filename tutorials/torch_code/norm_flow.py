@@ -4,6 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _physika_index
 
 # === Functions ===
 def len1d(x):
@@ -14,7 +16,7 @@ def len1d(x):
     return total
 
 def relu(x):
-    return ((x + torch.abs(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) * 0.5)
+    return ((x + torch.abs(_math_tensor(x))) * 0.5)
 
 def linear(x, W, b):
     in_dim = len1d(x)
@@ -42,7 +44,7 @@ def dequantize(x, d):
     return ((x + u) / 256.0)
 
 def log_pz(x, d):
-    return (torch.sum((((-0.5) * x) * x) if isinstance((((-0.5) * x) * x), torch.Tensor) else torch.tensor(float((((-0.5) * x) * x)))) - ((d * 0.5) * torch.log((2.0 * 3.14159265) if isinstance((2.0 * 3.14159265), torch.Tensor) else torch.tensor(float((2.0 * 3.14159265))))))
+    return (torch.sum(_math_tensor((((-0.5) * x) * x))) - ((d * 0.5) * torch.log(_math_tensor((2.0 * 3.14159265)))))
 
 def concat(a, b):
     la, lb = len1d(a), len1d(b)
@@ -75,7 +77,7 @@ class RealNVP(nn.Module):
         x2 = x[int(self.n):]
         s = linear(relu(linear(x1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
         m = linear(relu(linear(x1, self.W1_m, self.b1_m)), self.W2_m, self.b2_m)
-        return torch.cat([x1, ((torch.exp(s if isinstance(s, torch.Tensor) else torch.tensor(float(s))) * x2) + m)])
+        return torch.cat([x1, ((torch.exp(_math_tensor(s)) * x2) + m)])
 
     def coupling_inv(self, y):
         this = self
@@ -84,14 +86,14 @@ class RealNVP(nn.Module):
         y2 = y[int(self.n):]
         s = linear(relu(linear(y1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
         m = linear(relu(linear(y1, self.W1_m, self.b1_m)), self.W2_m, self.b2_m)
-        return torch.cat([y1, ((y2 - m) * torch.exp((-s) if isinstance((-s), torch.Tensor) else torch.tensor(float((-s)))))])
+        return torch.cat([y1, ((y2 - m) * torch.exp(_math_tensor((-s))))])
 
     def log_det(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
         x1 = x[:int(self.n)]
         s = linear(relu(linear(x1, self.W1_s, self.b1_s)), self.W2_s, self.b2_s)
-        return torch.sum(s if isinstance(s, torch.Tensor) else torch.tensor(float(s)))
+        return torch.sum(_math_tensor(s))
 
     def forward_z(self, x):
         this = self
@@ -152,7 +154,7 @@ class RealNVP(nn.Module):
         this = self
         num = torch.as_tensor(num, device=DEVICE).to(torch.get_default_dtype())
         len = torch.as_tensor(len, device=DEVICE).to(torch.get_default_dtype())
-        return ((num / (self.d * torch.log(2.0 if isinstance(2.0, torch.Tensor) else torch.tensor(float(2.0))))) + 8.0)
+        return ((num / (self.d * torch.log(_math_tensor(2.0)))) + 8.0)
 
     def update_params(self, lr, learnable_grads):
         this = self
@@ -180,7 +182,7 @@ train_X = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(
 test_X = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(28)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(28)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(11)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 len_train, len_test = 10, 11
 d, h, n = 784, 128, 392
-s1, s2 = torch.sqrt((2.0 / n) if isinstance((2.0 / n), torch.Tensor) else torch.tensor(float((2.0 / n)))), (torch.sqrt((2.0 / h) if isinstance((2.0 / h), torch.Tensor) else torch.tensor(float((2.0 / h)))) * 0.01)
+s1, s2 = torch.sqrt(_math_tensor((2.0 / n))), (torch.sqrt(_math_tensor((2.0 / h))) * 0.01)
 W1_s = torch.stack([torch.distributions.Normal(0.0, s1).rsample((int(n),)) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 W1_m = torch.stack([torch.distributions.Normal(0.0, s1).rsample((int(n),)) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 b1_s = torch.stack([(i * 0) for _fi_i in range(int(h)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
@@ -193,16 +195,16 @@ realnvp = RealNVP(W1_s, b1_s, W2_s, b2_s, W1_m, b1_m, W2_m, b2_m, n, d).to(DEVIC
 print(print(DEVICE))
 train_flat = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(d)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(len_train)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 for i in range(int(0), int(len_train)):
-    train_flat[int(i), :] = dequantize(flatten(train_X[int(i)], 28, 28), d)
+    train_flat[_physika_index(i), :] = dequantize(flatten(train_X[int(i)], 28, 28), d)
 test_flat = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(d)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(len_test)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 for i in range(int(0), int(len_test)):
-    test_flat[int(i), :] = dequantize(flatten(test_X[int(i)], 28, 28), d)
+    test_flat[_physika_index(i), :] = dequantize(flatten(test_X[int(i)], 28, 28), d)
 epochs = 1
 lr = 0.00015
 X = train_flat
 Y = test_flat
 losses = realnvp.train(X, epochs, lr, len_train)
-print(print(losses[int((-1))]))
+print(print(losses[_physika_index((-1))]))
 test_loss = realnvp.test(Y, len_test)
 print(print(test_loss))
 bits = realnvp.evaluate(test_loss, len_test)

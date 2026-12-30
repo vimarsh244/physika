@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from physika.utils.ast_utils import ASTNode
+from typing import Any
+
+from physika.utils.ast_utils import (ASTNode, _is_loop_var, declared_in,
+                                     subscript_parts, unknown_range)
+from physika.utils.macro_utils import subnodes
 
 
 def find_indexed_arrays(ast: ASTNode, loop_var: str) -> list[str]:
@@ -74,3 +78,127 @@ def find_indexed_arrays(ast: ASTNode, loop_var: str) -> list[str]:
 
     visit(ast)
     return arrays
+
+
+def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
+    """
+    Number of iterations of a loop written without a range, as an AST
+    expression.
+
+    It is the length of the axis ``loop_var`` indexes in the body: of the
+    first array indexed as ``arr[loop_var]``, or else of any axis of a
+    variable or field (``A[0, i]``, ``this.w[i]``).
+
+    Parameters
+    ----------
+    body : ASTNode
+        Loop body statements, or the body of a ``for i → expr`` expression.
+    loop_var : str
+        Loop variable name.
+
+    Returns
+    -------
+    ASTNode
+        ``("call", "len", [expr])`` node.
+
+    Raises
+    ------
+    SyntaxError
+        If nothing known before the loop is indexed by ``loop_var``.
+
+    Examples
+    --------
+    >>> from physika.utils.parser_utils import implicit_loop_end
+    >>> implicit_loop_end(("index", "x", ("var", "k")), "k")
+    ('call', 'len', [('var', 'x')])
+    >>> w = ("field_access", ("var", "this"), "w")
+    >>> implicit_loop_end(("chain_index", w, ("var", "k")), "k")
+    ('call', 'len', [('field_access', ('var', 'this'), 'w')])
+    >>> implicit_loop_end(("indexN", "A", [("index_item", ("num", 1)),
+    ...                                    ("index_item", ("var", "k"))]), "k")
+    ('call', 'len', [('chain_index', ('var', 'A'), ('num', 0))])
+    >>> implicit_loop_end(("var", "x"), "k")
+    Traceback (most recent call last):
+        ...
+    SyntaxError: cannot infer the range of loop variable 'k': no array is indexed by it, give a range as in `for k : ℕ(n)`
+    """  # noqa: E501
+    arrays = find_indexed_arrays(body, loop_var)
+    if arrays:
+        return ("call", "len", [("var", arrays[0])])
+
+    local = {loop_var} | declared_in(body)
+    reason = "no array is indexed by it"
+    for node in subnodes(body):
+        parts = subscript_parts(node)
+        if parts is None:
+            continue
+        base, indices = parts
+        root = base
+        while isinstance(root, tuple) and root[0] == "field_access":
+            root = root[1]
+        known = (isinstance(root, tuple) and root[0] == "var"
+                 and root[1] not in local)
+        for index in indices:
+            if index is not None and _is_loop_var(index, loop_var):
+                if known:
+                    return ("call", "len", [base])
+                # Computed in the loop, or a call that would run twice
+                reason = "it only indexes calls or values computed in the loop"
+            base = ("chain_index", base, ("num", 0))
+    raise unknown_range(loop_var, reason)
+
+
+class GrammarActionError(Exception):
+    """Carries a ``SyntaxError`` raised by a grammar action through PLY."""
+
+
+def surface_action_errors(parser: Any) -> None:
+    """
+    Make ``parser.parse`` raise the ``SyntaxError`` of a grammar action.
+
+    PLY takes a ``SyntaxError`` raised by an action as a request to start
+    error recovery. The tokens read so far are dropped without a message, and
+    the rest of the program runs without them.
+
+    Parameters
+    ----------
+    parser : ply.yacc.LRParser
+        Parser to modify in place.
+
+    Examples
+    --------
+    >>> from physika.lexer import lexer
+    >>> from physika.parser import parser
+    >>> src = "def f(x: ℝ): ℝ:\\n    y = for k → x\\n    return x\\n"
+    >>> lexer.lexer.lineno = 1
+    >>> parser.parse(src, lexer=lexer)
+    Traceback (most recent call last):
+        ...
+    SyntaxError: Line 2: cannot infer the range of loop variable 'k': no array is indexed by it, give a range as in `for k : ℕ(n)`
+    """  # noqa: E501
+
+    def guard(action):
+
+        def run(p):
+            try:
+                action(p)
+            except SyntaxError as e:
+                line = p.lineno(1)
+                prefix = f"Line {line}: " if line else ""
+                raise GrammarActionError(f"{prefix}{e}") from e
+
+        return run
+
+    for production in parser.productions:
+        if production.callable is not None:
+            production.callable = guard(production.callable)
+
+    ply_parse = parser.parse
+
+    def parse(*args, **kwargs):
+        try:
+            return ply_parse(*args, **kwargs)
+        except GrammarActionError as e:
+            raise SyntaxError(e.args[0]) from None
+
+    parser.parse = parse

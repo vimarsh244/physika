@@ -4,7 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _physika_index
 
 # === Functions ===
 def zero_1d_array(len):
@@ -45,13 +47,13 @@ def helmholtz_equation(u, j, k, m=None):
 
 def get_row_coeffs(j, k):
     e_left = zero_1d_array((n + 1))
-    e_left[int((j - 1))] = 1
+    e_left[_physika_index((j - 1))] = 1
     a = helmholtz_equation(e_left, j, k)
     e_center = zero_1d_array((n + 1))
-    e_center[int(j)] = 1
+    e_center[_physika_index(j)] = 1
     b = helmholtz_equation(e_center, j, k)
     e_right = zero_1d_array((n + 1))
-    e_right[int((j + 1))] = 1
+    e_right[_physika_index((j + 1))] = 1
     c = helmholtz_equation(e_right, j, k)
     return torch.stack([torch.as_tensor(a), torch.as_tensor(b), torch.as_tensor(c)])
 
@@ -64,16 +66,16 @@ def assemble_matrix(k, n):
         if (j - 1) == 0:
             b[int(j)] = (b[int(j)] - (c1 * u_x0))
         else:
-            A[int(j), int((j - 1))] = c1
+            A[int(j), _physika_index((j - 1))] = c1
         A[int(j), int(j)] = c2
         if (j + 1) == (n + 0):
             b[int(j)] = (b[int(j)] - (c3 * u_x1))
         else:
-            A[int(j), int((j + 1))] = c3
+            A[int(j), _physika_index((j + 1))] = c3
     A[int(0), int(0)] = 1
     b[int(0)] = u_x0
-    A[int(n), int(n)] = 1
-    b[int(n)] = u_x1
+    A[_physika_index(n), _physika_index(n)] = 1
+    b[_physika_index(n)] = u_x1
     results = [A, b]
     return results
 
@@ -123,16 +125,16 @@ def gaussian_solve(A, b):
     for i in range(int(0), int(a_row)):
         for c in range(int(0), int(a_col)):
             aug[int(i), int(c)] = A[int(i), int(c)]
-        aug[int(i), int(a_col)] = b[int(i)]
+        aug[int(i), _physika_index(a_col)] = b[int(i)]
     for i in range(int(0), int(a_row)):
         max_row = i
         for k in range(int((i + 1)), int(a_row)):
-            if torch.abs(aug[int(k), int(i)] if isinstance(aug[int(k), int(i)], torch.Tensor) else torch.tensor(float(aug[int(k), int(i)]))) > torch.abs(aug[int(max_row), int(i)] if isinstance(aug[int(max_row), int(i)], torch.Tensor) else torch.tensor(float(aug[int(max_row), int(i)]))):
+            if torch.abs(_math_tensor(aug[int(k), int(i)])) > torch.abs(_math_tensor(aug[_physika_index(max_row), int(i)])):
                 max_row = k
         pivot_row = zero_1d_array(new_col)
         displaced_row = zero_1d_array(new_col)
         for c in range(int(0), int(new_col)):
-            pivot_row[int(c)] = aug[int(max_row), int(c)]
+            pivot_row[int(c)] = aug[_physika_index(max_row), int(c)]
             displaced_row[int(c)] = aug[int(i), int(c)]
         aug_next = zero_2d_array(a_row, new_col)
         for row_idx in range(int(0), int(a_row)):
@@ -158,10 +160,10 @@ def gaussian_solve(A, b):
     x = zero_1d_array(a_col)
     for i in range(int(0), int(a_col)):
         idx = ((a_col - 1) - i)
-        total = aug[int(idx), int(a_col)]
+        total = aug[_physika_index(idx), _physika_index(a_col)]
         for j in range(int((idx + 1)), int(a_row)):
-            total = (total - (aug[int(idx), int(j)] * x[int(j)]))
-        solved_val = (total / aug[int(idx), int(idx)])
+            total = (total - (aug[_physika_index(idx), int(j)] * x[int(j)]))
+        solved_val = (total / aug[_physika_index(idx), _physika_index(idx)])
         x_next = zero_1d_array(a_col)
         for c in range(int(0), int(a_col)):
             if c == idx:

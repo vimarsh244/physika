@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _physika_index
 
 # === Functions ===
 def zero_1d_array(len):
@@ -71,18 +72,18 @@ def adjoint_grad(θ):
     I_array = states[int(1)]
     R_array = states[int(2)]
     m = get_1d_array_length(I_array)
-    s = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((I_array[int((m - 1))] - true_I[int((m - 1))]) / m)), torch.as_tensor(0.0)])
+    s = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((I_array[_physika_index((m - 1))] - true_I[_physika_index((m - 1))]) / m)), torch.as_tensor(0.0)])
     L = zero_1d_array(2)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 2) - i)
-        S = S_array[int(idx)]
-        I = I_array[int(idx)]
-        Rec = R_array[int(idx)]
+        S = S_array[_physika_index(idx)]
+        I = I_array[_physika_index(idx)]
+        Rec = R_array[_physika_index(idx)]
         state = torch.stack([torch.as_tensor(S), torch.as_tensor(I), torch.as_tensor(Rec)])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
         L = L + (s @ J_theta)
-        residual = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((I_array[int(idx)] - true_I[int(idx)]) / m)), torch.as_tensor(0.0)])
+        residual = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((I_array[_physika_index(idx)] - true_I[_physika_index(idx)]) / m)), torch.as_tensor(0.0)])
         s = (residual + (s @ J_state))
     return L
 
