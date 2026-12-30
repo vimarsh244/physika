@@ -1389,23 +1389,26 @@ def p_expr_term(p):
 def p_term_binop(p):
     """term : term TIMES power
             | term DIVIDE power
+            | term INTDIV power
             | term MOD power
             | term MATMUL power"""
-    # Binary operations using ``*``, ``/``, ``%``, ``@`` symbols,
+    # Binary operations using ``*``, ``/``, ``//``, ``%``, ``@`` symbols,
     # all left-associative at the same precedence level.
     # Example:
     #   a * b / c   ->   (a * b) / c
     #   a % b * c   ->   (a % b) * c
     # Parameters:
     #   p[1] - left term
-    #   p[2] - operator token ("*", "/", "%", "@")
+    #   p[2] - operator token ("*", "/", "//", "%", "@")
     #   p[3] - right factor
     # Returns:
-    #   ("mul" | "div" | "mod" | "matmul" , left, right)
+    #   ("mul" | "div" | "intdiv" | "mod" | "matmul" , left, right)
     if p[2] == "*":
         p[0] = ("mul", p[1], p[3])
     elif p[2] == "/":
         p[0] = ("div", p[1], p[3])
+    elif p[2] == "//":
+        p[0] = ("intdiv", p[1], p[3])
     elif p[2] == "%":
         p[0] = ("mod", p[1], p[3])
     else:  # @

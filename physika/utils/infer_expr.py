@@ -750,12 +750,13 @@ def expr_div(node: Any,
 
 def expr_mod(node: Any,
              ctx: ExprContext) -> Tuple[Optional[Type], Substitution]:
-    """Infer the result type of modulus ``t1 % t2``.
+    """Infer the result type of ``t1 % t2`` or of floor division ``t1 // t2``.
 
     Parameters
     ----------
     node: ASTNode
-        AST node of the form ``("mod", left_expr, right_expr)``.
+        AST node of the form ``("mod", left_expr, right_expr)`` or
+        ``("intdiv", left_expr, right_expr)``.
     ctx: ExprContext
         Current inference context.  ``ctx.s`` is threaded through both
         operand inferences and updated with any new unification bindings.
@@ -820,7 +821,7 @@ def expr_mod(node: Any,
             t1 = s.apply(t1)
         except TypeError:
             ctx.add_error(
-                f"Shape mismatch in mod: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
+                f"Shape mismatch in {node[0]}: {type_to_str(t1)} vs {type_to_str(t2)}"  # noqa: E501
             )
 
     return broadcast_op(t1, t2), s
@@ -1340,6 +1341,7 @@ EXPR_DISPATCH: dict = {
     "sub": expr_add_sub,
     "mul": expr_mul,
     "div": expr_div,
+    "intdiv": expr_mod,
     "mod": expr_mod,
     "matmul": expr_matmul,
     "pow": expr_pow,
