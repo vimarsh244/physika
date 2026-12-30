@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import phyk_params
 
 # === Functions ===
@@ -14,7 +15,7 @@ def sample_normal1D(x):
     return t
 
 def sample_normal2D(x):
-    t = torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    t = phyk_stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_i in range(int(x))])
     return t
 
 # === Program ===
@@ -51,9 +52,9 @@ y_true = ((m_true * x) + b_true)
 y_pred = ((m_hat * x) + b_hat)
 loss = (torch.sum(phyk_math_arg(((y_pred - y_true) ** 2))) / n)
 print(loss)
-z = torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_i in range(int(10)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+z = phyk_stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_i in range(int(10))])
 print(z)
-z_3d = torch.stack([torch.stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_j in range(int(5)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(10)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+z_3d = phyk_stack([phyk_stack([torch.distributions.Normal(*phyk_params(μ, σ)).rsample((int(2),)) for _fi_j in range(int(5))]) for _fi_i in range(int(10))])
 print(z_3d)
 x = 3
 y = sample_normal1D(x)

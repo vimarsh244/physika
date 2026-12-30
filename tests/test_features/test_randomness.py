@@ -677,11 +677,10 @@ class TestForwardRules:
             "z : ℝ[3, 3] = for i : ℕ(3) → ε : ℝ[3] ~ 𝒩(0.0, 1.0, 3)\n")
         code = from_ast_to_torch(ast, print_code=False)
         expected = (
-            "z = torch.stack(["
+            "z = phyk_stack(["
             "torch.distributions.Normal(*phyk_params(0.0, 1.0)).rsample((int(3),)) "  # noqa: E501
             # ε : ℝ[3] ~ 𝒩(0.0, 1.0, 3)
-            "for _fi_i in range(int(3)) "  # for i : ℕ(3)
-            "for i in [torch.tensor(float(_fi_i), device=DEVICE)]])")
+            "for _fi_i in range(int(3))])")  # for i : ℕ(3)
         assert expected in code
 
 

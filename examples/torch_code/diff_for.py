@@ -7,10 +7,12 @@ from physika.runtime import print
 from physika.runtime import compute_grad
 from physika.runtime import phyk_tensor
 from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
+from physika.runtime import phyk_range
 
 # === Functions ===
 def sum_for_expr(s):
-    return torch.sum(phyk_math_arg(torch.stack([(s * i) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
+    return torch.sum(phyk_math_arg(phyk_stack([(s * i) for _fi_i, i in phyk_range(0, int(4))])))
 
 def dot_with_arr(s):
     a3 = torch.tensor([1.0, 2.0, 3.0, 4.0], device=DEVICE)
@@ -33,13 +35,13 @@ def nested_sum(s):
     return result
 
 def scale_vec(x):
-    return torch.stack([(x * (i + 1)) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([(x * (i + 1)) for _fi_i, i in phyk_range(0, int(3))])
 
 def sq_vec(x):
-    return torch.stack([((x ** 2) * (i + 1)) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([((x ** 2) * (i + 1)) for _fi_i, i in phyk_range(0, int(4))])
 
 def cos_freqs(x):
-    return torch.stack([torch.cos(phyk_math_arg((x * (i + 1)))) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return phyk_stack([torch.cos(phyk_math_arg((x * (i + 1)))) for _fi_i, i in phyk_range(0, int(4))])
 
 def elementwise_sq(x, n=None):
     if n is None:
