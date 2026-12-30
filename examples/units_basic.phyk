@@ -14,9 +14,9 @@ a: ℝ ← [m, s**-2] = 2.0
 F : ℝ ← [m, kg, s**-2] = m * a
 F
 
-# An error should be reported
-F_bad_typed : ℝ ← [m, s**-2] = m * a
-F_bad_typed
+# A wrong unit is an error, and the program does not run:
+# F_bad_typed : ℝ ← [m, s**-2] = m * a
+#   unit mismatch for 'F_bad_typed': declared [m·s⁻²] but expression has unit [kg·m·s⁻²]
 
 # Example #2
 # Deriving time units from d = v * t equation

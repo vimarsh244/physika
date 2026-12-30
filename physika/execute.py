@@ -81,6 +81,9 @@ def main():
             skip_methods=resolved_methods,
         ).run()
         print_type_check_results(type_status)
+        if unit_errors:
+            print("The program was not run, because its units do not match.")
+            sys.exit(1)
 
     if not physika_nodes:
         return

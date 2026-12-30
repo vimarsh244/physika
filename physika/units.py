@@ -239,7 +239,10 @@ def infer_unit(expr: Any,
         if u is None:
             return None
         if isinstance(expr[2], tuple) and expr[2][0] == "num":
-            return unit_pow(u, expr[2][1])
+            n = expr[2][1]
+            if any(e * n != int(e * n) for e in u.values()):
+                return None  # e.g. x**0.5 for a length x
+            return {b: int(e * n) for b, e in u.items() if e * n != 0}
         return None
     if op == "call":
         fname, args = expr[1], expr[2]
@@ -749,10 +752,7 @@ def check_unit_decl_cic(
         else:
             # Fallback to non-CI unit inference
             inferred = infer_unit(expr, unit_env)
-            if inferred:
-                inferred_str = unit_to_str(inferred)
-            else:
-                "?"
+            inferred_str = unit_to_str(inferred) if inferred else "?"
         add_error(f"Line {lineno}: unit mismatch for '{name}': "
                   f"declared [{unit_to_str(annotated)}] "
                   f"but expression has unit [{inferred_str}].")
@@ -1186,6 +1186,110 @@ def check_func_dims(
               f"[{got_str}].")
 
 
+# Position of the value in the statements that declare no unit themselves
+_VALUE_INDEX = {"decl": 3, "assign": 2, "expr": 1}
+
+
+def check_call_units(node: Any, unit_env: Dict[str, Unit],
+                     functions: Dict[str, dict], func_sigs: Dict[str, Any],
+                     add_error: Callable[[str], None]) -> None:
+    """
+    Check the arguments of each call in ``node`` against the units that the
+    function declares for its parameters.
+
+    An argument without a unit is accepted, as in a declaration
+    ``x : ℝ ← [m] = 2.0``. So is one whose unit is unknown.
+
+    Parameters
+    ----------
+    node : ASTNode
+        Expression or statement to search for calls.
+    unit_env : dict
+        Units of the variables that are visible in ``node``.
+    functions : dict
+        Function name to AST definition.
+    func_sigs : dict
+        Function name to ``(param specs, return spec)``.
+    add_error : callable
+        Receives the error messages.
+
+    Examples
+    --------
+    >>> from physika.units import check_call_units
+    >>> kg = ("unit_typed", "ℝ", [("kg", 1)])
+    >>> functions = {"f": {"params": [("m", kg), ("k", "ℝ")]}}
+    >>> env = {"m": {"kg": 1}, "t": {"s": 1}}
+    >>> args = [("var", "m"), ("var", "t")]
+    >>> check_call_units(("call", "f", args), env, functions, {}, print)
+    >>> check_call_units(("call", "f", args[::-1]), env, functions, {}, print)
+    argument 'm' of 'f' is declared [kg] but the value has unit [s]
+    """
+    if isinstance(node, (tuple, list)):
+        for child in node:
+            check_call_units(child, unit_env, functions, func_sigs, add_error)
+    if not (isinstance(node, tuple) and len(node) >= 3 and node[0]
+            in ("call", "call_index", "body_call", "loop_call", "for_call")
+            and node[1] in functions):
+        return
+    for (name, spec), arg in zip(functions[node[1]]["params"], node[2]):
+        declared = local_annotation(spec)
+        if declared is None:
+            continue
+        try:
+            unit = infer_unit(arg, unit_env, func_sigs)
+        except UnitError as e:
+            add_error(f"argument '{name}' of '{node[1]}': {e}")
+            continue
+        if unit and unit != declared:
+            add_error(f"argument '{name}' of '{node[1]}' is declared "
+                      f"[{unit_to_str(declared)}] but the value has unit "
+                      f"[{unit_to_str(unit)}]")
+
+
+def check_body_call_units(name: str, func_def: dict,
+                          functions: Dict[str, dict], func_sigs: Dict[str,
+                                                                      Any],
+                          add_error: Callable[[str], None]) -> None:
+    """
+    Check the units of the arguments in each call that a function makes.
+
+    Parameters
+    ----------
+    name : str
+        Name of the function, for the messages.
+    func_def : dict
+        Its AST definition.
+    functions, func_sigs
+        See ``check_call_units``.
+    add_error : callable
+        Receives the error messages.
+
+    Examples
+    --------
+    >>> from physika.units import check_body_call_units
+    >>> kg, s = (("unit_typed", "ℝ", [(u, 1)]) for u in ("kg", "s"))
+    >>> f = {"params": [("m", kg)], "body": ("var", "m")}
+    >>> g = {"params": [("t", s)], "body": ("call", "f", [("var", "t")])}
+    >>> check_body_call_units("g", g, {"f": f, "g": g}, {}, print)
+    In function 'g': argument 'm' of 'f' is declared [kg] but the value has \
+unit [s]
+    """
+
+    def report(message: str) -> None:
+        add_error(f"In function '{name}': {message}")
+
+    env: Dict[str, Unit] = {}
+    for param, spec in func_def["params"]:
+        unit = local_annotation(spec)
+        if unit is not None:
+            env[param] = unit
+    for stmt in func_def.get("statements", []):
+        check_call_units(stmt, env, functions, func_sigs, report)
+        # Errors in the locals are reported by check_func_dims
+        thread_locals([stmt], env, func_sigs, name, lambda message: None)
+    check_call_units(func_def.get("body"), env, functions, func_sigs, report)
+
+
 def dim_analysis(unified_ast: Dict[str, Any], cic_env: Environment,
                  func_sigs: Dict[str, Any]) -> List[str]:
     """
@@ -1248,6 +1352,8 @@ def dim_analysis(unified_ast: Dict[str, Any], cic_env: Environment,
     for fname, fdef in funcs.items():
         check_func_dims(fname, fdef, cic_env, errors.append, func_dims,
                         func_sigs)
+    for fname, fdef in funcs.items():
+        check_body_call_units(fname, fdef, funcs, func_sigs, errors.append)
 
     unit_env: Dict[str, Unit] = {}
     unit_cic_env: Dict[str, Expr] = {}
@@ -1255,6 +1361,19 @@ def dim_analysis(unified_ast: Dict[str, Any], cic_env: Environment,
         if isinstance(stmt, tuple) and stmt and stmt[0] == "unit_decl":
             check_unit_decl_cic(stmt, unit_env, unit_cic_env, cic_env,
                                 errors.append)
+        if isinstance(stmt, tuple) and stmt:
+            found: List[str] = []
+            if stmt[0] in _VALUE_INDEX:
+                try:
+                    infer_unit(stmt[_VALUE_INDEX[stmt[0]]], unit_env,
+                               func_sigs)
+                except UnitError as e:
+                    found.append(str(e))
+            check_call_units(stmt, unit_env, funcs, func_sigs, found.append)
+            # the parser gives an expression statement the line number 0
+            known = isinstance(stmt[-1], int) and stmt[-1] > 0
+            line = f"Line {stmt[-1]}: " if known else ""
+            errors.extend(line + message for message in found)
         update_unit_env(stmt, unit_env, func_sigs)
         update_unit_cic_env(stmt, unit_cic_env, cic_env)
     return errors
