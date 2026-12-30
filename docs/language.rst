@@ -89,9 +89,10 @@ list
    simple_nested_list: list = [x, y]
    nested_list: list = [1, 2, x, [x, y]]
 
+The entries of a list may have different shapes, unlike those of an array.
 A parameter that receives a list must be declared ``list``. This includes
-``∇(L, params)`` for a list of parameters: the result is a list with one
-gradient per parameter.
+``∇(L, params)`` for a list of parameters, such as ``this.learnable_params``: the
+result is a list with one gradient per parameter.
 
 string
 ~~~~~~

@@ -4,9 +4,10 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
 from physika.runtime import atan2
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -17,7 +18,7 @@ def zero_array(length):
 def morse_model_potential(dissociation_eV, α_inverse_angstrom, equilibrium_angstrom):
     model_potential = zero_array(N_reference_points)
     for reference_index in range(int(0), int(N_reference_points)):
-        model_potential[int(reference_index)] = (dissociation_eV * ((1.0 - torch.exp(_math_tensor(((-α_inverse_angstrom) * (reference_bond_distance_angstrom[int(reference_index)] - equilibrium_angstrom))))) ** 2))
+        model_potential[int(reference_index)] = (dissociation_eV * ((1.0 - torch.exp(phyk_math_arg(((-α_inverse_angstrom) * (reference_bond_distance_angstrom[int(reference_index)] - equilibrium_angstrom))))) ** 2))
     return model_potential
 
 def morse_parameter_loss(dissociation_eV, α_inverse_angstrom, equilibrium_angstrom):
@@ -46,8 +47,8 @@ def adam(parameter, gradient_value, first_moment, second_moment, step, learning_
     new_second_moment = ((β_2 * second_moment) + ((1.0 - β_2) * (gradient_value ** 2)))
     corrected_first_moment = (new_first_moment / (1.0 - (β_1 ** step)))
     corrected_second_moment = (new_second_moment / (1.0 - (β_2 ** step)))
-    new_parameter = (parameter - ((learning_rate * corrected_first_moment) / (torch.sqrt(_math_tensor(corrected_second_moment)) + ε)))
-    return torch.stack([torch.as_tensor(new_parameter), torch.as_tensor(new_first_moment), torch.as_tensor(new_second_moment), torch.as_tensor((step + 1.0))])
+    new_parameter = (parameter - ((learning_rate * corrected_first_moment) / (torch.sqrt(phyk_math_arg(corrected_second_moment)) + ε)))
+    return phyk_stack([new_parameter, new_first_moment, new_second_moment, (step + 1.0)])
 
 def zero_matrix(rows, columns):
     values = torch.stack([torch.stack([((index + column_index) * 0.0) for _fi_column_index in range(int(columns)) for column_index in [torch.tensor(float(_fi_column_index), device=DEVICE)]]) for _fi_index in range(int(rows)) for index in [torch.tensor(float(_fi_index), device=DEVICE)]])
@@ -74,7 +75,7 @@ def dot_product(first, second, number):
 
 def normalize_vector(values, number):
     result = zero_array(number)
-    norm = torch.sqrt(_math_tensor(dot_product(values, values, number)))
+    norm = torch.sqrt(phyk_math_arg(dot_product(values, values, number)))
     for index in range(int(0), int(number)):
         result[int(index)] = (values[int(index)] / norm)
     return result
@@ -98,11 +99,11 @@ def jacobi_diagonalize():
     for rotation in range(int(0), int(jacobi_maximum_rotations)):
         jacobi_p = 0
         jacobi_q = 1
-        jacobi_largest = torch.abs(_math_tensor(projected_work_matrix[int(0), int(1)]))
+        jacobi_largest = torch.abs(phyk_math_arg(projected_work_matrix[int(0), int(1)]))
         for index in range(int(0), int(Krylov_dimension)):
             for column_index in range(int((index + 1)), int(Krylov_dimension)):
-                if torch.abs(_math_tensor(projected_work_matrix[int(index), int(column_index)])) > jacobi_largest:
-                    jacobi_largest = torch.abs(_math_tensor(projected_work_matrix[int(index), int(column_index)]))
+                if torch.abs(phyk_math_arg(projected_work_matrix[int(index), int(column_index)])) > jacobi_largest:
+                    jacobi_largest = torch.abs(phyk_math_arg(projected_work_matrix[int(index), int(column_index)]))
                     jacobi_p = index
                     jacobi_q = column_index
         if jacobi_converged_local == jacobi_not_converged:
@@ -110,8 +111,8 @@ def jacobi_diagonalize():
                 jacobi_converged_local = jacobi_converged
         if jacobi_largest > jacobi_tolerance:
             jacobi_angle = (0.5 * atan2((2.0 * projected_work_matrix[_physika_index(jacobi_p), _physika_index(jacobi_q)]), (projected_work_matrix[_physika_index(jacobi_q), _physika_index(jacobi_q)] - projected_work_matrix[_physika_index(jacobi_p), _physika_index(jacobi_p)])))
-            jacobi_cosine = torch.cos(_math_tensor(jacobi_angle))
-            jacobi_sine = torch.sin(_math_tensor(jacobi_angle))
+            jacobi_cosine = torch.cos(phyk_math_arg(jacobi_angle))
+            jacobi_sine = torch.sin(phyk_math_arg(jacobi_angle))
             jacobi_app = (projected_work_matrix[_physika_index(jacobi_p), _physika_index(jacobi_p)] + 0.0)
             jacobi_aqq = (projected_work_matrix[_physika_index(jacobi_q), _physika_index(jacobi_q)] + 0.0)
             jacobi_apq = (projected_work_matrix[_physika_index(jacobi_p), _physika_index(jacobi_q)] + 0.0)
@@ -165,9 +166,9 @@ mass_Cl = (mass_Cl_u * atomic_mass_unit)
 N_reference_points = 13
 reference_bond_distance_angstrom = torch.tensor([1.1, 1.2746, 1.6, 2.15, 2.65, 3.2, 3.75, 3.95, 4.25, 4.55, 4.8, 5.0, 5.3], device=DEVICE)
 reference_potential_eV = torch.tensor([0.68888, 0.0, 0.97847, 3.22469, 4.2397, 4.54743, 4.60134, 4.60678, 4.61086, 4.61274, 4.61355, 4.61396, 4.61434], device=DEVICE)
-learned_dissociation_energy_eV = torch.tensor(3.5, requires_grad=True)
-learned_α_inverse_angstrom = torch.tensor(1.5, requires_grad=True)
-learned_equilibrium_distance_angstrom = torch.tensor(1.35, requires_grad=True)
+learned_dissociation_energy_eV = torch.tensor(3.5, device=DEVICE, requires_grad=True)
+learned_α_inverse_angstrom = torch.tensor(1.5, device=DEVICE, requires_grad=True)
+learned_equilibrium_distance_angstrom = torch.tensor(1.35, device=DEVICE, requires_grad=True)
 dissociation_first_moment = 0.0
 dissociation_second_moment = 0.0
 α_first_moment = 0.0
@@ -182,9 +183,9 @@ learning_epochs = 1
 dissociation_gradient = 0.0
 α_gradient = 0.0
 equilibrium_gradient = 0.0
-dissociation_adam_result = torch.stack([torch.as_tensor(learned_dissociation_energy_eV), torch.as_tensor(0.0), torch.as_tensor(0.0), torch.as_tensor(optimizer_step)])
-α_adam_result = torch.stack([torch.as_tensor(learned_α_inverse_angstrom), torch.as_tensor(0.0), torch.as_tensor(0.0), torch.as_tensor(optimizer_step)])
-equilibrium_adam_result = torch.stack([torch.as_tensor(learned_equilibrium_distance_angstrom), torch.as_tensor(0.0), torch.as_tensor(0.0), torch.as_tensor(optimizer_step)])
+dissociation_adam_result = phyk_stack([learned_dissociation_energy_eV, 0.0, 0.0, optimizer_step])
+α_adam_result = phyk_stack([learned_α_inverse_angstrom, 0.0, 0.0, optimizer_step])
+equilibrium_adam_result = phyk_stack([learned_equilibrium_distance_angstrom, 0.0, 0.0, optimizer_step])
 loss_history = zero_array(learning_epochs)
 for epoch in range(int(0), int(learning_epochs)):
     dissociation_gradient = compute_grad(loss_with_respect_to_dissociation, learned_dissociation_energy_eV)
@@ -221,7 +222,7 @@ r_start = (r_min + grid_spacing)
 r_end = (r_max - grid_spacing)
 bond_distance = linspace(r_start, r_end, N_grid)
 distance_from_equilibrium = (bond_distance - equilibrium_distance)
-morse_exponential = torch.exp(_math_tensor(((-morse_α) * distance_from_equilibrium)))
+morse_exponential = torch.exp(phyk_math_arg(((-morse_α) * distance_from_equilibrium)))
 morse_difference = (1.0 - morse_exponential)
 potential_J = ((dissociation_energy_J * morse_difference) * morse_difference)
 potential_eV = (potential_J / electron_volt)
@@ -229,7 +230,7 @@ kinetic_coefficient_J = ((ℏ / grid_spacing) * (ℏ / ((2.0 * μ_HCl) * grid_sp
 kinetic_coefficient_eV = (kinetic_coefficient_J / electron_volt)
 trial_width = 2e-11
 gaussian_argument = (distance_from_equilibrium / trial_width)
-gaussian_envelope = torch.exp(_math_tensor(((-gaussian_argument) * gaussian_argument)))
+gaussian_envelope = torch.exp(phyk_math_arg(((-gaussian_argument) * gaussian_argument)))
 Krylov_basis = zero_matrix(Krylov_dimension, N_grid)
 H_Krylov = zero_matrix(Krylov_dimension, N_grid)
 projected_hamiltonian = zero_matrix(Krylov_dimension, Krylov_dimension)
@@ -257,7 +258,7 @@ for q_index in range(int(1), int(Krylov_dimension)):
             overlap = dot_product(Krylov_basis[int(lower)], candidate, N_grid)
             for index in range(int(0), int(N_grid)):
                 candidate[_physika_index(index)] = (candidate[int(index)] - (overlap * Krylov_basis[int(lower), int(index)]))
-    candidate_norm = torch.sqrt(_math_tensor(dot_product(candidate, candidate, N_grid)))
+    candidate_norm = torch.sqrt(phyk_math_arg(dot_product(candidate, candidate, N_grid)))
     for index in range(int(0), int(N_grid)):
         Krylov_basis[_physika_index(q_index), _physika_index(index)] = (candidate[int(index)] / candidate_norm)
 for q_index in range(int(0), int(Krylov_dimension)):
@@ -278,7 +279,7 @@ for n in range(int(0), int(N_levels)):
 normalization_factor = zero_array(N_levels)
 ψ = zero_matrix(N_levels, N_grid)
 for n in range(int(0), int(N_levels)):
-    normalization_factor[_physika_index(n)] = torch.sqrt(_math_tensor(integrate((ψ_raw[int(n)] * ψ_raw[int(n)]), grid_spacing, N_grid)))
+    normalization_factor[_physika_index(n)] = torch.sqrt(phyk_math_arg(integrate((ψ_raw[int(n)] * ψ_raw[int(n)]), grid_spacing, N_grid)))
     for index in range(int(0), int(N_grid)):
         ψ[_physika_index(n), _physika_index(index)] = (ψ_raw[int(n), int(index)] / normalization_factor[int(n)])
 transition_eV = (vibrational_energies_eV[int(1)] - vibrational_energies_eV[int(0)])

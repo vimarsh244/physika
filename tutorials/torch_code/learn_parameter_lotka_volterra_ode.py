@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -39,7 +40,7 @@ def f(state, θ):
     δ = θ[int(3)]
     dx = ((α * x) - ((β * x) * y))
     dy = ((-(γ * y)) + ((δ * x) * y))
-    return torch.stack([torch.as_tensor(dx), torch.as_tensor(dy)])
+    return phyk_stack([dx, dy])
 
 def rk4_step(state, θ):
     k1 = f(state, θ)
@@ -62,20 +63,20 @@ def solver(θ):
         x_array = append(x_array, x)
         y_array = append(y_array, y)
         state = results
-    return torch.stack([torch.as_tensor(x_array), torch.as_tensor(y_array)])
+    return phyk_stack([x_array, y_array])
 
 def adjoint_grad(θ):
     states = solver(θ)
     x_array = states[int(0)]
     y_array = states[int(1)]
     m = get_1d_array_length(x_array)
-    s = torch.stack([torch.as_tensor((2 * (x_array[_physika_index((m - 1))] - true_x[_physika_index((m - 1))]))), torch.as_tensor((2 * (y_array[_physika_index((m - 1))] - true_y[_physika_index((m - 1))])))])
+    s = phyk_stack([(2 * (x_array[_physika_index((m - 1))] - true_x[_physika_index((m - 1))])), (2 * (y_array[_physika_index((m - 1))] - true_y[_physika_index((m - 1))]))])
     L = zero_1d_array(4)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 1) - i)
         x = x_array[_physika_index(idx)]
         y = y_array[_physika_index(idx)]
-        state = torch.stack([torch.as_tensor(x), torch.as_tensor(y)])
+        state = phyk_stack([x, y])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
         L = L + (s @ J_theta)

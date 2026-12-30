@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -38,7 +39,7 @@ def f(state, θ):
     dS = (0.0 - ((beta * S) * I))
     dI = (((beta * S) * I) - (gamma * I))
     dR = (gamma * I)
-    return torch.stack([torch.as_tensor(dS), torch.as_tensor(dI), torch.as_tensor(dR)])
+    return phyk_stack([dS, dI, dR])
 
 def rk4_step(state, θ):
     k1 = f(state, θ)
@@ -64,7 +65,7 @@ def solver(θ):
         I_array = append(I_array, I)
         R_array = append(R_array, Rec)
         state = results
-    return torch.stack([torch.as_tensor(S_array), torch.as_tensor(I_array), torch.as_tensor(R_array)])
+    return phyk_stack([S_array, I_array, R_array])
 
 def adjoint_grad(θ):
     states = solver(θ)
@@ -72,18 +73,18 @@ def adjoint_grad(θ):
     I_array = states[int(1)]
     R_array = states[int(2)]
     m = get_1d_array_length(I_array)
-    s = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((I_array[_physika_index((m - 1))] - true_I[_physika_index((m - 1))]) / m)), torch.as_tensor(0.0)])
+    s = phyk_stack([0.0, ((I_array[_physika_index((m - 1))] - true_I[_physika_index((m - 1))]) / m), 0.0])
     L = zero_1d_array(2)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 2) - i)
         S = S_array[_physika_index(idx)]
         I = I_array[_physika_index(idx)]
         Rec = R_array[_physika_index(idx)]
-        state = torch.stack([torch.as_tensor(S), torch.as_tensor(I), torch.as_tensor(Rec)])
+        state = phyk_stack([S, I, Rec])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
         L = L + (s @ J_theta)
-        residual = torch.stack([torch.as_tensor(0.0), torch.as_tensor(((I_array[_physika_index(idx)] - true_I[_physika_index(idx)]) / m)), torch.as_tensor(0.0)])
+        residual = phyk_stack([0.0, ((I_array[_physika_index(idx)] - true_I[_physika_index(idx)]) / m), 0.0])
         s = (residual + (s @ J_state))
     return L
 

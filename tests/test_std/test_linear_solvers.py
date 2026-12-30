@@ -1,3 +1,4 @@
+from physika.runtime import DEVICE
 from tests.conftest import exec_phyk, run_phyk, type_errors
 import pytest
 import torch
@@ -29,43 +30,49 @@ class TestGaussianElimination:
         gaussian_solve = linear_solvers_ns["gaussian_solve"]
 
         # Simple 2x2 matrix
-        A = torch.tensor([[2, 1], [1, 3]], dtype=torch.float32)
-        b = torch.tensor([5, 8], dtype=torch.float32)
+        A = torch.tensor([[2, 1], [1, 3]], dtype=torch.float32, device=DEVICE)
+        b = torch.tensor([5, 8], dtype=torch.float32, device=DEVICE)
         res = gaussian_solve(A, b)
-        expected = torch.tensor([1.4, 2.2], dtype=torch.float32)
+        expected = torch.tensor([1.4, 2.2], dtype=torch.float32, device=DEVICE)
         assert torch.allclose(res, expected, atol=r_tol)
 
         # Simple 3x3 matrix
         A = torch.tensor([[1, 2, 1], [3, 1, -1], [2, -1, 1]],
-                         dtype=torch.float32)
-        b = torch.tensor([8, 2, 3], dtype=torch.float32)
+                         dtype=torch.float32,
+                         device=DEVICE)
+        b = torch.tensor([8, 2, 3], dtype=torch.float32, device=DEVICE)
         res = gaussian_solve(A, b)
-        expected = torch.tensor([1, 2, 3], dtype=torch.float32)
+        expected = torch.tensor([1, 2, 3], dtype=torch.float32, device=DEVICE)
         assert torch.allclose(res, expected, atol=r_tol)
 
         # Simple 4x4 matrix
         A = torch.tensor(
             [[2, -1, 0, 0], [-1, 2, -1, 0], [0, -1, 2, -1], [0, 0, -1, 2]],
-            dtype=torch.float32)
-        b = torch.tensor([1, 0, 0, 1], dtype=torch.float32)
+            dtype=torch.float32,
+            device=DEVICE)
+        b = torch.tensor([1, 0, 0, 1], dtype=torch.float32, device=DEVICE)
         res = gaussian_solve(A, b)
-        expected = torch.tensor([1, 1, 1, 1], dtype=torch.float32)
+        expected = torch.tensor([1, 1, 1, 1],
+                                dtype=torch.float32,
+                                device=DEVICE)
         assert torch.allclose(res, expected, atol=r_tol)
 
         # Diagonal matrix
         A = torch.tensor([[2, 0, 0], [0, 3, 0], [0, 0, 4]],
-                         dtype=torch.float32)
-        b = torch.tensor([4, 9, 16], dtype=torch.float32)
+                         dtype=torch.float32,
+                         device=DEVICE)
+        b = torch.tensor([4, 9, 16], dtype=torch.float32, device=DEVICE)
         res = gaussian_solve(A, b)
-        expected = torch.tensor([2, 3, 4], dtype=torch.float32)
+        expected = torch.tensor([2, 3, 4], dtype=torch.float32, device=DEVICE)
         assert torch.allclose(res, expected, atol=r_tol)
 
         # Partial pivoting example
         A = torch.tensor([[0.001, 1, 1], [1, 1, 1], [1, 1, 2]],
-                         dtype=torch.float32)
-        b = torch.tensor([2.001, 3, 4], dtype=torch.float32)
+                         dtype=torch.float32,
+                         device=DEVICE)
+        b = torch.tensor([2.001, 3, 4], dtype=torch.float32, device=DEVICE)
         res = gaussian_solve(A, b)
-        expected = torch.tensor([1, 1, 1], dtype=torch.float32)
+        expected = torch.tensor([1, 1, 1], dtype=torch.float32, device=DEVICE)
         assert torch.allclose(res, expected, atol=r_tol)
 
     def test_gaussian_solve_differentiability(self):
@@ -85,5 +92,5 @@ class TestGaussianElimination:
                "results: ℝ = grad(f, alpha)\n")
         ns = run_phyk(src, "physika/std/linear_solvers.phyk")
         res = ns["results"]
-        expected = torch.tensor([26.6667])
+        expected = torch.tensor([26.6667], device=DEVICE)
         assert torch.allclose(res, expected, atol=r_tol)

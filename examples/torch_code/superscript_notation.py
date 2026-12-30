@@ -4,8 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
 
 # === Functions ===
 def kinetic_energy(m, v):
@@ -18,12 +19,12 @@ def f(x):
 class Rectangle(nn.Module):
     def __init__(self, length, width):
         super().__init__()
-        self.length = torch.as_tensor(length).to(torch.get_default_dtype())
-        self.width = torch.as_tensor(width).to(torch.get_default_dtype())
+        self.length = phyk_real(length)
+        self.width = phyk_real(width)
 
     def diagonal(self):
         this = self
-        return torch.sqrt(_math_tensor(((self.length ** 2.0) + (self.width ** 2.0))))
+        return torch.sqrt(phyk_math_arg(((self.length ** 2.0) + (self.width ** 2.0))))
 
 # === Program ===
 r, n = 2.0, 3.0

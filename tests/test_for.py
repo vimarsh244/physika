@@ -1,4 +1,5 @@
 import pytest
+from physika.runtime import DEVICE
 from tests.conftest import exec_phyk
 import torch
 
@@ -22,16 +23,18 @@ class TestProgramLevelAssignment:
 
     def test_1d_assign_by_index(self, for_ns):
         assert torch.equal(for_ns["sample_1d_array"],
-                           torch.tensor([0.0, 2.0, 4.0]))
+                           torch.tensor([0.0, 2.0, 4.0], device=DEVICE))
 
     def test_2d_assign_by_index(self, for_ns):
-        assert torch.equal(for_ns["sample_2d_array"],
-                           torch.tensor([[0.0, 2.0], [0.0, 2.0]]))
+        assert torch.equal(
+            for_ns["sample_2d_array"],
+            torch.tensor([[0.0, 2.0], [0.0, 2.0]], device=DEVICE))
 
     def test_3d_assign_by_index(self, for_ns):
         assert torch.equal(
             for_ns["sample_3d_array"],
-            torch.tensor([[[0.0, 1.0], [2.0, 3.0]], [[0.0, 1.0], [2.0, 3.0]]]))
+            torch.tensor([[[0.0, 1.0], [2.0, 3.0]], [[0.0, 1.0], [2.0, 3.0]]],
+                         device=DEVICE))
 
 
 class TestFunctionLevelAssignment:
@@ -41,16 +44,19 @@ class TestFunctionLevelAssignment:
     """
 
     def test_1d_function_assign(self, for_ns):
-        assert torch.equal(for_ns["arr1d"], torch.tensor([0.0, 2.0, 4.0]))
+        assert torch.equal(for_ns["arr1d"],
+                           torch.tensor([0.0, 2.0, 4.0], device=DEVICE))
 
     def test_2d_function_assign(self, for_ns):
-        assert torch.equal(for_ns["arr2d"],
-                           torch.tensor([[0.0, 2.0], [0.0, 2.0]]))
+        assert torch.equal(
+            for_ns["arr2d"],
+            torch.tensor([[0.0, 2.0], [0.0, 2.0]], device=DEVICE))
 
     def test_3d_function_assign(self, for_ns):
         assert torch.equal(
             for_ns["arr3d"],
-            torch.tensor([[[0.0, 1.0], [1.0, 2.0]], [[2.0, 3.0], [3.0, 4.0]]]))
+            torch.tensor([[[0.0, 1.0], [1.0, 2.0]], [[2.0, 3.0], [3.0, 4.0]]],
+                         device=DEVICE))
 
 
 class TestFunctionLevelImplicitForLoops:

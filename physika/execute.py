@@ -139,7 +139,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
     if args.no_run:
         return
-    exec(generated_code, vars(physika.runtime))
+    # A copy: names the program defines must not replace those the runtime uses
+    exec(generated_code, dict(vars(physika.runtime)))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
+from physika.runtime import phyk_math_arg
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -26,7 +26,7 @@ def lu_decomposition(A, b):
     for j in range(int(0), int(n_size)):
         max_row = j
         for i in range(int((j + 1)), int(n_size)):
-            if torch.abs(_math_tensor(A[int(i), int(j)])) > torch.abs(_math_tensor(A[_physika_index(max_row), int(j)])):
+            if torch.abs(phyk_math_arg(A[int(i), int(j)])) > torch.abs(phyk_math_arg(A[_physika_index(max_row), int(j)])):
                 max_row = i
         A_next = torch.zeros(int(n_size), int(n_size), device=DEVICE)
         L_next = torch.zeros(int(n_size), int(n_size), device=DEVICE)

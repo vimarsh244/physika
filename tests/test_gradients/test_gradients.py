@@ -8,7 +8,7 @@ from physika.codegen import from_ast_to_torch
 from gradient_checker import numerical_gradient
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
-from physika.runtime import compute_grad
+from physika.runtime import DEVICE, compute_grad
 from physika.utils.ast_utils import build_unified_ast
 from tests.conftest import run_phyk
 
@@ -384,10 +384,12 @@ class TestJacobian:
 
         state = torch.tensor(state_val,
                              dtype=torch.float32,
-                             requires_grad=True)
+                             requires_grad=True,
+                             device=DEVICE)
         theta = torch.tensor(theta_val,
                              dtype=torch.float32,
-                             requires_grad=True)
+                             requires_grad=True,
+                             device=DEVICE)
 
         J_state = compute_grad(f(state, theta), state)
         J_theta = compute_grad(f(state, theta), theta)
@@ -396,11 +398,13 @@ class TestJacobian:
         assert J_theta.shape == (2, 4)
         assert torch.allclose(J_state,
                               torch.tensor(expected_state,
-                                           dtype=torch.float32),
+                                           dtype=torch.float32,
+                                           device=DEVICE),
                               atol=r_tol)
         assert torch.allclose(J_theta,
                               torch.tensor(expected_theta,
-                                           dtype=torch.float32),
+                                           dtype=torch.float32,
+                                           device=DEVICE),
                               atol=r_tol)
 
     @pytest.mark.parametrize(
@@ -418,9 +422,18 @@ class TestJacobian:
                                  expected_b, expected_c):
         f = ns["three_arg_jacobians"]
 
-        a = torch.tensor(a_val, dtype=torch.float32, requires_grad=True)
-        b = torch.tensor(b_val, dtype=torch.float32, requires_grad=True)
-        c = torch.tensor(c_val, dtype=torch.float32, requires_grad=True)
+        a = torch.tensor(a_val,
+                         dtype=torch.float32,
+                         requires_grad=True,
+                         device=DEVICE)
+        b = torch.tensor(b_val,
+                         dtype=torch.float32,
+                         requires_grad=True,
+                         device=DEVICE)
+        c = torch.tensor(c_val,
+                         dtype=torch.float32,
+                         requires_grad=True,
+                         device=DEVICE)
 
         J_a = compute_grad(f(a, b, c), a)
         J_b = compute_grad(f(a, b, c), b)
@@ -430,13 +443,19 @@ class TestJacobian:
         assert J_b.shape == (2, 2)
         assert J_c.shape == (2, 2)
         assert torch.allclose(J_a,
-                              torch.tensor(expected_a, dtype=torch.float32),
+                              torch.tensor(expected_a,
+                                           dtype=torch.float32,
+                                           device=DEVICE),
                               atol=r_tol)
         assert torch.allclose(J_b,
-                              torch.tensor(expected_b, dtype=torch.float32),
+                              torch.tensor(expected_b,
+                                           dtype=torch.float32,
+                                           device=DEVICE),
                               atol=r_tol)
         assert torch.allclose(J_c,
-                              torch.tensor(expected_c, dtype=torch.float32),
+                              torch.tensor(expected_c,
+                                           dtype=torch.float32,
+                                           device=DEVICE),
                               atol=r_tol)
 
 

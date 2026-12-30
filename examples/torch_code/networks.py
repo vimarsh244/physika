@@ -4,7 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_real
+from physika.runtime import phyk_array
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -28,56 +30,56 @@ def zero_2d_array(rows, cols):
     return results
 
 def σ(x):
-    return (1.0 / (1.0 + torch.exp(_math_tensor(x))))
+    return (1.0 / (1.0 + torch.exp(phyk_math_arg(x))))
 
 def σ1d(x):
     len_x = get_1d_array_length(x)
     results = torch.zeros(int(len_x), device=DEVICE)
     for i in range(int(0), int(len_x)):
-        results[int(i)] = (1.0 / (1.0 + torch.exp(_math_tensor(x[int(i)]))))
+        results[int(i)] = (1.0 / (1.0 + torch.exp(phyk_math_arg(x[int(i)]))))
     return results
 
 # === Classes ===
 class OneLayerNet(nn.Module):
     def __init__(self, W0, b0, W1, b1):
         super().__init__()
-        self.W0 = nn.Parameter(torch.as_tensor(W0))
-        self.b0 = nn.Parameter(torch.as_tensor(b0))
-        self.W1 = nn.Parameter(torch.as_tensor(W1))
-        self.b1 = nn.Parameter(torch.as_tensor(b1))
+        self.W0 = nn.Parameter(phyk_array(W0))
+        self.b0 = nn.Parameter(phyk_real(b0))
+        self.W1 = nn.Parameter(phyk_real(W1))
+        self.b1 = nn.Parameter(phyk_real(b1))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         return σ(((self.W1 * σ(((self.W0 @ x) + self.b0))) + self.b1))
 
     def loss(self, y, target):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
-        target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_real(y)
+        target = phyk_real(target)
         return ((y - target) ** 2.0)
 
 class FullyConnectedNetwork(nn.Module):
     def __init__(self, W, B, w, b):
         super().__init__()
-        self.W = nn.Parameter(torch.as_tensor(W))
-        self.B = nn.Parameter(torch.as_tensor(B))
-        self.w = nn.Parameter(torch.as_tensor(w))
-        self.b = nn.Parameter(torch.as_tensor(b))
+        self.W = nn.Parameter(phyk_array(W))
+        self.B = nn.Parameter(phyk_array(B))
+        self.w = nn.Parameter(phyk_array(w))
+        self.b = nn.Parameter(phyk_real(b))
         self.learnable_params = list(self.parameters())
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = phyk_array(x)
         for i in range(len(self.W)):
             x = σ1d(((self.W[int(i)] @ x) + self.B[int(i)]))
         return ((self.w @ x) + self.b)
 
     def loss(self, y, target):
         this = self
-        y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
-        target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
+        y = phyk_real(y)
+        target = phyk_real(target)
         return ((y - target) ** 2.0)
 
 # === Program ===

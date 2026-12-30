@@ -933,5 +933,5 @@ result : ℝ = m.run(3)
                "result_scalar: ℝ = obj.return_scalar()\n"
                "result_array: ℝ[3] = obj.return_array()\n")
         ns = run_phyk(src)
-        assert ns["result_scalar"] == pytest.approx(1.0)
-        assert ns["result_array"] == pytest.approx([1, 2, 3])
+        assert ns["result_scalar"].item() == pytest.approx(1.0)
+        assert ns["result_array"].tolist() == pytest.approx([1, 2, 3])

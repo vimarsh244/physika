@@ -4,8 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
-from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import phyk_math_arg
+from physika.runtime import phyk_stack
 from physika.runtime import _physika_index
 
 # === Functions ===
@@ -20,24 +21,24 @@ def fact(n):
 
 def f(x):
     if x > 0:
-        return torch.cos(_math_tensor(x))
+        return torch.cos(phyk_math_arg(x))
     else:
-        return torch.sin(_math_tensor(x))
+        return torch.sin(phyk_math_arg(x))
 
 def torch_funcs_with_scalar_R(x):
-    result_sin = torch.sin(_math_tensor(x))
-    result_cos = torch.cos(_math_tensor(x))
-    result_exp = torch.exp(_math_tensor(x))
-    result_sqrt = torch.sqrt(_math_tensor(x))
-    result_log = torch.log(_math_tensor(x))
-    result_abs = torch.abs(_math_tensor(x))
-    return torch.stack([torch.as_tensor(result_sin), torch.as_tensor(result_cos), torch.as_tensor(result_exp), torch.as_tensor(result_sqrt), torch.as_tensor(result_log), torch.as_tensor(result_abs)])
+    result_sin = torch.sin(phyk_math_arg(x))
+    result_cos = torch.cos(phyk_math_arg(x))
+    result_exp = torch.exp(phyk_math_arg(x))
+    result_sqrt = torch.sqrt(phyk_math_arg(x))
+    result_log = torch.log(phyk_math_arg(x))
+    result_abs = torch.abs(phyk_math_arg(x))
+    return phyk_stack([result_sin, result_cos, result_exp, result_sqrt, result_log, result_abs])
 
 def superbee(r):
-    s1 = (0.5 * (((2.0 * r) + 1.0) - torch.abs(_math_tensor(((2.0 * r) - 1.0)))))
-    s2 = (0.5 * ((r + 2.0) - torch.abs(_math_tensor((r - 2.0)))))
-    s3 = (0.5 * ((s1 + s2) + torch.abs(_math_tensor((s1 - s2)))))
-    phi = (0.5 * (s3 + torch.abs(_math_tensor(s3))))
+    s1 = (0.5 * (((2.0 * r) + 1.0) - torch.abs(phyk_math_arg(((2.0 * r) - 1.0)))))
+    s2 = (0.5 * ((r + 2.0) - torch.abs(phyk_math_arg((r - 2.0)))))
+    s3 = (0.5 * ((s1 + s2) + torch.abs(phyk_math_arg((s1 - s2)))))
+    phi = (0.5 * (s3 + torch.abs(phyk_math_arg(s3))))
     return phi
 
 def zero_1d_array(len):
@@ -83,7 +84,7 @@ def gaussian_solve(A, b):
     for i in range(int(0), int(a_row)):
         max_row = i
         for k in range(int((i + 1)), int(a_row)):
-            if torch.abs(_math_tensor(aug[int(k), int(i)])) > torch.abs(_math_tensor(aug[_physika_index(max_row), int(i)])):
+            if torch.abs(phyk_math_arg(aug[int(k), int(i)])) > torch.abs(phyk_math_arg(aug[_physika_index(max_row), int(i)])):
                 max_row = k
         pivot_row = zero_1d_array(new_col)
         displaced_row = zero_1d_array(new_col)

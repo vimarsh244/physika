@@ -1,10 +1,11 @@
+import ast
+import re
 from typing import Dict, Optional, Set, Any
 from physika.core.torch_lowering import (lower, lower_expr,
                                          body_mutates_in_place)
 from physika.core.environment import Environment
 from physika.core.expr import FVar, FVarId, Proj
 from physika.core.elab.dim_typespec import struct_field_names
-from physika.utils.ast_utils import UNARY_MATH
 from physika.utils.ast_utils import (ast_uses_solve, ast_uses_func,
                                      collect_grad_targets, generate_function,
                                      generate_statement, ast_uses_sympy,
@@ -13,6 +14,62 @@ from physika.utils.ast_utils import (ast_uses_solve, ast_uses_func,
 from physika.features.classes import generate_class
 from physika.elf import REGISTRY
 from physika.units import update_unit_env
+
+# Runtime helpers that generated code imports when used
+DEVICE_HELPERS = ("phyk_tensor", "phyk_math_arg", "phyk_stack", "phyk_params",
+                  "phyk_real", "phyk_complex", "phyk_array", "phyk_list",
+                  "phyk_grad_target", "phyk_set_field", "_physika_index")
+
+
+def check_reserved_names(code: str) -> None:
+    """
+    Reject programs that redefine a name the generated code itself uses.
+
+    These are the names in ``DEVICE_HELPERS``, and ``torch`` and ``DEVICE``
+    where generated code needs them.
+
+    Parameters
+    ----------
+    code : str
+        Generated Python code.
+
+    Raises
+    ------
+    SyntaxError
+        If the program binds one of these names.
+
+    Examples
+    --------
+    >>> from physika.codegen import check_reserved_names
+    >>> check_reserved_names("tuple = 3.0\\ny = torch.exp(phyk_math_arg(1.0))")
+    >>> check_reserved_names("phyk_stack = 3.0")
+    Traceback (most recent call last):
+    ...
+    SyntaxError: 'phyk_stack' is used by generated code; choose another name
+    """
+    try:
+        nodes = list(ast.walk(ast.parse(code)))
+    except SyntaxError:
+        return  # running the code reports it
+    reserved = set(DEVICE_HELPERS)
+    reserved.update(
+        node.value.id for node in nodes if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name) and node.value.id == "torch")
+    reserved.update(node.value.id for node in nodes
+                    if isinstance(node, ast.keyword) and node.arg == "device"
+                    and isinstance(node.value, ast.Name))
+    for node in nodes:
+        name = None
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            name = node.id
+        elif isinstance(node, ast.arg):
+            name = node.arg
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            name = node.name
+        if name in reserved:
+            raise SyntaxError(f"'{name}' is used by generated code; "
+                              "choose another name")
+
 
 # fallback to ast codegen
 AST_CODEGEN_STMT_TAGS = ("body_for", "body_for_range", "body_for_accum",
@@ -228,11 +285,11 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
     from physika.runtime import DEVICE
     <BLANKLINE>
     from physika.runtime import print
-    from physika.runtime import _math_tensor
+    from physika.runtime import phyk_math_arg
     <BLANKLINE>
     # === Functions ===
     def f(x):
-        return torch.exp(_math_tensor(x))
+        return torch.exp(phyk_math_arg(x))
     <BLANKLINE>
     # === Program ===
     print(f(1.0))
@@ -300,8 +357,6 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
 
     # Import helpers from runtime.py
     imports = ["from physika.runtime import print"]
-    if any(ast_uses_func(unified_ast, name) for name in UNARY_MATH):
-        imports.append("from physika.runtime import _math_tensor")
     for name in ("tanh", "imag", "atan2", "reshape", "concat"):
         if name not in unified_ast["functions"] and ast_uses_func(
                 unified_ast, name):
@@ -320,8 +375,7 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
         imports.append("from physika.runtime import animate")
     if needs_sympy:
         imports.append("import sympy as sp")
-    import_line = len(code_lines)
-    code_lines.append("\n".join(imports))
+    imports_at = len(code_lines)
     code_lines.append("")
 
     func_dim_lets = solved_dim_lets(unified_ast, resolved_bodies, cic_env)
@@ -450,14 +504,18 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
             code_lines.append(stmt_code)
         update_unit_env(stmt, unit_env, func_sigs)
 
-    for helper in ("_math_tensor", "_physika_index"):
-        statement = f"from physika.runtime import {helper}"
-        if statement not in imports and any(f"{helper}(" in line
-                                            for line in code_lines):
-            code_lines[import_line] += "\n" + statement
+    # Which device helpers are needed is only known from the emitted code
+    emitted = "\n".join(code_lines)
+    imports += [
+        f"from physika.runtime import {name}" for name in DEVICE_HELPERS
+        if re.search(rf"\b{name}\(", emitted)
+    ]
+    code_lines.insert(imports_at, "\n".join(imports))
 
     # Join all code
     generated_code = "\n".join(code_lines)
+
+    check_reserved_names(generated_code)
 
     if print_code:
         print("\n=== Physika generated Pytorch code ===")
