@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+import torch
+
 import physika.runtime
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
@@ -97,7 +99,9 @@ def main():
         func_sigs=func_sigs,
         solve_bindings=solved_bindings,
     )
-    exec(generated_code, vars(physika.runtime))
+    # A copy: names the program defines must not replace those the runtime uses
+    with torch.device(physika.runtime.DEVICE):
+        exec(generated_code, dict(vars(physika.runtime)))
 
 
 if __name__ == "__main__":
