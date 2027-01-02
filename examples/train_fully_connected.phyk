@@ -27,7 +27,7 @@ def zero_2d_array(rows: ℝ, cols: ℝ): ℝ[m, n]:
     return results
 
 def get_3d_array_depth(x: ℝ[a, b, c]): ℕ:
-    depth: N = get_1d_array_length(X)
+    depth: N = x.shape[0]
     return depth
 
 

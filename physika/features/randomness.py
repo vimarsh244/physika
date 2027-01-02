@@ -596,8 +596,8 @@ class RandomnessFeature(ELF):
             p[0] = ("sample_expr", p[1], p[3])
 
         def p_for_sample(p):
-            """func_factor : FOR ID COLON TYPE LPAREN func_expr RPAREN ARROW sample
-               factor : FOR ID COLON TYPE LPAREN func_expr RPAREN ARROW sample"""  # noqa: E501
+            """func_factor : FOR ID COLON base_type LPAREN func_expr RPAREN ARROW sample
+               factor : FOR ID COLON base_type LPAREN func_expr RPAREN ARROW sample"""  # noqa: E501
             _, samp_name, type_spec, call_node, _ = p[9]
             if type_spec:
                 body = ("typed_sample_expr", samp_name, type_spec, call_node)

@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -30,7 +31,7 @@ def sample_normal1D(x):
     return t
 
 def sample_normal3D(x):
-    t = torch.stack([torch.distributions.Normal(0, 1).rsample((int(3),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    t = torch.stack([torch.distributions.Normal(0, 1).rsample((int(3),)) for _fi_i in range(int(x))])
     return t
 
 def dV_dt(V, Capa, Ress):
@@ -77,5 +78,5 @@ V_final = voltage_at(V0, Capa, Ress, Δt, steps)
 print(print(V_final))
 I_final = current_at(V0, Capa, Ress, Δt, steps)
 print(print(I_final))
-V_exact = (V0 * torch.exp((((-Δt) * steps) / (Ress * Capa)) if isinstance((((-Δt) * steps) / (Ress * Capa)), torch.Tensor) else torch.tensor(float((((-Δt) * steps) / (Ress * Capa))))))
+V_exact = (V0 * torch.exp(_math_tensor((((-Δt) * steps) / (Ress * Capa)))))
 print(print(V_exact))
