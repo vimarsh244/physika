@@ -12,6 +12,7 @@ from physika.type_checker import TypeChecker
 from physika.utils.print_utils import print_type_check_results
 from physika.utils.ast_utils import build_unified_ast
 from physika.utils.import_manager import resolve_imports
+from physika.utils.user_functions import with_source_names
 
 from physika.core.elab.elab import Elab
 from physika.core.inductive import mk_builtin_env
@@ -86,14 +87,14 @@ def main(argv: Optional[List[str]] = None) -> None:
 
         if unit_errors:
             print(f"{len(unit_errors)} dimensional analysis error(s) found.")
-            for e in unit_errors:
+            for e in with_source_names(unit_errors, unified_ast):
                 print(f"  ✗ {e}")
 
         # Kernel-verified equation solving
         solve_report = solve_equations(unified_ast, cic_elab.state.env)
         if solve_report:
             print("\nEquation solver:")
-            for line in solve_report:
+            for line in with_source_names(solve_report, unified_ast):
                 print(f"  {line}")
 
         # solve closed forms as runtime bindings
@@ -103,7 +104,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             print(f"(CIC: {len(cic_errors)} construct(s) not fully verified "
                   "yet; switching to HM type checking and standard codegen "
                   "for those)")
-            for e in cic_errors:
+            for e in with_source_names(cic_errors, unified_ast):
                 print(f"    - {e}")
 
         deferred = cic_result.get("deferred", [])
@@ -141,7 +142,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
     if args.no_run:
         return
-    # A copy: names the program defines must not replace those the runtime uses
+    # A copy, so that a function of the program, such as its own `max`, does
+    # not replace what the functions of the runtime call.
     with torch.device(physika.runtime.DEVICE):
         exec(generated_code, dict(vars(physika.runtime)))
 

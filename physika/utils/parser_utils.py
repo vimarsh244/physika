@@ -7,6 +7,7 @@ from physika.utils.ast_utils import (ASTNode, _is_loop_var, declared_in,
 from physika.utils.lexer_utils import POWERS
 from physika.utils.macro_utils import (BINDERS, LOOP_BODY, declared_names,
                                        subnodes)
+from physika.utils.user_functions import Notation
 
 # Index of the statements in the scope of a loop variable
 LOOP_SCOPE = {
@@ -145,7 +146,7 @@ def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
     """  # noqa: E501
     arrays = find_indexed_arrays(body, loop_var)
     if arrays:
-        return ("call", "len", [("var", arrays[0])])
+        return ("call", Notation("len"), [("var", arrays[0])])
 
     local = {loop_var} | declared_in(body)
     reason = "no array is indexed by it"
@@ -162,7 +163,7 @@ def implicit_loop_end(body: ASTNode, loop_var: str) -> ASTNode:
         for index in indices:
             if index is not None and _is_loop_var(index, loop_var):
                 if known:
-                    return ("call", "len", [base])
+                    return ("call", Notation("len"), [base])
                 # Computed in the loop, or a call that would run twice
                 reason = "it only indexes calls or values computed in the loop"
             base = ("chain_index", base, ("num", 0))

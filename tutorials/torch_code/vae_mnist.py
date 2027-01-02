@@ -21,9 +21,6 @@ def sigmoid(z):
 def rand_array(n, m, μ):
     return torch.stack([torch.stack([(μ * torch.distributions.Normal(0.0, 1.0).rsample()) for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
 
-def zeros(n, m):
-    return torch.stack([torch.stack([0.0 for _fi_j in range(int(m))]) for _fi_i in range(int(n))])
-
 # === Classes ===
 class Encoder(nn.Module):
     def __init__(self, We, be, Wμ, bμ, Wl, bl):

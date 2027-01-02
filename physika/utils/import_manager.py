@@ -4,6 +4,7 @@ from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 import physika
 import physika.runtime
+from physika.utils.user_functions import BUILTIN_NAMES
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
 from physika.utils.ast_utils import ASTNode
@@ -409,9 +410,10 @@ class _Importer:
                 name in mentioned and meaning(other, name) != definition
                 for other, mentioned in mentions.items())
             # A clash of functions is found below. Here, one could only
-            # replace a runtime function that other code calls.
+            # replace a builtin that other code calls.
             if name in module.callables:
-                return others and hasattr(physika.runtime, name)
+                return others and (name in BUILTIN_NAMES
+                                   or hasattr(physika.runtime, name))
             return others
 
         # The program refers to what it imports by its plain name.

@@ -1057,6 +1057,31 @@ def expr_call(node: Any,
                            ctx.add_error)
         arg_types.append(s.apply(at) if at is not None else None)
 
+    # User defined functions take precedence over builtins of the same name
+    if func_name in ctx.func_env:
+        if len(args) != len(param_types):
+            ctx.add_error(
+                f"Function '{func_name}' expects {len(param_types)} args, got {len(args)}"  # noqa: E501
+            )
+        else:
+            for i, (pt, at) in enumerate(zip(param_types, arg_types)):
+                if pt is not None and at is not None:
+                    at = scalar_list_as_array(pt, at)
+                    try:
+                        s = unify(pt, at, s)
+                    except TypeError as e:
+                        ctx.add_error(
+                            f"Arg {i} of '{func_name}': "
+                            f"{with_declared_dims(str(e), fresh_dims)}")
+        # A dimension that no argument determines may still be a named value
+        # of the caller, as in `n : ℕ = 3` followed by `f(n)` with result
+        # ℝ[n].
+        for dim_name, dim in fresh_dims.items():
+            val = ctx.env.get(("__val__", dim_name))
+            if val is not None and isinstance(s.apply_dim(dim), TDim):
+                s = Substitution({s.apply_dim(dim).name: int(val)}).compose(s)
+        return (s.apply(ret) if ret is not None else new_var()), s
+
     # Built-in functions
     elementwise_ops = ("exp", "log", "sin", "cos", "sqrt", "abs", "tanh",
                        "real", "imag")
@@ -1090,31 +1115,6 @@ def expr_call(node: Any,
         # TODO: We should add support to get the tangent space type (e.g. Tₓ)
         wrt_t = arg_types[1] if len(arg_types) >= 2 else None
         return (wrt_t if wrt_t is not None else new_var()), s
-
-    # User defined functions
-    if func_name in ctx.func_env:
-        if len(args) != len(param_types):
-            ctx.add_error(
-                f"Function '{func_name}' expects {len(param_types)} args, got {len(args)}"  # noqa: E501
-            )
-        else:
-            for i, (pt, at) in enumerate(zip(param_types, arg_types)):
-                if pt is not None and at is not None:
-                    at = scalar_list_as_array(pt, at)
-                    try:
-                        s = unify(pt, at, s)
-                    except TypeError as e:
-                        ctx.add_error(
-                            f"Arg {i} of '{func_name}': "
-                            f"{with_declared_dims(str(e), fresh_dims)}")
-        # A dimension that no argument determines may still be a named value
-        # of the caller, as in `n : ℕ = 3` followed by `f(n)` with result
-        # ℝ[n].
-        for dim_name, dim in fresh_dims.items():
-            val = ctx.env.get(("__val__", dim_name))
-            if val is not None and isinstance(s.apply_dim(dim), TDim):
-                s = Substitution({s.apply_dim(dim).name: int(val)}).compose(s)
-        return (s.apply(ret) if ret is not None else new_var()), s
 
     if func_name == "this":
         this_type = ctx.env.get("this")

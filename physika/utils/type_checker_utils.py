@@ -587,6 +587,11 @@ def type_infer(
         func_name = expr[1]
         args = expr[2]
 
+        # User-defined function
+        if func_name in func_env:
+            _, return_type = func_env[func_name]
+            return return_type
+
         # Built-in functions
         if func_name in ("exp", "log", "sin", "cos", "sqrt", "abs", "tanh"):
             if args:
@@ -610,11 +615,6 @@ def type_infer(
             return None
         elif func_name == "evaluate":
             return "ℝ"  # evaluate returns a scalar loss
-
-        # User-defined function
-        if func_name in func_env:
-            _, return_type = func_env[func_name]
-            return return_type
 
         # Class constructor
         if func_name in class_env:
