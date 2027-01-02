@@ -4,16 +4,17 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 
 # === Functions ===
 def tanh(z):
-    num = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) - torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
-    denom = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
+    num = (torch.exp(_math_tensor(z)) - torch.exp(_math_tensor((-z))))
+    denom = (torch.exp(_math_tensor(z)) + torch.exp(_math_tensor((-z))))
     res = (num / denom)
     return res
 
 def sigmoid(z):
-    res = (1.0 / (1.0 + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z))))))
+    res = (1.0 / (1.0 + torch.exp(_math_tensor((-z)))))
     return res
 
 def rand_array(n, m, μ):
@@ -102,7 +103,7 @@ class VariationalAutoEncoder(nn.Module):
         self.μ = self.μ
         self.lv = self.lv
         ε = torch.distributions.Normal(0.0, 1.0).rsample((int(1), int(self.lat),))
-        σ = torch.exp((self.lv * 0.5) if isinstance((self.lv * 0.5), torch.Tensor) else torch.tensor(float((self.lv * 0.5))))
+        σ = torch.exp(_math_tensor((self.lv * 0.5)))
         z = (self.μ + (σ * ε))
         x_hat = self.dec(z)
         return x_hat
@@ -111,8 +112,8 @@ class VariationalAutoEncoder(nn.Module):
         this = self
         target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
         x_hat = torch.as_tensor(x_hat, device=DEVICE).to(torch.get_default_dtype())
-        kl = ((-0.5) * torch.sum((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(self.lv if isinstance(self.lv, torch.Tensor) else torch.tensor(float(self.lv)))) if isinstance((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(self.lv if isinstance(self.lv, torch.Tensor) else torch.tensor(float(self.lv)))), torch.Tensor) else torch.tensor(float((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(self.lv if isinstance(self.lv, torch.Tensor) else torch.tensor(float(self.lv))))))))
-        recon = (-torch.sum(((target * torch.log((x_hat + 1e-07) if isinstance((x_hat + 1e-07), torch.Tensor) else torch.tensor(float((x_hat + 1e-07))))) + ((1.0 - target) * torch.log(((1.0 - x_hat) + 1e-07) if isinstance(((1.0 - x_hat) + 1e-07), torch.Tensor) else torch.tensor(float(((1.0 - x_hat) + 1e-07)))))) if isinstance(((target * torch.log((x_hat + 1e-07) if isinstance((x_hat + 1e-07), torch.Tensor) else torch.tensor(float((x_hat + 1e-07))))) + ((1.0 - target) * torch.log(((1.0 - x_hat) + 1e-07) if isinstance(((1.0 - x_hat) + 1e-07), torch.Tensor) else torch.tensor(float(((1.0 - x_hat) + 1e-07)))))), torch.Tensor) else torch.tensor(float(((target * torch.log((x_hat + 1e-07) if isinstance((x_hat + 1e-07), torch.Tensor) else torch.tensor(float((x_hat + 1e-07))))) + ((1.0 - target) * torch.log(((1.0 - x_hat) + 1e-07) if isinstance(((1.0 - x_hat) + 1e-07), torch.Tensor) else torch.tensor(float(((1.0 - x_hat) + 1e-07))))))))))
+        kl = ((-0.5) * torch.sum(_math_tensor((((1.0 + self.lv) - (self.μ ** 2)) - torch.exp(_math_tensor(self.lv))))))
+        recon = (-torch.sum(_math_tensor(((target * torch.log(_math_tensor((x_hat + 1e-07)))) + ((1.0 - target) * torch.log(_math_tensor(((1.0 - x_hat) + 1e-07))))))))
         return (kl + recon)
 
     def train(self, X, epochs, lr, images):

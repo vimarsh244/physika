@@ -639,7 +639,7 @@ def stmt_for_assign(stmt: Any, ctx: StmtContext) -> None:
     if rhs_t is not None:
         ctx.env[var_name] = rhs_t
     else:
-        new_var()
+        ctx.env.setdefault(var_name, new_var())
 
 
 def stmt_decl(stmt: Any, ctx: StmtContext) -> None:
@@ -860,9 +860,9 @@ def infer_stmts(
     >>> errors
     []
     >>> stmts = [("num", 1.0), ('body_assign', 'y', ('add', ('var', 'x'), ('num', 1.0)))]  # noqa: E501
-    >>> infer_stmts(stmts, env={}, s=Substitution(), func_env={},
+    >>> infer_stmts(stmts, env={"x": T_REAL}, s=Substitution(), func_env={},
     ...                   class_env={}, add_error=errors.append)
-    ({'y': ℝ}, {})
+    ({'x': ℝ, 'y': ℝ}, {})
     """
     ctx = StmtContext(
         env=dict(env),

@@ -785,7 +785,8 @@ def from_typespec(ts: Any) -> Optional[Type]:
             # Converts dimensions to TDim
             dims = tuple(
                 (TDim(d) if isinstance(d, str) else d, v) for d, v in ts[1])
-            return TTensor(dims)
+            dtype = "ℂ" if len(ts) > 2 and ts[2] == "ℂ" else "ℝ"
+            return TTensor(dims, dtype)
         if ts[0] == "func_type":
             # Recursively convert parameter and return type specs
             return TFunc((from_typespec(ts[1]), ), from_typespec(ts[2]))
@@ -1045,7 +1046,7 @@ def unify_dim(d1: Any, d2: Any, s: Substitution) -> Substitution:
     return s
 
 
-def type_promotion(t1: TScalar, t2: TScalar) -> TScalar:
+def type_promotion(t1: TScalar, t2: TScalar) -> Optional[TScalar]:
     """
     Promote two scalar numeric types to correct output type.
 
@@ -1077,10 +1078,10 @@ def type_promotion(t1: TScalar, t2: TScalar) -> TScalar:
         T_REAL: 1,
         T_COMPLEX: 2,
     }
-    p1 = priority.get(t1, -1)
-    p2 = priority.get(t2, -1)
+    if t1 not in priority or t2 not in priority:
+        return None
 
-    return t1 if p1 >= p2 else t2
+    return t1 if priority[t1] >= priority[t2] else t2
 
 
 def broadcast_op(t1: Optional[Type], t2: Optional[Type]) -> Optional[Type]:
@@ -1103,7 +1104,7 @@ def broadcast_op(t1: Optional[Type], t2: Optional[Type]) -> Optional[Type]:
     Returns
     -------
     Optional[Type]
-        - ``t1`` if ``t2`` is ``None`` and viceversa.
+        - ``None`` if an unknown operand is paired with a scalar.
         - ``TTensor`` operand if exactly one side is a tensor.
         - ``TScalar`` when both operands are scalars.
 
@@ -1117,7 +1118,10 @@ def broadcast_op(t1: Optional[Type], t2: Optional[Type]) -> Optional[Type]:
     ℝ[3]
     """
     if t1 is None or t2 is None:
-        return t1 or t2
+        # A foreign result may be a tensor or complex even if the
+        # other operand is a real scalar.
+        known = t1 if t1 is not None else t2
+        return None if isinstance(known, TScalar) else known
     if isinstance(t1, TTensor):
         return t1
     if isinstance(t2, TTensor):
@@ -1194,9 +1198,25 @@ def matmul_op(t1: Optional[Type], t2: Optional[Type],
                       f"; different dims {s1[0]} ≠ {s2[0]}")
         return T_REAL
 
+    # Matrix-vector multiplication
+    # ℝ[m,n] @ ℝ[n] -> ℝ[m]
+    if r1 == 2 and r2 == 1:
+        if not dims_compatible(s1[1], s2[0]):
+            add_error(f"Matmul inner dimension mismatch: {lhs} @ {rhs}"
+                      f"; different dims {s1[1]} ≠ {s2[0]}")
+        return make_tensor([s1[0]])
+
+    # Vector-matrix multiplication
+    # ℝ[n] @ ℝ[n,m] -> ℝ[m]
+    if r1 == 1 and r2 == 2:
+        if not dims_compatible(s1[0], s2[0]):
+            add_error(f"Matmul inner dimension mismatch: {lhs} @ {rhs}"
+                      f"; different dims {s1[0]} ≠ {s2[0]}")
+        return make_tensor([s2[1]])
+
     # Mixed rank:
-    # if one 1D and one 2D or higher, returns error.
-    # suggest explicit 2D form
+    # if one 1D and one 3D or higher, returns error.
+    # suggest explicit form
     if r1 == 1 or r2 == 1:
         if r1 == 1:
             ones = ",".join(["1"] * (r2 - 1))

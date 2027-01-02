@@ -561,7 +561,7 @@ def generate_class(name: str,
                                   resolved_names=resolved_names,
                                   grad_targets=grad_targets,
                                   dim_lets=dim_lets.get(method["name"]))
-        except Exception as e:
+        except Exception:
             # Method was CIC verified but torch_lowering failed
             # fall back to raw-AST codegen for this method.
             if method_resolved is not None:
@@ -777,13 +777,17 @@ def make_parser_rules():
             }
 
     def p_class_method_return_single(p):
-        """class_method_return : RETURN func_expr NEWLINE"""
+        """class_method_return : RETURN func_expr NEWLINE
+                               | func_expr NEWLINE"""
         # Single value return at the end of a class method.
         # Example:
         #   return this.x * this.x + this.y * this.y
         # Parameters:
         #   p[2] - return expression
-        p[0] = ("return_single", p[2])
+        if len(p) == 4:
+            p[0] = ("return_single", p[2])
+        else:
+            p[0] = ("return_single", p[1])
 
     def p_class_method_return_tuple(p):
         """class_method_return : RETURN return_expr_list NEWLINE"""
@@ -1528,7 +1532,17 @@ class ClassFeature(ELF):
             'p.ke()'
             """
             _, obj_expr, method_name, args = node
-            args_str = ", ".join(to_expr(a) for a in args)
+            if (obj_expr == ("var", "torch") and method_name == "cat" and args
+                    and args[0][0] == "array"):
+                # cat consumes a sequence, even when the shapes differ.
+                items = ", ".join(to_expr(a) for a in args[0][1])
+                args_str = ", ".join([f"[{items}]"] +
+                                     [to_expr(a) for a in args[1:]])
+            elif (obj_expr == ("var", "torch") and method_name == "log"
+                  and len(args) == 1):
+                args_str = f"_math_tensor({to_expr(args[0])})"
+            else:
+                args_str = ", ".join(to_expr(a) for a in args)
             return f"{to_expr(obj_expr)}.{method_name}({args_str})"
 
         def emit_class_def(node: tuple, **ctx) -> str:

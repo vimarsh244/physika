@@ -17,10 +17,11 @@ Physika is designed to simplify the representation of equations governing divers
 
 ## Using patches
 
-The `dev` branch already includes PHY-01 through PHY-09. Run `physika` normally
+The current compiler includes the fixes for PHY-01 through PHY-15. Run `physika` normally
 to use those fixes. Use `physika-patch` to compare the same program before
 and after a fix. Each run uses a temporary copy and leaves your checkout
-unchanged. [PHY-10 through PHY-15](PHYSIKA_BUGS.md) are open findings.
+unchanged. The historical `upstream+all` profile ends at PHY-09.
+Use the installed CLI for the [PHY-10 through PHY-15 examples](PHYSIKA_BUGS.md).
 
 ### Verify the bundled patches
 

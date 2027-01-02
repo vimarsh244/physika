@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -17,7 +18,7 @@ def f_scalar(x):
     return (x ** 2)
 
 def f_tensor(x):
-    return torch.sum((x ** 2) if isinstance((x ** 2), torch.Tensor) else torch.tensor(float((x ** 2))))
+    return torch.sum(_math_tensor((x ** 2)))
 
 def get_1d_list_length(x):
     total = 0

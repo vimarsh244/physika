@@ -5,9 +5,11 @@ from physika.runtime import DEVICE
 import re
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import solve
 from physika.runtime import compute_grad
 from physika.runtime import animate
+from physika.runtime import _physika_index
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -33,7 +35,7 @@ def solve(A, b):
     for i in range(int(0), int(n)):
         for j in range(int(0), int(n)):
             Aug[int(i), int(j)] = A[int(i), int(j)]
-        Aug[int(i), int(n)] = b[int(i)]
+        Aug[int(i), _physika_index(n)] = b[int(i)]
     for pivot in range(int(0), int(n)):
         for i in range(int((pivot + 1)), int(n)):
             factor = (Aug[int(i), int(pivot)] / Aug[int(pivot), int(pivot)])
@@ -41,10 +43,10 @@ def solve(A, b):
                 Aug[int(i), int(j)] = (Aug[int(i), int(j)] - (factor * Aug[int(pivot), int(j)]))
     for i in range(int(0), int(n)):
         ri = ((n - 1) - i)
-        result[int(ri)] = Aug[int(ri), int(n)]
+        result[_physika_index(ri)] = Aug[_physika_index(ri), _physika_index(n)]
         for j in range(int((ri + 1)), int(n)):
-            result[int(ri)] = (result[int(ri)] - (Aug[int(ri), int(j)] * result[int(j)]))
-        result[int(ri)] = (result[int(ri)] / Aug[int(ri), int(ri)])
+            result[_physika_index(ri)] = (result[_physika_index(ri)] - (Aug[_physika_index(ri), int(j)] * result[int(j)]))
+        result[_physika_index(ri)] = (result[_physika_index(ri)] / Aug[_physika_index(ri), _physika_index(ri)])
     return result
 
 def U(k, m, t, x0, v0):
@@ -54,7 +56,7 @@ def U(k, m, t, x0, v0):
     coeffs = solve(A, B)
     a = coeffs[int(0)]
     b = coeffs[int(1)]
-    return ((a * torch.cos((omega * t) if isinstance((omega * t), torch.Tensor) else torch.tensor(float((omega * t))))) + (b * torch.sin((omega * t) if isinstance((omega * t), torch.Tensor) else torch.tensor(float((omega * t))))))
+    return ((a * torch.cos(_math_tensor((omega * t)))) + (b * torch.sin(_math_tensor((omega * t)))))
 
 # === Program ===
 k = 1.0

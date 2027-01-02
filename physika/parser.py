@@ -1,3 +1,4 @@
+from typing import Any
 import ply.yacc as yacc
 from physika.lexer import tokens  # noqa: F401
 from physika.utils.parser_utils import find_indexed_arrays
@@ -16,6 +17,7 @@ print_separator: bool = False
 
 # PARSER
 precedence = (
+    ("right", "EQUALS"),
     ("left", "PLUS", "MINUS"),
     ("left", "TIMES", "DIVIDE", "MOD"),
     ("left", "MATMUL"),
@@ -23,7 +25,6 @@ precedence = (
     (
         "left", "LBRACKET", "DOT"
     ),  # parse [ before doing arithmetic operations for multiple iter indexing
-    ("right", "EQUALS"),
 )
 
 start = "program"
@@ -76,7 +77,10 @@ def p_type_tangent(p):
 
 def p_type_tensor(p):
     """type_spec : TYPE LBRACKET dimension_list RBRACKET"""
-    p[0] = ("tensor", p[3])
+    if p[1] in ("ℂ", "C"):
+        p[0] = ("tensor", p[3], "ℂ")
+    else:
+        p[0] = ("tensor", p[3])
 
 
 def p_type_with_unit(p):
@@ -300,8 +304,12 @@ def p_import_list_multiple(p):
 
 # Statements
 def p_statement_function(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
-    name, params, return_type, body = p[2], p[4], p[7], p[12]
+    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT RETURN func_expr NEWLINE DEDENT
+       statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_expr NEWLINE DEDENT"""  # noqa: E501
+    if len(p) == 15:
+        name, params, return_type, body = p[2], p[4], p[7], p[12]
+    else:
+        name, params, return_type, body = p[2], p[4], p[7], p[11]
 
     func_def = {
         "params": params,
@@ -316,16 +324,18 @@ def p_statement_function(p):
 
 
 def p_statement_function_with_body(p):
-    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts RETURN func_expr NEWLINE DEDENT"""  # noqa: E501
+    """statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts RETURN func_expr NEWLINE DEDENT
+       statement : DEF ID LPAREN params RPAREN COLON type_spec COLON NEWLINE INDENT func_body_stmts func_expr NEWLINE DEDENT"""  # noqa: E501
     # def funcname(params): return_type:
     #     stmt1
     #     stmt2
     #     return expr
-    name = p[2]
-    params = p[4]
-    return_type = p[7]
-    body_stmts = p[11]
-    final_expr = p[13]
+    if len(p) == 16:
+        name, params, return_type, body_stmts, final_expr = p[2], p[4], p[
+            7], p[11], p[13]
+    else:
+        name, params, return_type, body_stmts, final_expr = p[2], p[4], p[
+            7], p[11], p[12]
 
     func_def = {
         "params": params,
@@ -1377,22 +1387,54 @@ def p_expr_term(p):
 
 
 def p_term_binop(p):
-    """term : term TIMES factor
-            | term DIVIDE factor
-            | term MOD factor
-            | term MATMUL factor"""
-    op = {"*": "mul", "/": "div", "%": "mod", "@": "matmul"}
-    p[0] = (op[p[2]], p[1], p[3])
+    """term : term TIMES power
+            | term DIVIDE power
+            | term MOD power
+            | term MATMUL power"""
+    # Binary operations using ``*``, ``/``, ``%``, ``@`` symbols,
+    # all left-associative at the same precedence level.
+    # Example:
+    #   a * b / c   ->   (a * b) / c
+    #   a % b * c   ->   (a % b) * c
+    # Parameters:
+    #   p[1] - left term
+    #   p[2] - operator token ("*", "/", "%", "@")
+    #   p[3] - right factor
+    # Returns:
+    #   ("mul" | "div" | "mod" | "matmul" , left, right)
+    if p[2] == "*":
+        p[0] = ("mul", p[1], p[3])
+    elif p[2] == "/":
+        p[0] = ("div", p[1], p[3])
+    elif p[2] == "%":
+        p[0] = ("mod", p[1], p[3])
+    else:  # @
+        p[0] = ("matmul", p[1], p[3])
 
 
-def p_factor_power(p):
-    """factor : factor POWER factor"""
+def p_factor_chain_index(p: Any) -> None:
+    """factor : factor LBRACKET expr RBRACKET"""
+    p[0] = ("chain_index", p[1], p[3])
+
+
+def p_term_power(p):
+    """term : power"""
+    p[0] = p[1]
+
+
+def p_power_pow(p):
+    """power : factor POWER power"""
     p[0] = ("pow", p[1], p[3])
 
 
-def p_factor_call_index(p):
-    """factor : ID LPAREN args RPAREN LBRACKET expr RBRACKET"""
-    p[0] = ("chain_index", ("call", p[1], p[3]), p[6])
+def p_power_neg(p):
+    """power : MINUS power"""
+    p[0] = ("neg", p[2])
+
+
+def p_power_factor(p):
+    """power : factor"""
+    p[0] = p[1]
 
 
 # Factors

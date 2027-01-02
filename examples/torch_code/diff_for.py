@@ -4,11 +4,12 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
 def sum_for_expr(s):
-    return torch.sum(torch.stack([(s * i) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]) if isinstance(torch.stack([(s * i) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]), torch.Tensor) else torch.tensor(float(torch.stack([(s * i) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))))
+    return torch.sum(_math_tensor(torch.stack([(s * i) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])))
 
 def dot_with_arr(s):
     a3 = torch.tensor([1.0, 2.0, 3.0, 4.0], device=DEVICE)
@@ -21,7 +22,7 @@ def matmul_scale(s):
     A3 = torch.tensor([[1.0, 2.0], [3.0, 4.0]], device=DEVICE)
     I = torch.tensor([[1.0, 0.0], [0.0, 1.0]], device=DEVICE)
     C3 = torch.stack([torch.stack([torch.sum(torch.stack([((s * A3[int(i), int(k)]) * I[int(k), int(j)]) for k in range(A3.shape[1])])) for j in range(I.shape[1])]) for i in range(A3.shape[0])])
-    return torch.sum(C3 if isinstance(C3, torch.Tensor) else torch.tensor(float(C3)))
+    return torch.sum(_math_tensor(C3))
 
 def nested_sum(s):
     result = 0
@@ -37,7 +38,7 @@ def sq_vec(x):
     return torch.stack([((x ** 2) * (i + 1)) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 def cos_freqs(x):
-    return torch.stack([torch.cos((x * (i + 1)) if isinstance((x * (i + 1)), torch.Tensor) else torch.tensor(float((x * (i + 1))))) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    return torch.stack([torch.cos(_math_tensor((x * (i + 1)))) for _fi_i in range(int(4)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
 
 def elementwise_sq(x, n=None):
     if n is None:
