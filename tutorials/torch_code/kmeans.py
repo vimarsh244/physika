@@ -5,6 +5,7 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import _math_tensor
+from physika.runtime import _loop_range
 
 # === Functions ===
 def absolute(a):
@@ -54,7 +55,7 @@ def assign_labels(X, C, NPTS=None, DIM=None, K=None):
 def new_centroid(X, labels, target, fallback):
     NPTS = int(X.shape[0])
     DIM = int(X.shape[1])
-    sums = torch.stack([(c * 0.0) for _fi_c in range(int(DIM)) for c in [torch.tensor(float(_fi_c), device=DEVICE)]])
+    sums = torch.stack([(c * 0.0) for _fi_c, c in _loop_range(0, int(DIM))])
     cnt = 0.0
     for i in range(int(0), int(NPTS)):
         if labels[int(i)] == target:
@@ -77,7 +78,7 @@ def sgd_centroid_update(x, c, eta):
 def grad_cluster_centroid(X, labels, target):
     NPTS = int(X.shape[0])
     DIM = int(X.shape[1])
-    c = torch.stack([(d * 0.0) for _fi_d in range(int(DIM)) for d in [torch.tensor(float(_fi_d), device=DEVICE)]])
+    c = torch.stack([(d * 0.0) for _fi_d, d in _loop_range(0, int(DIM))])
     n = 0.0
     for i in range(int(0), int(NPTS)):
         if labels[int(i)] == target:
@@ -107,9 +108,9 @@ def rand_centroid(lo, hi):
 def kmeans(X):
     NPTS = int(X.shape[0])
     lo_box, hi_box = data_min(X), data_max(X)
-    C = torch.stack([rand_centroid(lo_box, hi_box) for _fi_j in range(int(K)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]])
-    prev_labels = torch.stack([((i * 0.0) - 1.0) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    labels = torch.stack([(i * 0.0) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    C = torch.stack([rand_centroid(lo_box, hi_box) for _fi_j in range(int(K))])
+    prev_labels = torch.stack([((i * 0.0) - 1.0) for _fi_i, i in _loop_range(0, int(NPTS))])
+    labels = torch.stack([(i * 0.0) for _fi_i, i in _loop_range(0, int(NPTS))])
     converged_at = (0.0 - 1.0)
     for step in range(int(0), int(ITERS)):
         labels = assign_labels(X, C)
@@ -126,14 +127,14 @@ def kmeans(X):
 def kmeans_grad(X):
     NPTS = int(X.shape[0])
     lo_box, hi_box = data_min(X), data_max(X)
-    C = torch.stack([rand_centroid(lo_box, hi_box) for _fi_j in range(int(K)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]])
-    prev_labels = torch.stack([((i * 0.0) - 1.0) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    labels = torch.stack([(i * 0.0) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    C = torch.stack([rand_centroid(lo_box, hi_box) for _fi_j in range(int(K))])
+    prev_labels = torch.stack([((i * 0.0) - 1.0) for _fi_i, i in _loop_range(0, int(NPTS))])
+    labels = torch.stack([(i * 0.0) for _fi_i, i in _loop_range(0, int(NPTS))])
     for step in range(int(0), int(ITERS)):
         labels = assign_labels(X, C)
         moved = get_sum_of_1d_array(absolute((labels - prev_labels)))
         if moved != 0.0:
-            C = torch.stack([grad_cluster_centroid(X, labels, j) for _fi_j in range(int(K)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]])
+            C = torch.stack([grad_cluster_centroid(X, labels, j) for _fi_j, j in _loop_range(0, int(K))])
         prev_labels = labels
     return C
 
@@ -142,7 +143,7 @@ SEED, K, DIM, NPTS = 2, 2, 2, 15
 ITERS = 50
 torch.manual_seed(int(SEED))
 X_MEAN, X_STD = 3.0, 0.7
-X = torch.stack([torch.distributions.Normal(X_MEAN, X_STD).rsample((int(DIM),)) for _fi_i in range(int(NPTS)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+X = torch.stack([torch.distributions.Normal(X_MEAN, X_STD).rsample((int(DIM),)) for _fi_i in range(int(NPTS))])
 C = kmeans(X)
 labels = assign_labels(X, C)
 print(print(labels))

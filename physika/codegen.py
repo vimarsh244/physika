@@ -450,7 +450,7 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
             code_lines.append(stmt_code)
         update_unit_env(stmt, unit_env, func_sigs)
 
-    for helper in ("_math_tensor", "_physika_index"):
+    for helper in ("_math_tensor", "_physika_index", "_loop_range", "_matmul"):
         statement = f"from physika.runtime import {helper}"
         if statement not in imports and any(f"{helper}(" in line
                                             for line in code_lines):

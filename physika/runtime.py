@@ -1,5 +1,6 @@
+from itertools import zip_longest
 import re
-from typing import Any, Sequence, Union, Callable, cast
+from typing import Any, Iterable, Sequence, Union, Callable, cast
 
 import torch
 import torch.nn as nn
@@ -50,6 +51,100 @@ def _math_tensor(value: Any) -> torch.Tensor:
         return value.to(DEVICE)
     return torch.tensor(value if isinstance(value, complex) else float(value),
                         device=DEVICE)
+
+
+def _loop_range(start: int, stop: int) -> Iterable[tuple[int, torch.Tensor]]:
+    """
+    Iterate over a loop index as a Python integer and as a tensor.
+
+    All tensors come from one allocation on ``DEVICE``. Creating them one
+    by one would copy a number to the GPU in every iteration.
+
+    Parameters
+    ----------
+    start : int
+        First index.
+    stop : int
+        End of the range (exclusive).
+
+    Returns
+    -------
+    Iterable[tuple[int, torch.Tensor]]
+        Pairs of the index and the same value as a 0-d tensor with the
+        default dtype.
+
+    Examples
+    --------
+    >>> from physika.runtime import _loop_range
+    >>> [(k, j.item()) for k, j in _loop_range(1, 3)]
+    [(1, 1.0), (2, 2.0)]
+    """
+    indices = torch.arange(start, max(start, stop), device=DEVICE)
+    return zip(range(start, stop),
+               indices.to(torch.get_default_dtype()).unbind(0))
+
+
+def _matmul(a: Any, b: Any) -> Any:
+    """
+    Compute ``a @ b`` without copying a broadcast stack of matrices.
+
+    ``torch.matmul`` expands both operands to the common batch shape and may
+    copy them there. For one matrix applied to a few vectors per batch entry
+    (``[h, 1, n, n] @ [h, b, n, 1]``) the copy is ``n`` times larger than the
+    result. ``torch.einsum`` moves the broadcast axis into the columns of the
+    other operand instead.
+
+    Parameters
+    ----------
+    a, b : Any
+        Operands of ``@``.
+
+    Returns
+    -------
+    Any
+        ``a @ b``, up to floating point rounding.
+
+    Examples
+    --------
+    >>> A = torch.eye(64).reshape(1, 1, 64, 64)
+    >>> _matmul(A, torch.ones(2, 16, 64, 1)).shape
+    torch.Size([2, 16, 64, 1])
+    """
+    try:
+        # numel(a) * numel(b) / columns(a) bounds the size of either operand
+        # after expansion, so small products skip the exact check
+        if (a.dim() > 2 and b.dim() > 2
+                and a.numel() * b.numel() >= _MIN_BROADCAST_COPY * a.size(-1)
+                and _broadcast_copy_dominates(a, b)):
+            return torch.einsum("...ij,...jk->...ik", a, b)
+    except AttributeError:
+        pass  # not a tensor
+    return a @ b
+
+
+# Copying fewer elements than this is cheaper than the setup of einsum
+_MIN_BROADCAST_COPY = 2**16
+
+
+def _broadcast_copy_dominates(a: torch.Tensor, b: torch.Tensor) -> bool:
+    """Check if expanding an operand needs more memory than einsum does."""
+    *batch_a, n, m = a.shape
+    *batch_b, m_b, k = b.shape
+    if batch_a == batch_b:
+        return False
+    if m != m_b or a.dtype != b.dtype:
+        return False  # torch.matmul reports the error
+    batch = 1
+    for i, j in zip_longest(batch_a[::-1], batch_b[::-1], fillvalue=1):
+        if i != j and 1 not in (i, j):
+            return False
+        batch *= max(i, j)
+    # einsum makes a permuted copy of the other operand and of the result
+    size_a, size_b, size_out = batch * n * m, batch * m * k, batch * n * k
+    return ((a.numel() < size_a and size_a >= _MIN_BROADCAST_COPY
+             and size_a > b.numel() + size_out)
+            or (b.numel() < size_b and size_b >= _MIN_BROADCAST_COPY
+                and size_b > a.numel() + size_out))
 
 
 def tanh(x: Any) -> torch.Tensor:

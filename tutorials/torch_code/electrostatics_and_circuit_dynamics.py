@@ -31,7 +31,7 @@ def sample_normal1D(x):
     return t
 
 def sample_normal3D(x):
-    t = torch.stack([torch.distributions.Normal(0, 1).rsample((int(3),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    t = torch.stack([torch.distributions.Normal(0, 1).rsample((int(3),)) for _fi_i in range(int(x))])
     return t
 
 def dV_dt(V, Capa, Ress):

@@ -7,29 +7,30 @@ from physika.runtime import print
 from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 from physika.runtime import _physika_index
+from physika.runtime import _loop_range
 
 # === Functions ===
 def dft(x):
     s = len(x)
-    coeffs = torch.stack([torch.sum(_math_tensor(torch.stack([(x[int(n)] * (torch.cos(_math_tensor(((((2 * π) * k) * n) / s))) - (1j * torch.sin(_math_tensor(((((2 * π) * k) * n) / s)))))) for _fi_n in range(int(s)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]]))) for _fi_k in range(int(s)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
+    coeffs = torch.stack([torch.sum(_math_tensor(torch.stack([(x[int(_fi_n)] * (torch.cos(_math_tensor(((((2 * π) * k) * n) / s))) - (1j * torch.sin(_math_tensor(((((2 * π) * k) * n) / s)))))) for _fi_n, n in _loop_range(0, int(s))]))) for _fi_k, k in _loop_range(0, int(s))])
     return coeffs
 
 def idft(X):
     s = len(X)
-    samples = torch.stack([(torch.sum(_math_tensor(torch.stack([(X[int(k)] * (torch.cos(_math_tensor(((((2 * π) * k) * n) / s))) + (1j * torch.sin(_math_tensor(((((2 * π) * k) * n) / s)))))) for _fi_k in range(int(s)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]))) / s) for _fi_n in range(int(s)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+    samples = torch.stack([(torch.sum(_math_tensor(torch.stack([(X[int(_fi_k)] * (torch.cos(_math_tensor(((((2 * π) * k) * n) / s))) + (1j * torch.sin(_math_tensor(((((2 * π) * k) * n) / s)))))) for _fi_k, k in _loop_range(0, int(s))]))) / s) for _fi_n, n in _loop_range(0, int(s))])
     return samples
 
 def ct_fft(x, s):
     if s == 1.0:
         return x
     half_size = (s / 2)
-    even = torch.stack([x[_physika_index((2 * a))] for _fi_a in range(int(half_size)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
-    odd = torch.stack([x[_physika_index(((2 * a) + 1))] for _fi_a in range(int(half_size)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
+    even = torch.stack([x[_physika_index((2 * _fi_a))] for _fi_a in range(int(half_size))])
+    odd = torch.stack([x[_physika_index(((2 * _fi_a) + 1))] for _fi_a in range(int(half_size))])
     E = ct_fft(even, half_size)
     O = ct_fft(odd, half_size)
-    twiddle = torch.stack([(torch.cos(_math_tensor((((2 * π) * k) / s))) - (1j * torch.sin(_math_tensor((((2 * π) * k) / s))))) for _fi_k in range(int(half_size)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
-    first_half = torch.stack([(E[int(k)] + (twiddle[int(k)] * O[int(k)])) for _fi_k in range(int(half_size)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
-    second_half = torch.stack([(E[int(k)] - (twiddle[int(k)] * O[int(k)])) for _fi_k in range(int(half_size)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
+    twiddle = torch.stack([(torch.cos(_math_tensor((((2 * π) * k) / s))) - (1j * torch.sin(_math_tensor((((2 * π) * k) / s))))) for _fi_k, k in _loop_range(0, int(half_size))])
+    first_half = torch.stack([(E[int(_fi_k)] + (twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
+    second_half = torch.stack([(E[int(_fi_k)] - (twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
     return torch.cat([first_half, second_half])
 
 def ict_fft(X, total_size):
@@ -37,13 +38,13 @@ def ict_fft(X, total_size):
     if s == 1.0:
         return X
     half_size = (s / 2)
-    even = torch.stack([X[_physika_index((2 * a))] for _fi_a in range(int(half_size)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
-    odd = torch.stack([X[_physika_index(((2 * a) + 1))] for _fi_a in range(int(half_size)) for a in [torch.tensor(float(_fi_a), device=DEVICE)]])
+    even = torch.stack([X[_physika_index((2 * _fi_a))] for _fi_a in range(int(half_size))])
+    odd = torch.stack([X[_physika_index(((2 * _fi_a) + 1))] for _fi_a in range(int(half_size))])
     E = ict_fft(even, total_size)
     O = ict_fft(odd, total_size)
-    inv_twiddle = torch.stack([(torch.cos(_math_tensor((((2 * π) * k) / s))) + (1j * torch.sin(_math_tensor((((2 * π) * k) / s))))) for _fi_k in range(int(half_size)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
-    first_half = torch.stack([(E[int(k)] + (inv_twiddle[int(k)] * O[int(k)])) for _fi_k in range(int(half_size)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
-    second_half = torch.stack([(E[int(k)] - (inv_twiddle[int(k)] * O[int(k)])) for _fi_k in range(int(half_size)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]])
+    inv_twiddle = torch.stack([(torch.cos(_math_tensor((((2 * π) * k) / s))) + (1j * torch.sin(_math_tensor((((2 * π) * k) / s))))) for _fi_k, k in _loop_range(0, int(half_size))])
+    first_half = torch.stack([(E[int(_fi_k)] + (inv_twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
+    second_half = torch.stack([(E[int(_fi_k)] - (inv_twiddle[int(_fi_k)] * O[int(_fi_k)])) for _fi_k in range(int(half_size))])
     combined = torch.cat([first_half, second_half])
     if s == total_size:
         return (combined / total_size)
@@ -51,7 +52,7 @@ def ict_fft(X, total_size):
 
 # === Program ===
 π = 3.141592653589793
-signal = torch.stack([torch.cos(_math_tensor((((2 * π) * n) / 4))) for _fi_n in range(int(4)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+signal = torch.stack([torch.cos(_math_tensor((((2 * π) * n) / 4))) for _fi_n, n in _loop_range(0, int(4))])
 dft_spectrum = dft(signal)
 print(dft_spectrum)
 print(torch.abs(_math_tensor(dft_spectrum)))
@@ -68,7 +69,7 @@ print(ict_fft(fft_spectrum, 4))
 print(torch.fft.ifft(fft_spectrum))
 Ns = 9
 center = 4.0
-signal_1d = torch.stack([(torch.cos(_math_tensor((((2 * π) * (n - center)) / Ns))) + (0.5 * torch.cos(_math_tensor(((((2 * π) * 3) * (n - center)) / Ns))))) for _fi_n in range(int(Ns)) for n in [torch.tensor(float(_fi_n), device=DEVICE)]])
+signal_1d = torch.stack([(torch.cos(_math_tensor((((2 * π) * (n - center)) / Ns))) + (0.5 * torch.cos(_math_tensor(((((2 * π) * 3) * (n - center)) / Ns))))) for _fi_n, n in _loop_range(0, int(Ns))])
 spectrum_1d = torch.fft.fft(signal_1d)
 print(torch.abs(_math_tensor(spectrum_1d)))
 print(torch.fft.ifft(spectrum_1d))

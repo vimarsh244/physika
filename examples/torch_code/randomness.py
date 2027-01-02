@@ -13,7 +13,7 @@ def sample_normal1D(x):
     return t
 
 def sample_normal2D(x):
-    t = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(x)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    t = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(x))])
     return t
 
 # === Program ===
@@ -50,9 +50,9 @@ y_true = ((m_true * x) + b_true)
 y_pred = ((m_hat * x) + b_hat)
 loss = (torch.sum(_math_tensor(((y_pred - y_true) ** 2))) / n)
 print(loss)
-z = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(10)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+z = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(10))])
 print(z)
-z_3d = torch.stack([torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_j in range(int(5)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(10)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+z_3d = torch.stack([torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_j in range(int(5))]) for _fi_i in range(int(10))])
 print(z_3d)
 x = 3
 y = sample_normal1D(x)

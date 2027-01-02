@@ -8,10 +8,11 @@ from physika.runtime import _math_tensor
 from physika.runtime import atan2
 from physika.runtime import compute_grad
 from physika.runtime import _physika_index
+from physika.runtime import _loop_range
 
 # === Functions ===
 def zero_array(length):
-    values = torch.stack([(index * 0.0) for _fi_index in range(int(length)) for index in [torch.tensor(float(_fi_index), device=DEVICE)]])
+    values = torch.stack([(index * 0.0) for _fi_index, index in _loop_range(0, int(length))])
     return values
 
 def morse_model_potential(dissociation_eV, α_inverse_angstrom, equilibrium_angstrom):
@@ -50,7 +51,7 @@ def adam(parameter, gradient_value, first_moment, second_moment, step, learning_
     return torch.stack([torch.as_tensor(new_parameter), torch.as_tensor(new_first_moment), torch.as_tensor(new_second_moment), torch.as_tensor((step + 1.0))])
 
 def zero_matrix(rows, columns):
-    values = torch.stack([torch.stack([((index + column_index) * 0.0) for _fi_column_index in range(int(columns)) for column_index in [torch.tensor(float(_fi_column_index), device=DEVICE)]]) for _fi_index in range(int(rows)) for index in [torch.tensor(float(_fi_index), device=DEVICE)]])
+    values = torch.stack([torch.stack([((index + column_index) * 0.0) for _fi_column_index, column_index in _loop_range(0, int(columns))]) for _fi_index, index in _loop_range(0, int(rows))])
     return values
 
 def linspace(start, end, number):

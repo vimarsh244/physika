@@ -5,6 +5,8 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import _math_tensor
+from physika.runtime import _loop_range
+from physika.runtime import _matmul
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -24,7 +26,7 @@ def get_2d_array_num_rows(x):
     return total
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([torch.stack([(j * 0) for _fi_j, j in _loop_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def σ(x):
@@ -50,7 +52,7 @@ class OneLayerNet(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        return σ(((self.W1 * σ(((self.W0 @ x) + self.b0))) + self.b1))
+        return σ(((self.W1 * σ((_matmul(self.W0, x) + self.b0))) + self.b1))
 
     def loss(self, y, target):
         this = self
@@ -71,8 +73,8 @@ class FullyConnectedNetwork(nn.Module):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
         for i in range(len(self.W)):
-            x = σ1d(((self.W[int(i)] @ x) + self.B[int(i)]))
-        return ((self.w @ x) + self.b)
+            x = σ1d((_matmul(self.W[int(i)], x) + self.B[int(i)]))
+        return (_matmul(self.w, x) + self.b)
 
     def loss(self, y, target):
         this = self

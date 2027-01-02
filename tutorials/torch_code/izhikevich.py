@@ -6,10 +6,11 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _loop_range
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(i * 0) for _fi_i, i in _loop_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):

@@ -6,10 +6,12 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import _math_tensor
 from physika.runtime import _physika_index
+from physika.runtime import _loop_range
+from physika.runtime import _matmul
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(i * 0) for _fi_i, i in _loop_range(0, int(len))])
     return results
 
 def get_1d_array_length(x):
@@ -106,7 +108,7 @@ def adjoint_grad(θ):
         state = torch.stack([torch.as_tensor(m1), torch.as_tensor(m2), torch.as_tensor(m3), torch.as_tensor(p1), torch.as_tensor(p2), torch.as_tensor(p3)])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
-        L = L + (s @ J_theta)
+        L = L + _matmul(s, J_theta)
         r1 = ((m1_array[_physika_index(idx)] - true_m1[_physika_index(idx)]) / m)
         r2 = ((m2_array[_physika_index(idx)] - true_m2[_physika_index(idx)]) / m)
         r3 = ((m3_array[_physika_index(idx)] - true_m3[_physika_index(idx)]) / m)
@@ -114,7 +116,7 @@ def adjoint_grad(θ):
         r5 = ((p2_array[_physika_index(idx)] - true_p2[_physika_index(idx)]) / m)
         r6 = ((p3_array[_physika_index(idx)] - true_p3[_physika_index(idx)]) / m)
         residual = torch.stack([torch.as_tensor(r1), torch.as_tensor(r2), torch.as_tensor(r3), torch.as_tensor(r4), torch.as_tensor(r5), torch.as_tensor(r6)])
-        s = (residual + (s @ J_state))
+        s = (residual + _matmul(s, J_state))
     return L
 
 # === Program ===

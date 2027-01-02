@@ -30,7 +30,7 @@ def get_1d_list_length(x):
 
 def square_list(values):
     len_list = get_1d_list_length(values)
-    results = torch.stack([(values[int(i)] ** 2) for _fi_i in range(int(len_list)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(values[int(_fi_i)] ** 2) for _fi_i in range(int(len_list))])
     return results
 
 def f_return_list(x, y, z):

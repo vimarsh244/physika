@@ -6,10 +6,12 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import _math_tensor
 from physika.runtime import _physika_index
+from physika.runtime import _loop_range
+from physika.runtime import _matmul
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(i * 0) for _fi_i, i in _loop_range(0, int(len))])
     return results
 
 def linspace(start, end, n):
@@ -137,8 +139,8 @@ class ODEFunc(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        h1 = tanh(((self.W1 @ x) + self.B1))
-        out = ((self.W2 @ h1) + self.B2)
+        h1 = tanh((_matmul(self.W1, x) + self.B1))
+        out = (_matmul(self.W2, h1) + self.B2)
         return out
 
 class AdamOptimizer(nn.Module):
@@ -175,9 +177,9 @@ y0 = torch.tensor([[1.0], [0.0]], device=DEVICE)
 true_trajectory = generate_dataset(y0, Δt, timesteps)
 n_neurons = 128
 μ, σ = 0.0, 0.01
-W1 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(n_neurons)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-B1 = torch.stack([torch.tensor([0.01], device=DEVICE) for _fi_i in range(int(n_neurons)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-W2 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(n_neurons),)) for _fi_i in range(int(2)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W1 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(2),)) for _fi_i in range(int(n_neurons))])
+B1 = torch.stack([torch.tensor([0.01], device=DEVICE) for _fi_i in range(int(n_neurons))])
+W2 = torch.stack([torch.distributions.Normal(μ, σ).rsample((int(n_neurons),)) for _fi_i in range(int(2))])
 B2 = torch.tensor([[0.01], [0.01]], device=DEVICE)
 model = ODEFunc(W1, B1, W2, B2).to(DEVICE)
 lr = 0.01

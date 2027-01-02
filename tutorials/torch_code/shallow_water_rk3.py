@@ -5,6 +5,7 @@ from physika.runtime import DEVICE
 
 from physika.runtime import print
 from physika.runtime import _math_tensor
+from physika.runtime import _loop_range
 
 # === Functions ===
 def face_speed(a, axis):
@@ -35,10 +36,10 @@ def rk3_step(q, g, dx, dy, Δt):
     return q_next
 
 def initial_state(Nx, Ny, H, amplitude):
-    x = torch.stack([((i + 0.5) / Nx) for _fi_i in range(int(Nx)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    y = torch.stack([((j + 0.5) / Ny) for _fi_j in range(int(Ny)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]])
+    x = torch.stack([((i + 0.5) / Nx) for _fi_i, i in _loop_range(0, int(Nx))])
+    y = torch.stack([((j + 0.5) / Ny) for _fi_j, j in _loop_range(0, int(Ny))])
     pi = 3.141592653589793
-    bump = torch.stack([torch.stack([torch.exp(_math_tensor((((torch.cos(_math_tensor(((2 * pi) * (x[int(i)] - 0.5)))) + torch.cos(_math_tensor(((2 * pi) * (y[int(j)] - 0.5))))) - 2.0) / 0.12))) for _fi_j in range(int(Ny)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(Nx)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    bump = torch.stack([torch.stack([torch.exp(_math_tensor((((torch.cos(_math_tensor(((2 * pi) * (x[int(_fi_i)] - 0.5)))) + torch.cos(_math_tensor(((2 * pi) * (y[int(_fi_j)] - 0.5))))) - 2.0) / 0.12))) for _fi_j in range(int(Ny))]) for _fi_i in range(int(Nx))])
     h = (H + (amplitude * bump))
     zero = (0.0 * h)
     return torch.stack([torch.as_tensor(h), torch.as_tensor(zero), torch.as_tensor(zero)])

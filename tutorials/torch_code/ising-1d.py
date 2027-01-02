@@ -16,7 +16,7 @@ def tanh(z):
 
 def H(J, h, spins, n):
     n = (n - 1)
-    nn_bulk = torch.stack([(spins[int(i)] * spins[_physika_index((i + 1))]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    nn_bulk = torch.stack([(spins[int(_fi_i)] * spins[_physika_index((_fi_i + 1))]) for _fi_i in range(int(n))])
     nn_sum = (torch.sum(_math_tensor(nn_bulk)) + (spins[_physika_index(n)] * spins[int(0)]))
     field_sum = torch.sum(_math_tensor(spins))
     return (((-J) * nn_sum) - (h * field_sum))
@@ -44,7 +44,7 @@ class MeanFieldIsing(nn.Module):
         _dist_b_s = torch.distributions.Bernoulli(p)
         b_s = _dist_b_s.sample((int(n),)).detach()
         log_prob = _dist_b_s.log_prob(b_s)
-        spins = torch.stack([((2.0 * b_s[int(i)]) - 1.0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+        spins = torch.stack([((2.0 * b_s[int(_fi_i)]) - 1.0) for _fi_i in range(int(n))])
         return (spins, log_prob)
 
     def loss(self, spins, log_prob, J, h, β, size):
