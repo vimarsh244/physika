@@ -9,6 +9,8 @@ from contextlib import redirect_stdout
 from typing import Optional
 from physika.runtime import compute_grad
 import physika
+import physika.runtime as runtime
+import torch
 
 EXAMPLES_DIR = Path(__file__).parent.parent / "examples"
 STDLIB_PATH = Path(physika.__file__).resolve().parent / "std"
@@ -37,7 +39,8 @@ def exec_phyk(stem: str) -> dict:
     unified = build_unified_ast(program_ast, symbol_table)
     code = from_ast_to_torch(unified, print_code=False)
     ns: dict = {}
-    exec(code, ns)
+    with torch.device(runtime.DEVICE):
+        exec(code, ns)
     return ns
 
 
@@ -84,7 +87,8 @@ def run_phyk(src: str, phyk_file: Optional[str] = None) -> dict:
     ns: dict = {
         "compute_grad": compute_grad,
     }
-    exec(code, ns)
+    with torch.device(runtime.DEVICE):
+        exec(code, ns)
     return ns
 
 

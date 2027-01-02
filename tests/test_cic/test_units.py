@@ -607,6 +607,40 @@ class TestCustomDimension:
         )[0] == "In function 'bad': return declares dimension [eV] but the body has dimension [eV·s]."  # noqa: E501
 
 
+class TestTupleReturnUnits:
+    """
+    Each value of ``return a, b`` is checked against its own unit.
+    """
+
+    @pytest.mark.parametrize("unit", ["s", "eV"])
+    @pytest.mark.parametrize("ret, message", [
+        ("x, t", None),
+        ("t, x", [
+            "[m] but value 1 has dimension [{u}]",
+            "[{u}] but value 2 has dimension [m]"
+        ]),
+        ("x, x * t", ["[{u}] but value 2 has dimension ["]),
+        ("t + x, t", ["mismatch in addition"]),
+    ])
+    def test_values(self, unit, ret, message):
+        src = (f"def f(x: ℝ ← [m], t: ℝ ← [{unit}]): ℝ ← [m], ℝ ← [{unit}]:\n"
+               f"    return {ret}\n")
+        errors = dim_analysis(*elab_program(src), {})
+        assert len(errors) == len(message or [])
+        for error, part in zip(errors, message or []):
+            assert part.format(u=unit) in error
+
+    def test_value_without_a_unit(self):
+        src = "def f(x: ℝ ← [m]): ℝ, ℝ ← [m]:\n    return x, x * x\n"
+        errors = dim_analysis(*elab_program(src), {})
+        assert len(errors) == 1 and "value 2" in errors[0]
+
+    def test_only_the_return_type_has_units(self):
+        src = "def f(x: ℝ): ℝ, ℝ ← [m]:\n    return x, x\n"
+        errors = dim_analysis(*elab_program(src), {})
+        assert len(errors) == 1 and "value 2" in errors[0]
+
+
 class TestDimAnalysis:
     """
     ``dim_analysis`` over a unified AST.

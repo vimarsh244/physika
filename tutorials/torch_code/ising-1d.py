@@ -4,23 +4,25 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _physika_index
 
 # === Functions ===
 def tanh(z):
-    num = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) - torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
-    denom = (torch.exp(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) + torch.exp((-z) if isinstance((-z), torch.Tensor) else torch.tensor(float((-z)))))
+    num = (torch.exp(_math_tensor(z)) - torch.exp(_math_tensor((-z))))
+    denom = (torch.exp(_math_tensor(z)) + torch.exp(_math_tensor((-z))))
     res = (num / denom)
     return res
 
 def H(J, h, spins, n):
     n = (n - 1)
-    nn_bulk = torch.stack([(spins[int(i)] * spins[int((i + 1))]) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-    nn_sum = (torch.sum(nn_bulk if isinstance(nn_bulk, torch.Tensor) else torch.tensor(float(nn_bulk))) + (spins[int(n)] * spins[int(0)]))
-    field_sum = torch.sum(spins if isinstance(spins, torch.Tensor) else torch.tensor(float(spins)))
+    nn_bulk = torch.stack([(spins[int(_fi_i)] * spins[_physika_index((_fi_i + 1))]) for _fi_i in range(int(n))])
+    nn_sum = (torch.sum(_math_tensor(nn_bulk)) + (spins[_physika_index(n)] * spins[int(0)]))
+    field_sum = torch.sum(_math_tensor(spins))
     return (((-J) * nn_sum) - (h * field_sum))
 
 def neg_entropy_per_site(p):
-    return ((p * torch.log(p if isinstance(p, torch.Tensor) else torch.tensor(float(p)))) + ((1.0 - p) * torch.log((1.0 - p) if isinstance((1.0 - p), torch.Tensor) else torch.tensor(float((1.0 - p))))))
+    return ((p * torch.log(_math_tensor(p))) + ((1.0 - p) * torch.log(_math_tensor((1.0 - p)))))
 
 def mean_field_reference(J, h, β, iters):
     m = 0.0
@@ -38,11 +40,11 @@ class MeanFieldIsing(nn.Module):
 
     def forward(self, n):
         this = self
-        p = (1.0 / (1.0 + torch.exp((-self.logit_p) if isinstance((-self.logit_p), torch.Tensor) else torch.tensor(float((-self.logit_p))))))
+        p = (1.0 / (1.0 + torch.exp(_math_tensor((-self.logit_p)))))
         _dist_b_s = torch.distributions.Bernoulli(p)
         b_s = _dist_b_s.sample((int(n),)).detach()
         log_prob = _dist_b_s.log_prob(b_s)
-        spins = torch.stack([((2.0 * b_s[int(i)]) - 1.0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+        spins = torch.stack([((2.0 * b_s[int(_fi_i)]) - 1.0) for _fi_i in range(int(n))])
         return (spins, log_prob)
 
     def loss(self, spins, log_prob, J, h, β, size):
@@ -54,9 +56,9 @@ class MeanFieldIsing(nn.Module):
         h = torch.as_tensor(h, device=DEVICE).to(torch.get_default_dtype())
         β = torch.as_tensor(β, device=DEVICE).to(torch.get_default_dtype())
         size = torch.as_tensor(size, device=DEVICE).to(torch.get_default_dtype())
-        p = (1.0 / (1.0 + torch.exp((-self.logit_p) if isinstance((-self.logit_p), torch.Tensor) else torch.tensor(float((-self.logit_p))))))
+        p = (1.0 / (1.0 + torch.exp(_math_tensor((-self.logit_p)))))
         energy_ps = (H(J, h, spins, size) / n)
-        energy_term = ((β * (energy_ps - self.baseline)) * torch.sum(log_prob if isinstance(log_prob, torch.Tensor) else torch.tensor(float(log_prob))))
+        energy_term = ((β * (energy_ps - self.baseline)) * torch.sum(_math_tensor(log_prob)))
         entropy_term = neg_entropy_per_site(p)
         return (energy_term + entropy_term)
 
@@ -67,7 +69,7 @@ class MeanFieldIsing(nn.Module):
         h = torch.as_tensor(h, device=DEVICE).to(torch.get_default_dtype())
         β = torch.as_tensor(β, device=DEVICE).to(torch.get_default_dtype())
         spins_0, log_prob_0 = self(n)
-        self.baseline = (H(J, h, spins_0, size) / n)
+        self.baseline = torch.as_tensor((H(J, h, spins_0, size) / n), device=DEVICE).to(torch.get_default_dtype())
         for step in range(int(0), int(n_steps)):
             batch_loss = 0.0
             mean_energy_ps = 0.0
@@ -76,7 +78,7 @@ class MeanFieldIsing(nn.Module):
                 mean_energy_ps = (mean_energy_ps + ((H(J, h, spins, size) / n) / n_batch))
                 batch_loss = (batch_loss + (self.loss(spins, log_prob, J, h, β, size) / n_batch))
             learnable_grads = compute_grad(batch_loss, self.learnable_params)
-            self.baseline = ((0.9 * self.baseline) + (0.1 * mean_energy_ps))
+            self.baseline = torch.as_tensor(((0.9 * self.baseline) + (0.1 * mean_energy_ps)), device=DEVICE).to(torch.get_default_dtype())
             self.update(lr, learnable_grads)
 
     def update(self, lr, learnable_grads):
@@ -96,9 +98,9 @@ batch = 32
 logit_init = 0.0
 lr = 0.05
 ising = MeanFieldIsing(logit_init).to(DEVICE)
-p_before = (1.0 / (1.0 + torch.exp((0.0 - ising.logit_p) if isinstance((0.0 - ising.logit_p), torch.Tensor) else torch.tensor(float((0.0 - ising.logit_p))))))
+p_before = (1.0 / (1.0 + torch.exp(_math_tensor((0.0 - ising.logit_p)))))
 print(ising.train(n, steps, batch, lr, J, h, β, n))
-p_after = (1.0 / (1.0 + torch.exp((0.0 - ising.logit_p) if isinstance((0.0 - ising.logit_p), torch.Tensor) else torch.tensor(float((0.0 - ising.logit_p))))))
+p_after = (1.0 / (1.0 + torch.exp(_math_tensor((0.0 - ising.logit_p)))))
 p_ref = mean_field_reference(J, h, β, 200)
 print(p_before)
 print(p_after)

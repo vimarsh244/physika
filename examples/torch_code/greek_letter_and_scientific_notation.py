@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -43,13 +44,18 @@ a_T = torch.transpose(a, 0, 1)
 print(print(a_T))
 p = torch.tensor([1, 2, 3], device=DEVICE)
 q = torch.tensor([4, 5, 6], device=DEVICE)
-sum_p = torch.sum(p if isinstance(p, torch.Tensor) else torch.tensor(float(p)))
+sum_p = torch.sum(_math_tensor(p))
 print(print(sum_p))
-dot_p_q = torch.sum(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]) if isinstance(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]), torch.Tensor) else torch.tensor(float(torch.stack([(p[int(i)] * q[int(i)]) for _fi_i in range(int(3)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]]))))
+dot_p_q = torch.sum(_math_tensor(torch.stack([(p[int(_fi_i)] * q[int(_fi_i)]) for _fi_i in range(int(3))])))
 print(print(dot_p_q))
 v = (-1)
-abs_v = torch.abs(v if isinstance(v, torch.Tensor) else torch.tensor(float(v)))
+abs_v = torch.abs(_math_tensor(v))
 print(print(abs_v))
 v_expr = (z + 2)
-abs_v_expr = torch.abs(v_expr if isinstance(v_expr, torch.Tensor) else torch.tensor(float(v_expr)))
+abs_v_expr = torch.abs(_math_tensor(v_expr))
 print(print(abs_v_expr))
+x_hat = 2.0
+y_hat = 3.0
+θ_hat = 4.0
+z_hat = ((x_hat + y_hat) + θ_hat)
+print(print(z_hat))

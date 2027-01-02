@@ -119,8 +119,7 @@ class TestExprIndex:
 
     def test_unknown_variable(self):
         """
-        Unknown array name returns (None, ctx.s) without error, error is raised
-        at compile time.
+        An undefined array is reported and returns (None, ctx.s).
         """
         errors = []
         ctx = make_ctx(errors=errors)
@@ -128,7 +127,7 @@ class TestExprIndex:
                           ctx.func_env, ctx.class_env, ctx.add_error,
                           infer_expr)
         assert t is None
-        assert errors == []
+        assert errors == ["Undefined variable 'missing'"]
 
     def test_scalar_indexed_reports_error(self):
         """
@@ -315,7 +314,7 @@ class TestExprIndexN:
 
     def test_unknown_variable_returns_none(self):
         """
-        Variable not in scope gives (None, s)
+        An undefined array is reported and gives (None, s)
         """
         errors = []
         ctx = make_ctx(errors=errors)
@@ -323,7 +322,7 @@ class TestExprIndexN:
                            ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                            ctx.add_error, infer_expr)
         assert t is None
-        assert errors == []
+        assert errors == ["Undefined variable 'missing'"]
 
     def test_scalar_variable_returns_none(self):
         """

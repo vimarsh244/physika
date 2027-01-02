@@ -4,7 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _list_param
 
 # === Functions ===
 def return_diff_list(x):
@@ -17,7 +19,7 @@ def f_scalar(x):
     return (x ** 2)
 
 def f_tensor(x):
-    return torch.sum((x ** 2) if isinstance((x ** 2), torch.Tensor) else torch.tensor(float((x ** 2))))
+    return torch.sum(_math_tensor((x ** 2)))
 
 def get_1d_list_length(x):
     total = 0
@@ -29,7 +31,7 @@ def get_1d_list_length(x):
 
 def square_list(values):
     len_list = get_1d_list_length(values)
-    results = torch.stack([(values[int(i)] ** 2) for _fi_i in range(int(len_list)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(values[int(_fi_i)] ** 2) for _fi_i in range(int(len_list))])
     return results
 
 def f_return_list(x, y, z):
@@ -40,7 +42,7 @@ def f_return_list(x, y, z):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.ModuleList(x) if any(isinstance(i, nn.Module) for i in x) else torch.as_tensor(x).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in x) else list(x)
+        self.x = _list_param(x)
 
     def get_list(self):
         this = self

@@ -1,8 +1,8 @@
 from physika.elf import ELF
 from typing import Callable, Optional, Tuple
 from physika.utils.types import (Substitution, Type, TVar, TDim, T_REAL, T_NAT,
-                                 TTensor, TList, T_STRING)
-from physika.utils.type_checker_utils import get_tensor_shape, unify_dim, make_tensor  # noqa
+                                 TTensor, TList, T_STRING, new_var)
+from physika.utils.type_checker_utils import check_defined, get_tensor_shape, is_unknown, list_element, unify_dim, make_tensor  # noqa
 
 
 def make_parser_rules():
@@ -118,20 +118,20 @@ def make_parser_rules():
         p[0] = ("indexN", p[1], p[3])
 
     def p_for_statement_index_assign(p):
-        """for_statement : ID LBRACKET ID RBRACKET EQUALS func_expr NEWLINE"""
+        """for_statement : ID LBRACKET func_expr RBRACKET EQUALS func_expr NEWLINE"""  # noqa: E501
         # 1-D Indexed assignment inside top-level for-body
         # Example:
         #   for i:ℕ(epochs):
         #       loss_history[epoch] = loss
         # Parameters:
         #   p[1] - array name
-        #   p[3] - index variable
+        #   p[3] - index expression
         #   p[6] - right-hand side expression
 
         p[0] = (
             "for_index_assign_nd",
             p[1],
-            [("index_item", ("var", p[3]))],
+            [("index_item", p[3])],
             p[6],
         )
 
@@ -381,7 +381,7 @@ class IndexingandSlicing(ELF):
         >>> from physika.features import IndexingandSlicing
         >>> rules = IndexingandSlicing().parser_rules()
         >>> len(rules)
-        22
+        23
         >>> rules[0].__name__
         'p_factor_index'
         """
@@ -417,6 +417,12 @@ class IndexingandSlicing(ELF):
         ['body_for_map', 'for_pluseq', 'index', 'indexN',
          'loop_index_assign_nd', 'loop_index_pluseq']
         """
+
+        def dynamic_selector(kind: Optional[Type], expr: object) -> bool:
+            if isinstance(kind, (TTensor, TVar)):
+                return True
+            return (kind is None and isinstance(expr, tuple)
+                    and expr[0] in ("method_call", "call"))
 
         def expr_index(
                 node: tuple, env: dict, s: Substitution, func_env: dict,
@@ -495,6 +501,7 @@ class IndexingandSlicing(ELF):
             # example node: ("index", "A", ("num", 0.0))
             arr_name = node[1]
             if arr_name not in env:
+                check_defined(arr_name, env, func_env, class_env, add_error)
                 return None, s
 
             # Apply pending substitutions to get latest resolved type
@@ -508,42 +515,7 @@ class IndexingandSlicing(ELF):
             # x[0]
             # AST node -> ('index', 'x', ('num', 0))
             if isinstance(arr_t, TList):
-                idx_node = node[2]
-
-                # Constant integer index : x[2]
-                if (isinstance(idx_node, tuple) and idx_node[0] == "num"
-                        and isinstance(idx_node[1], (int, float))):
-                    idx = int(idx_node[1])
-
-                    if 0 <= idx < len(arr_t.elements):
-                        elem_t = arr_t.elements[idx]
-
-                        if elem_t is None:
-                            return None, s
-
-                        return s.apply(elem_t), s
-
-                    add_error(
-                        f"List index out of range for '{arr_name}' : {idx}")
-                    return None, s
-
-                # Dynamic index : x[idx]
-                elem_types = [
-                    s.apply(t) for t in arr_t.elements if t is not None
-                ]
-
-                if not elem_types:
-                    return None, s
-
-                # If the list is homogeneous, which means all the
-                # types are same, in this case we know the index type
-                first_type = elem_types[0]
-                if all(t == first_type for t in elem_types[1:]):
-                    return first_type, s
-
-                # If the list is heterogeneous, which means it can have
-                # multiple types, e.g - z: list = [1j, 2, x, [x, y]]
-                return None, s
+                return list_element(arr_t, node[2], arr_name, add_error), s
 
             # Indexing for ``String`` dtype
             if arr_t == T_STRING:
@@ -565,7 +537,7 @@ class IndexingandSlicing(ELF):
                                       add_error)
 
                 # allow only ``T_NAT`` type
-                if idx_t == T_NAT:
+                if idx_t == T_NAT or is_unknown(idx_t):
                     return T_STRING, s
 
                 if idx_t == T_REAL:
@@ -576,10 +548,11 @@ class IndexingandSlicing(ELF):
                 add_error("String index must be an integer.")
                 return T_STRING, s
 
+            if isinstance(arr_t, TVar):
+                return new_var(), s
+
             if shape is None:
-                # Only report an error when arr_t is a non-tensor type.
-                # TVar / TDim means the type is still unknown.
-                if arr_t is not None and not isinstance(arr_t, (TVar, TDim)):
+                if arr_t is not None and not isinstance(arr_t, TDim):
                     add_error(f"Cannot index scalar '{arr_name}'")
                 return None, s
 
@@ -587,9 +560,13 @@ class IndexingandSlicing(ELF):
             # leading dimension.
             idx_t, s = infer_expr(node[2], env, s, func_env, class_env,
                                   add_error)
+            # A mask or gather may retain axes or change their lengths.
+            # Defer data-dependent output shapes to the tensor backend.
+            if dynamic_selector(idx_t, node[2]):
+                return None, s
             # Unify the index against the leading dimension to bind
             # symbolic dims.
-            if isinstance(idx_t, (TVar, TDim, str, int)) and shape:
+            if isinstance(idx_t, (TDim, str, int)) and shape:
                 try:
                     s = unify_dim(idx_t, shape[0], s)
                 except TypeError as e:
@@ -684,9 +661,14 @@ class IndexingandSlicing(ELF):
             # Apply pending substitutions to get latest resolved type
             # of arr_name
             arr_t = s.apply(env[arr_name]) if arr_name in env else None
+            check_defined(arr_name, env, func_env, class_env, add_error)
             shape = get_tensor_shape(arr_t)
 
             s = s
+            # An inserted axis consumes no input dimension.
+            if any(item[0] == "index_item" and item[1] == ("var", "None")
+                   for item in idx_exprs):
+                return None, s
             # Unify each index expression against the corresponding
             # leading dimension
             for idx_expr, dim in zip(idx_exprs, shape or []):
@@ -700,7 +682,9 @@ class IndexingandSlicing(ELF):
 
                     idx_t, s = infer_expr(idx_expr[1], env, s, func_env,
                                           class_env, add_error)
-                    if isinstance(idx_t, (TVar, TDim, str, int)):
+                    if dynamic_selector(idx_t, idx_node):
+                        return None, s
+                    if isinstance(idx_t, (TDim, str, int)):
                         try:
                             s = unify_dim(idx_t, dim, s)
                         except TypeError as e:
@@ -722,7 +706,7 @@ class IndexingandSlicing(ELF):
 
                         idx_t, s = infer_expr(start_idx, env, s, func_env,
                                               class_env, add_error)
-                        if isinstance(idx_t, (TVar, TDim, str, int)):
+                        if isinstance(idx_t, (TDim, str, int)):
                             try:
                                 s = unify_dim(idx_t, dim, s)
                             except TypeError as e:
@@ -740,7 +724,7 @@ class IndexingandSlicing(ELF):
 
                         idx_t, s = infer_expr(end_idx, env, s, func_env,
                                               class_env, add_error)
-                        if isinstance(idx_t, (TVar, TDim, str, int)):
+                        if isinstance(idx_t, (TDim, str, int)):
                             try:
                                 s = unify_dim(idx_t, dim, s)
                             except TypeError as e:
@@ -750,6 +734,9 @@ class IndexingandSlicing(ELF):
 
             if arr_t == T_STRING:
                 return T_STRING, s
+
+            if isinstance(arr_t, TVar):
+                return new_var(), s
 
             n_idx = len(idx_exprs)
             # arr is scalar (catched by expr_index as well)
@@ -949,7 +936,7 @@ class IndexingandSlicing(ELF):
                             idx_t, s = infer_expr(idx_expr[1], env, s,
                                                   func_env, class_env,
                                                   add_error)
-                            if isinstance(idx_t, (TVar, TDim, str, int)):
+                            if isinstance(idx_t, (TDim, str, int)):
                                 try:
                                     s = unify_dim(idx_t, dim, s)
                                 except TypeError as e:
@@ -961,7 +948,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[1], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -972,7 +959,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[2], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -1068,7 +1055,7 @@ class IndexingandSlicing(ELF):
                             idx_t, s = infer_expr(idx_expr[1], env, s,
                                                   func_env, class_env,
                                                   add_error)
-                            if isinstance(idx_t, (TVar, TDim, str, int)):
+                            if isinstance(idx_t, (TDim, str, int)):
                                 try:
                                     s = unify_dim(idx_t, dim, s)
                                 except TypeError as e:
@@ -1080,7 +1067,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[1], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -1091,7 +1078,7 @@ class IndexingandSlicing(ELF):
                                 idx_t, s = infer_expr(idx_expr[2], env, s,
                                                       func_env, class_env,
                                                       add_error)
-                                if isinstance(idx_t, (TVar, TDim, str, int)):
+                                if isinstance(idx_t, (TDim, str, int)):
                                     try:
                                         s = unify_dim(idx_t, dim, s)
                                     except TypeError as e:
@@ -1135,6 +1122,13 @@ class IndexingandSlicing(ELF):
         'x[int(1)]'
         """
 
+        from physika.utils.ast_utils import index_code
+
+        def selector(expr: str, context: dict) -> str:
+            return index_code(
+                expr,
+                context.get("current_loop_var") or context.get("loop_var"))
+
         def emit_index(node: tuple, to_expr: Callable, **ctx) -> str:
             """
             Emit code for single-dimensional tensor indexing.
@@ -1162,7 +1156,7 @@ class IndexingandSlicing(ELF):
             """
             var_name = node[1]
             idx = to_expr(node[2])
-            return f"{var_name}[int({idx})]"
+            return f"{var_name}[{selector(idx, ctx)}]"
 
         def emit_indexN(node: tuple, to_expr: Callable, **ctx) -> str:
             """
@@ -1204,7 +1198,7 @@ class IndexingandSlicing(ELF):
             for item in node[2]:
                 if item[0] == "index_item":
                     idx = to_expr(item[1])
-                    parts.append(f"int({idx})")
+                    parts.append(selector(idx, ctx))
                 elif item[0] == "slice_item":
                     start = (f"int({to_expr(item[1])})"
                              if item[1] is not None else "")
@@ -1276,7 +1270,7 @@ class IndexingandSlicing(ELF):
             for item in idx_list:
                 if item[0] == "index_item":
                     idx = to_expr(item[1])
-                    parts.append(f"int({idx})")
+                    parts.append(selector(idx, ctx))
 
                 elif item[0] == "slice_item":
                     start = (f"int({to_expr(item[1])})"
@@ -1284,7 +1278,9 @@ class IndexingandSlicing(ELF):
                     end = (f"int({to_expr(item[2])})"
                            if item[2] is not None else "")
                     parts.append(f"{start}:{end}")
-            rhs_code = to_expr(rhs_expr)
+            active = ctx.get("current_loop_var")
+            rhs_code = (to_expr(rhs_expr, current_loop_var=active)
+                        if active else to_expr(rhs_expr))
             code = f"{arr_name}[{', '.join(parts)}] = {rhs_code}"
             return code
 
@@ -1324,7 +1320,7 @@ class IndexingandSlicing(ELF):
             name, idx, val = node[1], node[2], node[3]
             idx_code = to_expr(
                 ("var", idx)) if isinstance(idx, str) else to_expr(idx)
-            return f"{name}[int({idx_code})] = {to_expr(val)}"
+            return f"{name}[{selector(idx_code, ctx)}] = {to_expr(val)}"
 
         def emit_index_assign_nd(node: tuple, to_expr: Callable, **ctx) -> str:
             """
@@ -1367,7 +1363,7 @@ class IndexingandSlicing(ELF):
             for item in indices:
                 if item[0] == "index_item":
                     idx = to_expr(item[1])
-                    parts.append(f"int({idx})")
+                    parts.append(selector(idx, ctx))
 
                 elif item[0] == "slice_item":
                     start = (f"int({to_expr(item[1])})"
@@ -1414,14 +1410,14 @@ class IndexingandSlicing(ELF):
             ...     ("var", "v"),
             ... )
             >>> rules["loop_index_pluseq"](node, ast_to_torch_expr)
-            'C[int(i), int(j)] += v'
+            'C[_physika_index(i), _physika_index(j)] += v'
             """
             _, arr_name, idx_list, rhs = node
             parts = []
             for item in idx_list:
                 if item[0] == "index_item":
                     idx = to_expr(item[1])
-                    parts.append(f"int({idx})")
+                    parts.append(selector(idx, ctx))
                 elif item[0] == "slice_item":
                     start = (f"int({to_expr(item[1])})"
                              if item[1] is not None else "")
@@ -1499,7 +1495,7 @@ class IndexingandSlicing(ELF):
                 if item[0] == "index_item":
                     idx = to_expr(item[1],
                                   current_loop_var=ctx["current_loop_var"])
-                    parts.append(f"int({idx})")
+                    parts.append(selector(idx, ctx))
 
                 elif item[0] == "slice_item":
                     start = (
@@ -1552,7 +1548,7 @@ class IndexingandSlicing(ELF):
             _, name, idx, val = node
             idx_code = to_expr(idx)
             val_code = to_expr(val)
-            return f"{name}[int({idx_code})] = {val_code}"
+            return f"{name}[{selector(idx_code, ctx)}] = {val_code}"
 
         def emit_body_index_assign_nd(node: tuple, to_expr: Callable,
                                       **ctx) -> str:
@@ -1597,7 +1593,7 @@ class IndexingandSlicing(ELF):
             for item in indices:
                 if item[0] == "index_item":
                     idx = to_expr(item[1])
-                    parts.append(f"int({idx})")
+                    parts.append(selector(idx, ctx))
 
                 elif item[0] == "slice_item":
                     start = (f"int({to_expr(item[1])})"

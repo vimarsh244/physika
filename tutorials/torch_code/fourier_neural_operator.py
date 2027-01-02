@@ -4,6 +4,9 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _matmul
+from physika.runtime import _complex_array
 
 # === Classes ===
 class Conv1d(nn.Module):
@@ -16,7 +19,7 @@ class Conv1d(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        z = ((self.W @ x) + self.b)
+        z = (_matmul(self.W, x) + self.b)
         return z
 
     def update_params(self, lr, learnable_grads):
@@ -39,9 +42,9 @@ class MLP(nn.Module):
     def forward(self, x):
         this = self
         x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
-        z1 = ((self.W1 @ x) + self.b1)
+        z1 = (_matmul(self.W1, x) + self.b1)
         a1 = torch.nn.functional.gelu(z1)
-        z2 = ((self.W2 @ a1) + self.b2)
+        z2 = (_matmul(self.W2, a1) + self.b2)
         return z2
 
     def update_params(self, lr, learnable_grads):
@@ -59,7 +62,7 @@ class MLP(nn.Module):
 class SpectralConv(nn.Module):
     def __init__(self, weights1, in_ch, out_ch, modes):
         super().__init__()
-        self.weights1 = nn.Parameter(torch.as_tensor(weights1))
+        self.weights1 = nn.Parameter(_complex_array(weights1))
         self.in_ch = int(in_ch)
         self.out_ch = int(out_ch)
         self.modes = int(modes)
@@ -67,7 +70,7 @@ class SpectralConv(nn.Module):
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = _complex_array(x)
         x_ft = torch.fft.rfft(x)
         x_ft = x_ft[:, :int(self.modes)]
         out_ft = compl_mul1d(x_ft, self.weights1)
@@ -127,7 +130,7 @@ class FNO1d(nn.Module):
         pred = torch.as_tensor(pred, device=DEVICE).to(torch.get_default_dtype())
         label = torch.as_tensor(label, device=DEVICE).to(torch.get_default_dtype())
         diff = (pred - label)
-        return torch.mean((diff ** 2) if isinstance((diff ** 2), torch.Tensor) else torch.tensor(float((diff ** 2))))
+        return torch.mean(_math_tensor((diff ** 2)))
 
     def train(self, X, y, epochs, lr):
         this = self
@@ -171,8 +174,8 @@ class FNO1d(nn.Module):
 # === Program ===
 width = 16
 modes = 8
-Wp = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(1),)) for _fi_i in range(int(width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-Bp = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(1),)) for _fi_i in range(int(width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+Wp = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(1),)) for _fi_i in range(int(width))])
+Bp = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(1),)) for _fi_i in range(int(width))])
 p = Conv1d(Wp, Bp)
 weights0 = random_complex(width, width, modes)
 weights1 = random_complex(width, width, modes)
@@ -182,28 +185,28 @@ conv0 = SpectralConv(weights0, width, width, modes).to(DEVICE)
 conv1 = SpectralConv(weights1, width, width, modes).to(DEVICE)
 conv2 = SpectralConv(weights2, width, width, modes).to(DEVICE)
 conv3 = SpectralConv(weights3, width, width, modes).to(DEVICE)
-Ww0 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-Bw0 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(1),)) for _fi_i in range(int(width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+Ww0 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(width))])
+Bw0 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(1),)) for _fi_i in range(int(width))])
 w0 = Conv1d(Ww0, Bw0).to(DEVICE)
 w1 = Conv1d(Ww0, Bw0).to(DEVICE)
 w2 = Conv1d(Ww0, Bw0).to(DEVICE)
 w3 = Conv1d(Ww0, Bw0).to(DEVICE)
-W1 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W1 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(width))])
 b1 = torch.zeros(int(width), int(1), device=DEVICE)
-W2 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+W2 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(width))])
 b2 = torch.zeros(int(width), int(1), device=DEVICE)
 mlp0 = MLP(W1, b1, W2, b2).to(DEVICE)
 mlp1 = MLP(W1, b1, W2, b2).to(DEVICE)
 mlp2 = MLP(W1, b1, W2, b2).to(DEVICE)
 mlp3 = MLP(W1, b1, W2, b2).to(DEVICE)
 q_width = (2 * width)
-Wq1 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(q_width)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+Wq1 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(width),)) for _fi_i in range(int(q_width))])
 bq1 = torch.zeros(int(q_width), int(1), device=DEVICE)
-Wq2 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(q_width),)) for _fi_i in range(int(1)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+Wq2 = torch.stack([torch.distributions.Normal(0.0, 0.1).rsample((int(q_width),)) for _fi_i in range(int(1))])
 bq2 = torch.zeros(int(1), int(1), device=DEVICE)
 q = MLP(Wq1, bq1, Wq2, bq2)
-train_X = torch.stack([torch.stack([torch.stack([torch.distributions.Normal(0, 1).rsample() for _fi_k in range(int(100)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(1)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(1)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
-train_y = torch.stack([torch.stack([torch.stack([torch.distributions.Normal(0, 1).rsample() for _fi_k in range(int(100)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(1)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(1)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+train_X = torch.stack([torch.stack([torch.stack([torch.distributions.Normal(0, 1).rsample() for _fi_k in range(int(100))]) for _fi_j in range(int(1))]) for _fi_i in range(int(1))])
+train_y = torch.stack([torch.stack([torch.stack([torch.distributions.Normal(0, 1).rsample() for _fi_k in range(int(100))]) for _fi_j in range(int(1))]) for _fi_i in range(int(1))])
 fno_obj = FNO1d(p, conv0, conv1, conv2, conv3, mlp0, mlp1, mlp2, mlp3, w0, w1, w2, w3, q).to(DEVICE)
 epochs = 1
 loss = fno_obj.train(train_X, train_y, epochs, 0.0001)

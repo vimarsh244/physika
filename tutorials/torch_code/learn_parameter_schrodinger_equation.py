@@ -4,11 +4,14 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _physika_index
+from physika.runtime import _loop_range
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(i * 0) for _fi_i, i in _loop_range(0, int(len))])
     return results
 
 def linspace(start, end, n):
@@ -35,7 +38,7 @@ def get_2d_array_num_rows(x):
     return total
 
 def zero_complex_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 1j) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([torch.stack([(j * 1j) for _fi_j, j in _loop_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def append_row(x, row):
@@ -47,7 +50,7 @@ def append_row(x, row):
         for j in range(int(0), int(cols)):
             new_array[int(i), int(j)] = x[int(i), int(j)]
     for j in range(int(0), int(cols)):
-        new_array[int(rows), int(j)] = row[int(j)]
+        new_array[_physika_index(rows), int(j)] = row[int(j)]
     return new_array
 
 def schrodinger_rhs(ψ, V, Δx, ℏ, mass):
@@ -60,7 +63,7 @@ def make_potential(V_value):
     V = zero_1d_array(Nx)
     x = linspace((-200), 200, Nx)
     for i in range(int(0), int(Nx)):
-        if torch.abs(x[int(i)] if isinstance(x[int(i)], torch.Tensor) else torch.tensor(float(x[int(i)]))) < 15:
+        if torch.abs(_math_tensor(x[int(i)])) < 15:
             V[int(i)] = V_value
     return V
 
@@ -74,7 +77,7 @@ def RK4_step(ψ, dt, V, Δx, ℏ, mass):
 
 def solver(V):
     x = linspace((-200), 200, Nx)
-    ψ0 = ((((1 / (σ * torch.sqrt(3.14 if isinstance(3.14, torch.Tensor) else torch.tensor(float(3.14))))) ** 0.5) * torch.exp(((1j * k0) * x) if isinstance(((1j * k0) * x), torch.Tensor) else torch.tensor(float(((1j * k0) * x))))) * torch.exp(((-((x - x0) ** 2)) / (2 * (σ ** 2))) if isinstance(((-((x - x0) ** 2)) / (2 * (σ ** 2))), torch.Tensor) else torch.tensor(float(((-((x - x0) ** 2)) / (2 * (σ ** 2)))))))
+    ψ0 = ((((1 / (σ * torch.sqrt(_math_tensor(3.14)))) ** 0.5) * torch.exp(_math_tensor(((1j * k0) * x)))) * torch.exp(_math_tensor(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
     history = torch.stack([torch.as_tensor(ψ0)])
     counter = 0
     ψ = ψ0
@@ -89,7 +92,7 @@ def solver(V):
 def calculate_loss(barrier_height):
     V_current = make_potential(barrier_height)
     pred = solver(V_current)
-    loss = torch.mean((torch.abs((pred - true_values) if isinstance((pred - true_values), torch.Tensor) else torch.tensor(float((pred - true_values)))) ** 2) if isinstance((torch.abs((pred - true_values) if isinstance((pred - true_values), torch.Tensor) else torch.tensor(float((pred - true_values)))) ** 2), torch.Tensor) else torch.tensor(float((torch.abs((pred - true_values) if isinstance((pred - true_values), torch.Tensor) else torch.tensor(float((pred - true_values)))) ** 2))))
+    loss = torch.mean(_math_tensor((torch.abs(_math_tensor((pred - true_values))) ** 2)))
     return loss
 
 def adam(bh, g, m, v, t, lr):
@@ -100,7 +103,7 @@ def adam(bh, g, m, v, t, lr):
     v_new = ((β2 * v) + ((1.0 - β2) * (g ** 2)))
     m_hat = (m_new / (1.0 - (β1 ** t)))
     v_hat = (v_new / (1.0 - (β2 ** t)))
-    bh_new = (bh - ((lr * m_hat) / (torch.sqrt(v_hat if isinstance(v_hat, torch.Tensor) else torch.tensor(float(v_hat))) + ε)))
+    bh_new = (bh - ((lr * m_hat) / (torch.sqrt(_math_tensor(v_hat)) + ε)))
     return torch.stack([torch.as_tensor(bh_new), torch.as_tensor(m_new), torch.as_tensor(v_new), torch.as_tensor((t + 1.0))])
 
 # === Program ===
@@ -116,7 +119,7 @@ t_final = 100.0
 x0 = (-50.0)
 k0 = 2.0
 σ = 10.0
-ψ0 = ((((1 / (σ * torch.sqrt(3.14 if isinstance(3.14, torch.Tensor) else torch.tensor(float(3.14))))) ** 0.5) * torch.exp(((1j * k0) * x) if isinstance(((1j * k0) * x), torch.Tensor) else torch.tensor(float(((1j * k0) * x))))) * torch.exp(((-((x - x0) ** 2)) / (2 * (σ ** 2))) if isinstance(((-((x - x0) ** 2)) / (2 * (σ ** 2))), torch.Tensor) else torch.tensor(float(((-((x - x0) ** 2)) / (2 * (σ ** 2)))))))
+ψ0 = ((((1 / (σ * torch.sqrt(_math_tensor(3.14)))) ** 0.5) * torch.exp(_math_tensor(((1j * k0) * x)))) * torch.exp(_math_tensor(((-((x - x0) ** 2)) / (2 * (σ ** 2))))))
 V = make_potential(1.8)
 true_values = solver(V)
 guess_barrier_height = torch.tensor(6.0, requires_grad=True)

@@ -4,26 +4,27 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
 def magnitude(z):
-    return torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z)))
+    return torch.abs(_math_tensor(z))
 
 def f(x):
-    return torch.abs((x ** 2) if isinstance((x ** 2), torch.Tensor) else torch.tensor(float((x ** 2))))
+    return torch.abs(_math_tensor((x ** 2)))
 
 # === Classes ===
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.Parameter(torch.as_tensor(x))
+        self.x = nn.Parameter(torch.as_tensor(x, device=DEVICE).to(torch.tensor(1j).dtype))
         self.learnable_params = list(self.parameters())
 
     def f(self, y):
         this = self
         y = torch.as_tensor(y, device=DEVICE).to(torch.get_default_dtype())
-        return torch.abs((self.x ** y) if isinstance((self.x ** y), torch.Tensor) else torch.tensor(float((self.x ** y))))
+        return torch.abs(_math_tensor((self.x ** y)))
 
     def forward(self, y):
         this = self
@@ -52,7 +53,7 @@ scalar_x = torch.tensor((1 + 3j), dtype=torch.tensor(1j).dtype)
 scalar_grad = compute_grad(f, scalar_x)
 print(scalar_grad)
 z = torch.as_tensor(torch.stack([torch.as_tensor((1 + 2j), dtype=torch.tensor(1j).dtype), torch.as_tensor((3 + 1j), dtype=torch.tensor(1j).dtype)])).requires_grad_(True).to(DEVICE)
-loss = torch.sum((torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) * torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z)))) if isinstance((torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) * torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z)))), torch.Tensor) else torch.tensor(float((torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z))) * torch.abs(z if isinstance(z, torch.Tensor) else torch.tensor(float(z)))))))
+loss = torch.sum(_math_tensor((torch.abs(_math_tensor(z)) * torch.abs(_math_tensor(z)))))
 tensor_grad = compute_grad(loss, z)
 print(tensor_grad)
 objA = A((1 + 2j)).to(DEVICE)

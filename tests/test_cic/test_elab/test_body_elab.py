@@ -450,17 +450,17 @@ class TestElabExprImaginary:
     Tests for ``elab_expr_imaginary``.
     """
 
-    def test_resolves_to_bound_i(self):
+    def test_is_never_a_variable(self):
         """
-        Resolves to ``i`` in scope, else degrades to a new MVar.
+        Degrades to a new MVar, also when a variable ``i`` is in scope (it
+        would be a ``var`` node).
         """
         elab = Elab(Environment())
         elab, i_fv = elab.with_local("i", _REAL_CONST)
-        result = elab_expr_imaginary(("imaginary", ), {"i": i_fv}, elab, [],
-                                     None)
-        assert result is i_fv
         assert isinstance(
-            elab_expr_imaginary(("imaginary", ), {}, elab, [], None), MVar)
+            elab_expr_imaginary(("imaginary", ), {"i": i_fv}, elab, [], None),
+            MVar)
+        assert elaborate_expr(("var", "i"), {"i": i_fv}, elab, []) is i_fv
 
 
 class TestElabExprFor:

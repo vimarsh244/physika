@@ -1,11 +1,9 @@
+from itertools import zip_longest
 import re
-import copy
-import inspect
-from typing import Any, Sequence, Union, Callable, cast
+from typing import Any, Iterable, Sequence, Union, Callable, cast
 
 import torch
 import torch.nn as nn
-import torch.optim as optim
 
 from physika.utils.print_utils import _from_torch, _infer_type
 import builtins
@@ -13,20 +11,356 @@ import builtins
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 
+def _physika_index(value: Any) -> Any:
+    """
+    Keep tensor selectors intact and convert scalar positions to integers.
+
+    Parameters
+    ----------
+    value : object
+        A scalar position, tensor selector or new axis.
+
+    Returns
+    -------
+    int or torch.Tensor or None
+        A PyTorch index preserving the rank of singleton and empty vectors.
+    """
+    if value is None:
+        return None
+    if isinstance(value, torch.Tensor) and (value.ndim
+                                            or value.dtype == torch.bool):
+        return value
+    return int(value)
+
+
+def _set_field(target: Any, value: Any) -> Any:
+    """
+    Convert a value assigned to a tensor field to the field's dtype/device.
+
+    Non-tensor fields keep the assigned value unchanged. Tensor fields keep
+    their ``requires_grad`` flag when it is enabled.
+
+    Parameters
+    ----------
+    target : object
+        Current value of the field being assigned.
+    value : object
+        Value being assigned to the field.
+
+    Returns
+    -------
+    object
+        Converted tensor for tensor fields, otherwise ``value``.
+
+    Examples
+    --------
+    >>> import torch
+    >>> target = torch.zeros(2, dtype=torch.float64)
+    >>> _set_field(target, [1, 2]).dtype == torch.float64
+    True
+    >>> _set_field(None, [1, 2])
+    [1, 2]
+    """
+    if not isinstance(target, torch.Tensor):
+        return value
+    converted = torch.as_tensor(value, device=DEVICE).to(target.dtype).clone()
+    if target.requires_grad and not converted.requires_grad:
+        converted = converted.detach().requires_grad_(True)
+    return converted
+
+
+def _complex_array(value: Any) -> torch.Tensor:
+    """
+    Convert a value declared ``ℂ[…]`` to a tensor on ``DEVICE``.
+
+    A real tensor keeps the default floating point dtype, so real inputs
+    such as the samples passed to ``rfft`` are not turned complex. Complex
+    tensors, Python complex values and Python sequences become the complex
+    dtype matching the default precision.
+
+    Parameters
+    ----------
+    value : object
+        Tensor, number or nested sequence of numbers.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor on ``DEVICE`` with the preserved or declared dtype.
+
+    Examples
+    --------
+    >>> _complex_array([1.0 + 2.0j]).dtype == torch.tensor(1j).dtype
+    True
+    >>> _complex_array([1.0, 2.0]).dtype == torch.get_default_dtype()
+    True
+    >>> _complex_array(torch.ones(2)).dtype == torch.get_default_dtype()
+    True
+    """
+    tensor = torch.as_tensor(value, device=DEVICE)
+    if tensor.is_complex():
+        return tensor.to(torch.tensor(1j).dtype)
+    return tensor.to(torch.get_default_dtype())
+
+
+def _list_param(value: Any) -> Any:
+    """
+    Convert a ``list`` constructor argument to its stored representation.
+
+    Module lists become ``nn.ModuleList``. Numeric lists whose elements share
+    one shape become a tensor. Other lists, including lists of differently
+    shaped tensors, stay lists.
+
+    Parameters
+    ----------
+    value : list
+        Constructor argument declared as ``list``.
+
+    Returns
+    -------
+    object
+        ``nn.ModuleList``, tensor or list matching the element structure.
+
+    Examples
+    --------
+    >>> module = torch.nn.Linear(2, 2)
+    >>> isinstance(_list_param([module]), torch.nn.ModuleList)
+    True
+    >>> _list_param([1, 2]).tolist()
+    [1.0, 2.0]
+    >>> len(_list_param([torch.ones(2), torch.ones(1, 2)]))
+    2
+    """
+    if any(isinstance(item, nn.Module) for item in value):
+        return nn.ModuleList(value)
+    if all(isinstance(item, (int, float, torch.Tensor)) for item in value):
+        shapes = {
+            tuple(item.shape) if isinstance(item, torch.Tensor) else ()
+            for item in value
+        }
+        if len(shapes) <= 1:
+            return torch.as_tensor(value,
+                                   device=DEVICE).to(torch.get_default_dtype())
+    return list(value)
+
+
+def _math_tensor(value: Any) -> torch.Tensor:
+    """
+    Preserve tensor gradients and complex values in unary math calls.
+
+    Parameters
+    ----------
+    value : scalar or torch.Tensor
+        Real scalars use the default floating-point precision.
+
+    Returns
+    -------
+    torch.Tensor
+        The original tensor or a scalar tensor of matching numeric kind.
+    """
+    if isinstance(value, torch.Tensor):
+        return value.to(DEVICE)
+    return torch.tensor(value if isinstance(value, complex) else float(value),
+                        device=DEVICE)
+
+
+def _loop_range(start: int, stop: int) -> Iterable[tuple[int, torch.Tensor]]:
+    """
+    Iterate over a loop index as a Python integer and as a tensor.
+
+    All tensors come from one allocation on ``DEVICE``. Creating them one
+    by one would copy a number to the GPU in every iteration.
+
+    Parameters
+    ----------
+    start : int
+        First index.
+    stop : int
+        End of the range (exclusive).
+
+    Returns
+    -------
+    Iterable[tuple[int, torch.Tensor]]
+        Pairs of the index and the same value as a 0-d tensor with the
+        default dtype.
+
+    Examples
+    --------
+    >>> from physika.runtime import _loop_range
+    >>> [(k, j.item()) for k, j in _loop_range(1, 3)]
+    [(1, 1.0), (2, 2.0)]
+    """
+    indices = torch.arange(start, max(start, stop), device=DEVICE)
+    return zip(range(start, stop),
+               indices.to(torch.get_default_dtype()).unbind(0))
+
+
+def _matmul(a: Any, b: Any) -> Any:
+    """
+    Compute ``a @ b`` without copying a broadcast stack of matrices.
+
+    ``torch.matmul`` expands both operands to the common batch shape and may
+    copy them there. For one matrix applied to a few vectors per batch entry
+    (``[h, 1, n, n] @ [h, b, n, 1]``) the copy is ``n`` times larger than the
+    result. ``torch.einsum`` moves the broadcast axis into the columns of the
+    other operand instead.
+
+    Parameters
+    ----------
+    a, b : Any
+        Operands of ``@``.
+
+    Returns
+    -------
+    Any
+        ``a @ b``, up to floating point rounding.
+
+    Examples
+    --------
+    >>> A = torch.eye(64).reshape(1, 1, 64, 64)
+    >>> _matmul(A, torch.ones(2, 16, 64, 1)).shape
+    torch.Size([2, 16, 64, 1])
+    """
+    try:
+        # numel(a) * numel(b) / columns(a) bounds the size of either operand
+        # after expansion, so small products skip the exact check
+        if (a.dim() > 2 and b.dim() > 2
+                and a.numel() * b.numel() >= _MIN_BROADCAST_COPY * a.size(-1)
+                and _broadcast_copy_dominates(a, b)):
+            return torch.einsum("...ij,...jk->...ik", a, b)
+    except AttributeError:
+        pass  # not a tensor
+    return a @ b
+
+
+# Copying fewer elements than this is cheaper than the setup of einsum
+_MIN_BROADCAST_COPY = 2**16
+
+
+def _broadcast_copy_dominates(a: torch.Tensor, b: torch.Tensor) -> bool:
+    """Check if expanding an operand needs more memory than einsum does."""
+    *batch_a, n, m = a.shape
+    *batch_b, m_b, k = b.shape
+    if batch_a == batch_b:
+        return False
+    if m != m_b or a.dtype != b.dtype:
+        return False  # torch.matmul reports the error
+    batch = 1
+    for i, j in zip_longest(batch_a[::-1], batch_b[::-1], fillvalue=1):
+        if i != j and 1 not in (i, j):
+            return False
+        batch *= max(i, j)
+    # einsum makes a permuted copy of the other operand and of the result
+    size_a, size_b, size_out = batch * n * m, batch * m * k, batch * n * k
+    return ((a.numel() < size_a and size_a >= _MIN_BROADCAST_COPY
+             and size_a > b.numel() + size_out)
+            or (b.numel() < size_b and size_b >= _MIN_BROADCAST_COPY
+                and size_b > a.numel() + size_out))
+
+
 def tanh(x: Any) -> torch.Tensor:
     """Return the hyperbolic tangent of a scalar or tensor."""
-    return torch.tanh(torch.as_tensor(x))
+    return torch.tanh(torch.as_tensor(x, device=DEVICE))
 
 
 def imag(x: Any) -> torch.Tensor:
     """Return the imaginary component, including zero for real inputs."""
-    value = torch.as_tensor(x)
+    value = torch.as_tensor(x, device=DEVICE)
     return value.imag if value.is_complex() else torch.zeros_like(value)
 
 
 def atan2(y: Any, x: Any) -> torch.Tensor:
     """Return the quadrant-aware angle in radians for scalars or tensors."""
-    return torch.atan2(torch.as_tensor(y), torch.as_tensor(x))
+    return torch.atan2(torch.as_tensor(y, device=DEVICE),
+                       torch.as_tensor(x, device=DEVICE))
+
+
+def _as_size(value: Any, what: str) -> int:
+    """Return ``value`` as an ``int``, or raise if it is not a whole number."""
+    if isinstance(value, torch.Tensor):
+        value = value.item()
+    if isinstance(value, complex) or value != int(value):
+        raise ValueError(f"{what} must be a whole number, got {value}")
+    return int(value)
+
+
+def reshape(x: torch.Tensor, *sizes: Any) -> torch.Tensor:
+    """
+    Return the elements of ``x``, in the same order, with a new shape.
+
+    Parameters
+    ----------
+    x : torch.Tensor
+        Array to reshape.
+    *sizes : Any
+        The size of each dimension, or a single array, list or tuple with all
+        of them. One size can be ``-1``: it is computed from the others.
+
+    Returns
+    -------
+    torch.Tensor
+        Array with ``len(sizes)`` dimensions.
+
+    Examples
+    --------
+    >>> from physika.runtime import reshape
+    >>> x = torch.arange(6.0)
+    >>> reshape(x, 2, 3).shape
+    torch.Size([2, 3])
+    >>> reshape(x, torch.tensor([3.0, -1.0])).shape
+    torch.Size([3, 2])
+    """
+    shape: Any = sizes
+    if len(sizes) == 1:
+        if isinstance(sizes[0], torch.Tensor):
+            shape = sizes[0].reshape(-1).tolist()
+        elif isinstance(sizes[0], (list, tuple)):
+            shape = sizes[0]
+    return torch.reshape(
+        x, tuple(_as_size(size, "reshape: a size") for size in shape))
+
+
+def concat(*arrays: Any) -> torch.Tensor:
+    """
+    Join arrays along an existing axis.
+
+    Parameters
+    ----------
+    *arrays : Any
+        The arrays, optionally followed by a scalar: the axis to join along.
+        The default axis is 0. A negative axis counts from the last one.
+
+    Returns
+    -------
+    torch.Tensor
+        The joined array.
+
+    Raises
+    ------
+    ValueError
+        If an axis is given with fewer than two arrays. ``concat(v, 0)``
+        does not append the number 0 to ``v``.
+
+    Examples
+    --------
+    >>> from physika.runtime import concat
+    >>> a = torch.ones(2, 2)
+    >>> concat(a, a).shape
+    torch.Size([4, 2])
+    >>> concat(a, a, 1).shape
+    torch.Size([2, 4])
+    """
+    axis = 0
+    last = arrays[-1] if arrays else None
+    if isinstance(last,
+                  (int, float, complex)) or (isinstance(last, torch.Tensor)
+                                             and last.dim() == 0):
+        arrays = arrays[:-1]
+        if len(arrays) < 2:
+            raise ValueError("concat: an axis needs at least two arrays. To "
+                             "append a number x to an array, use [x]")
+        axis = _as_size(last, "concat: the axis")
+    return torch.cat(arrays, dim=axis)
 
 
 def print(value: Any, unit_str: str = "") -> None:
@@ -119,8 +453,8 @@ def solve(*equations: str, **known_vars: float) -> tuple[torch.Tensor, ...]:
 
     dtype = torch.tensor(
         1j).dtype if use_complex else torch.get_default_dtype()
-    A = torch.zeros((n, n), dtype=dtype)
-    b = torch.zeros(n, dtype=dtype)
+    A = torch.zeros((n, n), dtype=dtype, device=DEVICE)
+    b = torch.zeros(n, dtype=dtype, device=DEVICE)
 
     for i, (lhs, rhs) in enumerate(parsed):
         b[i] = known_vars[lhs]
@@ -151,152 +485,6 @@ def solve(*equations: str, **known_vars: float) -> tuple[torch.Tensor, ...]:
 
     solution = torch.linalg.solve(A, b)
     return tuple(solution[i] for i in range(n))
-
-
-def train(
-    model: nn.Module,
-    X: torch.Tensor,
-    y: torch.Tensor,
-    epochs: Union[int, float],
-    lr: float,
-) -> nn.Module:
-    """Train a Physika model using SGD on per-sample loss.
-
-    Creates a deep copy of ``model`` so the original is not mutated,
-    enables gradients on all parameters, then runs ``epochs`` of SGD.
-    For each epoch every sample ``(X[i], y[i])`` is passed through the
-    model; if the model defines a ``loss(pred, target[, input])`` method
-    it is used, otherwise MSE ``(pred - y_i)**2`` is the default.
-
-    Training progress is printed every ``epochs // 10`` epochs and on
-    the final epoch.
-
-    Parameters
-    ----------
-    model : nn.Module
-        The Physika ``nn.Module`` to train (will be deep-copied).
-    X : torch.Tensor
-        Input data of shape ``(n_samples, ...)``.
-    y : torch.Tensor
-        Target data of shape ``(n_samples, ...)``.
-    epochs : int or float
-        Number of training epochs (cast to ``int`` internally).
-    lr : float
-        Learning rate for ``optim.SGD``.
-
-    Returns
-    -------
-    nn.Module
-        A new, trained copy of the model.
-
-    Example
-    --------
-    >>> from physika.runtime import train
-    >>> trained = train(model, X, y, 100, 0.01)
-    """
-    trained_model = copy.deepcopy(model)
-
-    # Promote plain float tensor attributes to nn.Parameter so the optimizer
-    # can track and update them (e.g. when weights were passed as tensors).
-    for attr_name in list(vars(trained_model).keys()):
-        attr_val = getattr(trained_model, attr_name, None)
-        if (isinstance(attr_val, torch.Tensor)
-                and not isinstance(attr_val, nn.Parameter)
-                and attr_val.is_floating_point()):
-            setattr(trained_model, attr_name, nn.Parameter(attr_val.detach()))
-    for param in trained_model.parameters():
-        param.requires_grad_(True)
-
-    optimizer = optim.SGD(trained_model.parameters(), lr=lr)
-
-    loss_takes_input = False
-    if hasattr(trained_model, 'loss'):
-        sig = inspect.signature(cast(Callable[..., Any], trained_model.loss))
-        loss_takes_input = len(sig.parameters) == 3
-
-    epochs = int(epochs)
-    for epoch in range(epochs):
-        optimizer.zero_grad()
-        total_loss = torch.tensor(0.0, requires_grad=True)
-
-        for i in range(X.shape[0]):
-            x_i = X[i].clone().requires_grad_(True)
-            y_i = y[i]
-            pred = trained_model(x_i)
-
-            if hasattr(trained_model, 'loss'):
-                _loss_fn = cast(Callable[..., Any], trained_model.loss)
-                if loss_takes_input:
-                    loss_i = _loss_fn(pred, y_i, x_i)
-                else:
-                    loss_i = _loss_fn(pred, y_i)
-            else:
-                loss_i = (pred - y_i)**2
-
-            total_loss = total_loss + loss_i
-
-        total_loss.backward()
-        optimizer.step()
-
-        if epoch % max(1, epochs // 10) == 0 or epoch == epochs - 1:
-            print(f"  Epoch {epoch}: Loss = {total_loss.item():.6f}")
-
-    return trained_model
-
-
-def evaluate(model: nn.Module, X: torch.Tensor, y: torch.Tensor) -> float:
-    """Evaluate a trained model and return the mean per-sample loss.
-
-    Iterates over every sample ``(X[i], y[i])``, computes the loss
-    using the model's ``loss()`` method (if defined) or MSE, and
-    returns the average.
-
-    Parameters
-    ----------
-    model : nn.Module
-        The Physika ``nn.Module`` to evaluate.
-    X : torch.Tensor
-        Input data of shape ``(n_samples, ...)``.
-    y : torch.Tensor
-        Target data of shape ``(n_samples, ...)``.
-
-    Returns
-    -------
-    float
-        The mean loss across all samples.
-
-    Examples
-    --------
-    >>> from physika.runtime import evaluate
-    >>> avg_loss = evaluate(trained_model, X_test, y_test)
-    """
-    loss_takes_input = False
-    if hasattr(model, 'loss'):
-        sig = inspect.signature(cast(Callable[..., Any], model.loss))
-        loss_takes_input = len(sig.parameters) == 3
-
-    total_loss = 0.0
-    n_samples = X.shape[0]
-
-    for i in range(n_samples):
-        x_i = X[i].clone().requires_grad_(True)
-        y_i = y[i]
-        pred = model(x_i)
-
-        if hasattr(model, 'loss'):
-            _loss_fn = cast(Callable[..., Any], model.loss)
-            if loss_takes_input:
-                loss_i = _loss_fn(pred, y_i, x_i)
-            else:
-                loss_i = _loss_fn(pred, y_i)
-        else:
-            loss_i = (pred - y_i)**2
-
-        if isinstance(loss_i, torch.Tensor):
-            loss_i = loss_i.item()
-        total_loss += loss_i
-
-    return total_loss / n_samples
 
 
 def compute_grad(
@@ -340,10 +528,7 @@ def compute_grad(
     if isinstance(x, list):
         # x is a list of parameters (from this.params).
         # Compute gradients w.r.t. all params
-        if isinstance(f, torch.Tensor):
-            out = f
-        else:
-            out = torch.tensor(float(f))
+        out = f if isinstance(f, torch.Tensor) else _math_tensor(f)
         grads = torch.autograd.grad(out,
                                     x,
                                     create_graph=False,
@@ -359,15 +544,18 @@ def compute_grad(
 
     if callable(f):
         # Evaluate f on a fresh leaf so the tape is always clean.
-        if isinstance(x, torch.Tensor) and x.dim() > 0:
-            x_leaf = x.detach().clone().to(
-                torch.get_default_dtype()).requires_grad_(True)
+        if isinstance(x, torch.Tensor):
+            x_leaf = x.detach().clone().to(device=DEVICE)
+            if x.dim() > 0 or not (x_leaf.is_floating_point()
+                                   or x_leaf.is_complex()):
+                x_leaf = x_leaf.to(torch.get_default_dtype())
+            x_leaf.requires_grad_(True)
         else:
-            x_val = x.item() if isinstance(x, torch.Tensor) else float(x)
-            x_leaf = torch.tensor(x_val, requires_grad=True)
+            x_val = x if isinstance(x, complex) else float(x)
+            x_leaf = torch.tensor(x_val, requires_grad=True, device=DEVICE)
         out = f(x_leaf)
         if not isinstance(out, torch.Tensor):
-            out = torch.tensor(float(out))
+            out = _math_tensor(out)
         if out.dim() == 0 or out.numel() == 1:
             # Scalar output
             (grad, ) = torch.autograd.grad(out, x_leaf)
@@ -375,7 +563,7 @@ def compute_grad(
         else:
             # Vector/tensor output (f: ℝ -> ℝ[n,...])
             # return Jacobian df/dx
-            x_tensor = x_leaf.detach().to(torch.get_default_dtype())
+            x_tensor = x_leaf.detach()
             jac = torch.func.jacrev(f)(
                 x_tensor
             )  # jacrev allows one backward pass per output row, vectorised over rows (vmap)  # noqa
@@ -385,7 +573,7 @@ def compute_grad(
         # Call autograd.grad directly on the pre-built graph.
         out = f
         if not isinstance(out, torch.Tensor):
-            out = torch.tensor(float(out))
+            out = _math_tensor(out)
         if out.dim() == 0 or out.numel() == 1:
             # Scalar output
             (grad, ) = torch.autograd.grad(out,
@@ -441,7 +629,7 @@ def simulate(
     >>> simulate(pendulum_model, [0.5, 0.0], 1000, 0.01)
     """
     import matplotlib.pyplot as plt
-    x = torch.as_tensor(x0).to(torch.get_default_dtype())
+    x = torch.as_tensor(x0, device=DEVICE).to(torch.get_default_dtype())
     nsteps = int(nsteps)
     dt_val = float(dt) if isinstance(dt, torch.Tensor) else float(dt)
     trajectory = [x.detach().clone()]
@@ -449,8 +637,9 @@ def simulate(
         for i in range(nsteps):
             x = model(x)
             trajectory.append(x.detach().clone())
-    states = torch.stack(trajectory)
-    t = torch.arange(states.shape[0]).to(torch.get_default_dtype()) * dt_val
+    states = torch.stack(trajectory).cpu()  # matplotlib needs CPU arrays
+    t = torch.arange(states.shape[0], device=states.device).to(
+        torch.get_default_dtype()) * dt_val
     if states.dim() == 1 or states.shape[-1] == 1:
         plt.figure(figsize=(10, 6))
         plt.plot(t.numpy(), states.squeeze().numpy())
@@ -779,13 +968,16 @@ def animate(func: Any, *args: Any) -> None:
             if isinstance(a, torch.Tensor):
                 call_args.append(a)
             else:
-                call_args.append(torch.tensor(float(a), requires_grad=True))
-        call_args.append(torch.tensor(float(t), requires_grad=True))
+                call_args.append(
+                    torch.tensor(float(a), requires_grad=True, device=DEVICE))
+        call_args.append(
+            torch.tensor(float(t), requires_grad=True, device=DEVICE))
         for a in fixed_args[2:]:
             if isinstance(a, torch.Tensor):
                 call_args.append(a)
             else:
-                call_args.append(torch.tensor(float(a), requires_grad=True))
+                call_args.append(
+                    torch.tensor(float(a), requires_grad=True, device=DEVICE))
 
         result = func(*call_args)
 
@@ -984,8 +1176,8 @@ def random_complex(*shape, scale=0.1):
     >>> x.dtype
     torch.complex64
     """
-    real = torch.randn(*shape) * scale
-    imag = torch.randn(*shape) * scale
+    real = torch.randn(*shape, device=DEVICE) * scale
+    imag = torch.randn(*shape, device=DEVICE) * scale
     return torch.complex(real, imag)
 
 
