@@ -3,6 +3,9 @@ import re
 from typing import Any, Collection, Optional, Callable
 from physika.elf import ELF
 from physika.utils.lexer_utils import ASCII_TYPES
+from physika.utils.macro_utils import (BINDERS, DECLS, OPAQUE, all_names,
+                                       declared_names, fresh_name, rename,
+                                       subnodes)
 
 
 def is_learnable(type_spec: str) -> bool:
@@ -36,6 +39,138 @@ def is_learnable(type_spec: str) -> bool:
     if isinstance(type_spec, tuple) and type_spec[0] == "tensor":
         return True
     return False
+
+
+def is_complex_type(type_spec: Any) -> bool:
+    """
+    Return whether a declared type is complex (``ℂ`` or ``ℂ[...]``).
+
+    Parameters
+    ----------
+    type_spec: Any
+        Declared Physika type.
+
+    Returns
+    -------
+    bool
+        True for scalar and array complex types.
+
+    Examples
+    --------
+    >>> from physika.features.classes import is_complex_type
+    >>> is_complex_type("ℂ")
+    True
+    >>> is_complex_type(("tensor", [(2, "invariant")], "ℂ"))
+    True
+    >>> is_complex_type(("tensor", [(2, "invariant")]))
+    False
+    """
+    if type_spec == "ℂ":
+        return True
+    return (isinstance(type_spec, tuple) and len(type_spec) > 2
+            and type_spec[0] == "tensor" and type_spec[2] == "ℂ")
+
+
+def fixed_shape(type_spec: Any) -> Optional[list[int]]:
+    """
+    Return the shape of a type whose size is known at compile time.
+
+    Parameters
+    ----------
+    type_spec: Any
+        Declared Physika type.
+
+    Returns
+    -------
+    Optional[list[int]]
+        ``[]`` for ``ℝ`` and ``ℂ``, the sizes for arrays like ``ℝ[2, 3]``,
+        and None for symbolic sizes and other types.
+
+    Examples
+    --------
+    >>> from physika.features.classes import fixed_shape
+    >>> fixed_shape(("tensor", [(2, "invariant"), (3, "invariant")]))
+    [2, 3]
+    >>> fixed_shape("ℝ")
+    []
+    >>> fixed_shape(("tensor", [("n", "invariant")])) is None
+    True
+    """
+    if type_spec in ("ℝ", "R", "ℂ"):
+        return []
+    if not (isinstance(type_spec, tuple) and type_spec[0] == "tensor"):
+        return None
+    dims = [d[0] if isinstance(d, tuple) else d for d in type_spec[1]]
+    return dims if all(isinstance(d, int) for d in dims) else None
+
+
+def convert_to_tensor(code: str, type_spec: Any) -> str:
+    """
+    Convert a generated expression to a tensor of its declared dtype.
+
+    Parameters
+    ----------
+    code: str
+        Generated Python expression.
+    type_spec: Any
+        Declared Physika type.
+
+    Returns
+    -------
+    str
+        PyTorch expression converting ``code`` on ``DEVICE``.
+
+    Examples
+    --------
+    >>> from physika.features.classes import convert_to_tensor
+    >>> convert_to_tensor("x", "ℂ")
+    'torch.as_tensor(x, device=DEVICE).to(torch.tensor(1j).dtype)'
+    >>> convert_to_tensor("x", ("tensor", [(2, "invariant")], "ℂ"))
+    '_complex_array(x)'
+    >>> convert_to_tensor("x", "ℝ")
+    'torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())'
+    """
+    if is_complex_type(type_spec):
+        if isinstance(type_spec, tuple):
+            return f"_complex_array({code})"
+        return (f"torch.as_tensor({code}, device=DEVICE)"
+                ".to(torch.tensor(1j).dtype)")
+    return (f"torch.as_tensor({code}, device=DEVICE)"
+            ".to(torch.get_default_dtype())")
+
+
+def collect_field_grad_targets(node: Any, targets: set[str]) -> None:
+    """
+    Collect fields differentiated with ``∇(…, this.field)``.
+
+    Parameters
+    ----------
+    node: Any
+        AST node, list of nodes or leaf.
+    targets: set[str]
+        Set the field names are added to.
+
+    Examples
+    --------
+    >>> from physika.features.classes import collect_field_grad_targets
+    >>> targets = set()
+    >>> field = ("field_access", ("var", "this"), "x")
+    >>> collect_field_grad_targets(("call", "grad", [("var", "L"), field]),
+    ...                            targets)
+    >>> targets
+    {'x'}
+    """
+    if not isinstance(node, (tuple, list)):
+        return
+    if (isinstance(node, tuple) and len(node) >= 3
+            and node[0] in ("call", "call_index") and node[1] == "grad"
+            and len(node[2]) >= 2):
+        wrt = node[2][1]
+        if (isinstance(wrt, tuple) and wrt[0] == "field_access"
+                and wrt[1] == ("var", "this")):
+            targets.add(wrt[2])
+    for child in node:
+        collect_field_grad_targets(child, targets)
 
 
 def replace_class_params(code: str, all_params: list) -> str:
@@ -107,6 +242,90 @@ def unwrap_return(ret: Optional[tuple]) -> Optional[tuple]:
     return None
 
 
+def method_locals(method: dict) -> set[str]:
+    """
+    Return the names that are variables of a method, not fields of its class.
+
+    These are the parameters, the names declared with a type and the variables
+    of ``for`` statements, in the whole method. A plain assignment ``x = ...``
+    declares nothing: it changes the field ``x`` if there is no local ``x``.
+
+    Parameters
+    ----------
+    method: dict
+        Method definition with its ``params``, ``statements`` and ``body``.
+
+    Returns
+    -------
+    set[str]
+        Names of the local variables.
+
+    Examples
+    --------
+    >>> from physika.features.classes import method_locals
+    >>> statements = [("body_decl", "y", "ℝ", ("var", "x")),
+    ...               ("body_assign", "mass", ("var", "y"))]
+    >>> sorted(method_locals({"params": [("x", "ℝ")],
+    ...                       "statements": statements}))
+    ['x', 'y']
+    """
+    names = {p[0] for p in method.get("params", [])}
+    nodes = [method.get("statements", []), method.get("body")]
+    for node in subnodes(nodes, OPAQUE):
+        tag = node[0]
+        if tag in ("body_tuple_unpack", "loop_tuple_unpack"):
+            names.update(t[0] for t in node[1] if isinstance(t, tuple))
+        elif (tag in DECLS and tag != "sample" and not tag.endswith("assign")):
+            names.update(declared_names(node))
+    return names
+
+
+def rename_field_binders(node: Any, fields: Collection[str],
+                         taken: set[str]) -> Any:
+    """
+    Rename the variables of for-expressions that are named like a field.
+
+    ``for x : ℕ(3) → v[x]`` has its own ``x``, but only inside the
+    expression. A new name keeps it apart from a field ``x`` used next to it.
+
+    Parameters
+    ----------
+    node: Any
+        AST node, list of nodes or leaf.
+    fields: Collection[str]
+        Field names of the class.
+    taken: set[str]
+        Names in use, the new names are added to it.
+
+    Returns
+    -------
+    Any
+        The renamed node.
+
+    Examples
+    --------
+    >>> from physika.features.classes import rename_field_binders
+    >>> loop = ("for_expr", "x", ("num", 3), ("mul", ("var", "x"),
+    ...                                       ("field_access",
+    ...                                        ("var", "this"), "x")))
+    >>> rename_field_binders(loop, ["x"], {"x"})
+    ('for_expr', 'x_1', ('num', 3), ('mul', ('var', 'x_1'), \
+('field_access', ('var', 'this'), 'x')))
+    """
+    if isinstance(node, list):
+        return [rename_field_binders(n, fields, taken) for n in node]
+    if not isinstance(node, tuple) or not node or node[0] in OPAQUE:
+        return node
+    node = tuple(rename_field_binders(n, fields, taken) for n in node)
+    scope = BINDERS.get(node[0]) if isinstance(node[0], str) else None
+    if not scope or node[1] not in fields:
+        return node
+    name = fresh_name(node[1], taken)
+    return tuple(
+        name if i == 1 else rename(n, node[1], name) if i in scope else n
+        for i, n in enumerate(node))
+
+
 def build_class(constructor_params: Optional[list], body_items: list) -> dict:
     """
     Build a dict of the class from parsed body items.
@@ -160,15 +379,18 @@ def build_class(constructor_params: Optional[list], body_items: list) -> dict:
     }
 
 
-def emit_method(method: dict,
-                all_params: list,
-                constructor_params: list,
-                to_expr: Callable,
-                scalar_only: bool,
-                resolved: Optional[tuple] = None,
-                resolved_names: Collection[str] = (),
-                grad_targets: Collection[str] = (),
-                dim_lets: Optional[list] = None) -> list[str]:
+def emit_method(
+    method: dict,
+    all_params: list,
+    constructor_params: list,
+    to_expr: Callable,
+    scalar_only: bool,
+    resolved: Optional[tuple] = None,
+    resolved_names: Collection[str] = (),
+    grad_targets: Collection[str] = (),
+    dim_lets: Optional[list] = None,
+    field_grad_targets: Collection[str] = ()
+) -> list[str]:
     """
     Emit code for a class method as an ``nn.Module`` class.
 
@@ -196,6 +418,8 @@ def emit_method(method: dict,
         analysis pass.
     dim_lets: Optional[list]
         ``n = ...`` lines binding the class size fields the body uses.
+    field_grad_targets: Collection[str]
+        Fields that some method of the class differentiates with respect to.
 
     Returns
     -------
@@ -223,8 +447,14 @@ def emit_method(method: dict,
         py_name = method_name
 
     params = method.get("params", [])
-    statements = method.get("statements", [])
-    body = method.get("body")
+    field_names = [fname for fname, _ in all_params]
+    statements, body = rename_field_binders(
+        [method.get("statements", []),
+         method.get("body")], field_names,
+        all_names([method, field_names], set()))
+    hidden = method_locals(method)
+    # fields that the method can use without ``this.``
+    bare_fields = [p for p in all_params if p[0] not in hidden]
 
     param_names = [p[0] for p in params]
     if resolved is not None:
@@ -284,15 +514,14 @@ def emit_method(method: dict,
     for pname, ptype in params:
         if is_learnable(ptype):
             if pname != "learnable_grads":
-                if pname in grad_targets:
-                    method_lines.append(
-                        f"        {pname} = torch.as_tensor("
-                        f"{pname}, device=DEVICE).to(torch.get_default_dtype()).requires_grad_(True)"
-                    )
+                if is_complex_type(ptype):
+                    value = convert_to_tensor(pname, ptype)
                 else:
-                    method_lines.append(
-                        f"        {pname} = torch.as_tensor({pname}, device=DEVICE).to(torch.get_default_dtype())"
-                    )
+                    value = (f"torch.as_tensor({pname}, device=DEVICE)"
+                             ".to(torch.get_default_dtype())")
+                if pname in grad_targets:
+                    value += ".requires_grad_(True)"
+                method_lines.append(f"        {pname} = {value}")
 
     # lower torch code from CIC elaborated term
     if resolved is not None:
@@ -310,14 +539,21 @@ def emit_method(method: dict,
         stmt_method_lines: list[str] = []
         emit_body_stmts(statements, 2, stmt_method_lines, list(param_names),
                         set(), to_expr, scalar_only)
+        field_types = dict(all_params)
         learnable_param_name_set = {
             pname
             for pname, ptype in constructor_params if is_learnable(ptype)
         }
+        constructor_names = {pname for pname, _ in constructor_params}
+        buffer_names = {
+            fname
+            for fname, ftype in field_types.items() if
+            fname not in constructor_names and fixed_shape(ftype) is not None
+        }
         for line in stmt_method_lines:
             line_sub = re.sub(r'\bthis\b', 'self', line)
 
-            line_sub = replace_class_params(line_sub, all_params)
+            line_sub = replace_class_params(line_sub, bare_fields)
 
             # Handle indexed assignment on learnable_params
             # e.g -
@@ -355,6 +591,14 @@ def emit_method(method: dict,
                         method_lines.append(f"{indent}with torch.no_grad():")
                         method_lines.append(
                             f"{indent}    {field}.copy_({expr})")
+                    elif field_name in buffer_names:
+                        value = convert_to_tensor(expr,
+                                                  field_types[field_name])
+                        method_lines.append(f"{indent}{field} = {value}")
+                        if field_name in field_grad_targets:
+                            method_lines.append(
+                                f"{indent}{field} = {field} if {field}.requires_grad "
+                                f"else {field}.detach().requires_grad_(True)")
                     else:
                         method_lines.append(line_sub)
                 else:
@@ -366,11 +610,11 @@ def emit_method(method: dict,
             parts = []
             for e in body[1:]:
                 e_sub = re.sub(this_re, 'self', to_expr(e))
-                parts.append(replace_class_params(e_sub, all_params))
+                parts.append(replace_class_params(e_sub, bare_fields))
             method_lines.append(f"        return ({', '.join(parts)})")
         else:
             body_sub = re.sub(this_re, 'self', to_expr(body))
-            ret = replace_class_params(body_sub, all_params)
+            ret = replace_class_params(body_sub, bare_fields)
             method_lines.append(f"        return {ret}")
 
     return method_lines
@@ -447,6 +691,18 @@ def generate_class(name: str,
 
     forward = next((m for m in methods if m["name"] == "λ"), None)
 
+    # Fields or constructor parameters differentiated by ∇(…, this.field), or
+    # by ∇(…, field) in a method with no local variable of that name
+    field_grad_targets: set[str] = set()
+    for method in methods:
+        method_nodes = [method.get("statements", []), method.get("body")]
+        collect_field_grad_targets(method_nodes, field_grad_targets)
+        bare_targets: set[str] = set()
+        collect_grad_targets(method_nodes, bare_targets)
+        bare_targets.difference_update(method_locals(method))
+        field_grad_targets.update(
+            bare_targets.intersection(p[0] for p in all_params))
+
     # class header
     class_lines = [f"class {name}(nn.Module):"]
 
@@ -464,22 +720,26 @@ def generate_class(name: str,
         if isinstance(ptype, tuple) and ptype[0] == "struct_type":
             class_lines.append(f"        self.add_module('{pname}', {pname})")
         elif is_learnable(ptype):
+            complex_value = is_complex_type(ptype)
+            if complex_value:
+                value = convert_to_tensor(pname, ptype)
+            else:
+                value = f"torch.as_tensor({pname})"
             if has_forward:
                 # adds nn.Parameter
                 class_lines.append(
-                    f"        self.{pname} = nn.Parameter(torch.as_tensor({pname}))"  # noqa :E501
-                )
+                    f"        self.{pname} = nn.Parameter({value})")
             else:
                 # add tensor so grad flows through
-                class_lines.append(
-                    f"        self.{pname} = torch.as_tensor({pname}).to(torch.get_default_dtype())"
-                )
+                if not complex_value:
+                    value = f"{value}.to(torch.get_default_dtype())"
+                if pname in field_grad_targets:
+                    value = f"{value}.detach().requires_grad_(True)"
+                class_lines.append(f"        self.{pname} = {value}")
         elif ptype == "ℕ":
             class_lines.append(f"        self.{pname} = int({pname})")
         elif ptype == "list":
-            class_lines.append(
-                f"        self.{pname} = nn.ModuleList({pname}) if any(isinstance(i, nn.Module) for i in {pname}) else torch.as_tensor({pname}).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in {pname}) else list({pname})"
-            )
+            class_lines.append(f"        self.{pname} = _list_param({pname})")
         else:
             class_lines.append(
                 f"        self.{pname} = torch.as_tensor({pname}).to(torch.get_default_dtype()) "
@@ -500,25 +760,25 @@ def generate_class(name: str,
     for fname, ftype in fields:
         if fname == "learnable_params":
             continue
-        if isinstance(ftype, tuple) and ftype[0] == "tensor":
-            # Only use torch.zeros if all dims are concrete integers.
-            raw_dims = ftype[1]
-            int_dims = [d for d in raw_dims if isinstance(d, int)]
-            # case all dims are integers
-            if len(int_dims) == len(raw_dims):
-                dims = ", ".join(str(d) for d in int_dims)
-                class_lines.append(
-                    f"        self.register_buffer('{fname}', torch.zeros({dims}))"
-                )
-            else:
-                # case symbolic dims (ℝ[n])
-                class_lines.append(f"        self.{fname} = None")
-        # case scalar field, initialize to 0.0
-        elif isinstance(ftype, str) and ftype in ("ℝ", "R"):
-            class_lines.append(
-                f"        self.register_buffer('{fname}', torch.tensor(0.0))")
-        else:
+        shape = fixed_shape(ftype)
+        if shape is None:
+            # symbolic dims (ℝ[n]) and other types
             class_lines.append(f"        self.{fname} = None")
+            continue
+        grad_arg = (", requires_grad=True"
+                    if fname in field_grad_targets else "")
+        # scalar real field, initialize to 0.0
+        if isinstance(ftype, str) and ftype in ("ℝ", "R"):
+            class_lines.append(
+                f"        self.register_buffer('{fname}', torch.tensor(0.0{grad_arg}))"
+            )
+            continue
+        dtype_arg = (", dtype=torch.tensor(1j).dtype"
+                     if is_complex_type(ftype) else "")
+        dims = ", ".join(str(d) for d in shape) if shape else "[]"
+        class_lines.append(
+            f"        self.register_buffer('{fname}', torch.zeros({dims}, "
+            f"device=DEVICE{dtype_arg}{grad_arg}))")
 
     # Methods
     for method in methods:
@@ -539,7 +799,8 @@ def generate_class(name: str,
             fwd_params = []
 
         for p_name, p_type in fwd_params:
-            if p_name in grad_targets and p_name not in local_names:
+            if (p_name in grad_targets and p_name not in local_names
+                    and p_name not in dict(all_params)):
                 # params that this method differentiates wrt,
                 # but are not in the method's param list
                 wrt_diff_vars.append((p_name, p_type))
@@ -561,7 +822,8 @@ def generate_class(name: str,
                                   resolved=method_resolved,
                                   resolved_names=resolved_names,
                                   grad_targets=grad_targets,
-                                  dim_lets=dim_lets.get(method["name"]))
+                                  dim_lets=dim_lets.get(method["name"]),
+                                  field_grad_targets=field_grad_targets)
         except Exception:
             # Method was CIC verified but torch_lowering failed
             # fall back to raw-AST codegen for this method.
@@ -573,7 +835,8 @@ def generate_class(name: str,
                                   ast_to_torch_expr,
                                   scalar_only,
                                   resolved_names=resolved_names,
-                                  dim_lets=dim_lets.get(method["name"]))
+                                  dim_lets=dim_lets.get(method["name"]),
+                                  field_grad_targets=field_grad_targets)
         class_lines.extend(m_lines)
 
     return "\n".join(class_lines)
@@ -1683,12 +1946,14 @@ class ClassFeature(ELF):
             """
             _, obj_expr, field_name, expr = node
             raw = to_expr(obj_expr, current_loop_var=current_loop_var)
-            if raw == "this":
-                obj_code = "self"
-            else:
-                obj_code = raw
             val_code = to_expr(expr, current_loop_var=current_loop_var)
-            return f"{obj_code}.{field_name} = {val_code}"
+            if raw == "this":
+                # ``emit_method`` converts buffer field assignments
+                return f"self.{field_name} = {val_code}"
+            target = f"{raw}.{field_name}"
+            if isinstance(obj_expr, tuple) and obj_expr[0] == "var":
+                return f"{target} = _set_field({target}, {val_code})"
+            return f"{target} = {val_code}"
 
         def emit_for_field_assign(node: tuple, to_expr: Callable,
                                   **ctx) -> str:
@@ -1747,8 +2012,7 @@ class ClassFeature(ELF):
             if field_name in self.learnable_params:
                 return ("with torch.no_grad():\n"
                         f"      {target_code}.copy_({val_code})")
-
-            return f"{target_code} = {val_code}"
+            return f"{target_code} = _set_field({target_code}, {val_code})"
 
         return {
             "field_access": emit_field_access,

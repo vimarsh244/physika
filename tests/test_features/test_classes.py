@@ -844,13 +844,9 @@ class TestnnModuleList:
         ast = parse_source_to_ast(nn_modulelist_src)
         pytorch_code = from_ast_to_torch(ast)
 
-        expected = (
-            "self.layers = nn.ModuleList(layers) "
-            "if any(isinstance(i, nn.Module) for i in layers) "
-            "else torch.as_tensor(layers).to(torch.get_default_dtype()) "
-            "if all(isinstance(i, (int, float, torch.Tensor)) for i in layers) "  # noqa
-            "else list(layers)")
+        expected = "self.layers = _list_param(layers)"
         assert expected in pytorch_code
+        assert "from physika.runtime import _list_param" in pytorch_code
 
 
 class TestClassImplicitReturn:

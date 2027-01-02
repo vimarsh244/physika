@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _list_param
 
 # === Functions ===
 def return_diff_list(x):
@@ -41,7 +42,7 @@ def f_return_list(x, y, z):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.ModuleList(x) if any(isinstance(i, nn.Module) for i in x) else torch.as_tensor(x).to(torch.get_default_dtype()) if all(isinstance(i, (int, float, torch.Tensor)) for i in x) else list(x)
+        self.x = _list_param(x)
 
     def get_list(self):
         this = self

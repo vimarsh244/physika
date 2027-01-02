@@ -18,7 +18,7 @@ def f(x):
 class A(nn.Module):
     def __init__(self, x):
         super().__init__()
-        self.x = nn.Parameter(torch.as_tensor(x))
+        self.x = nn.Parameter(torch.as_tensor(x, device=DEVICE).to(torch.tensor(1j).dtype))
         self.learnable_params = list(self.parameters())
 
     def f(self, y):

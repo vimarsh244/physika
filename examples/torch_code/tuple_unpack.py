@@ -134,8 +134,8 @@ class A(nn.Module):
         self.x = torch.as_tensor(x).to(torch.get_default_dtype())
         self.y = torch.as_tensor(y).to(torch.get_default_dtype())
         self.z = torch.as_tensor(z).to(torch.get_default_dtype())
-        self.c1 = torch.as_tensor(c1).to(torch.get_default_dtype())
-        self.c2 = torch.as_tensor(c2).to(torch.get_default_dtype())
+        self.c1 = torch.as_tensor(c1, device=DEVICE).to(torch.tensor(1j).dtype)
+        self.c2 = torch.as_tensor(c2, device=DEVICE).to(torch.tensor(1j).dtype)
         self.total1 = int(total1)
         self.total2 = int(total2)
 

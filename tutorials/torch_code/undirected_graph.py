@@ -8,12 +8,13 @@ from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 from physika.runtime import _physika_index
 from physika.runtime import _loop_range
+from physika.runtime import _set_field
 
 # === Functions ===
 def empty_graph(n_vertices):
     z = torch.stack([torch.stack([((a + b) * 0.0) for _fi_b, b in _loop_range(0, int(n_vertices))]) for _fi_a, a in _loop_range(0, int(n_vertices))])
     g = UndirectedGraph()
-    g.adjacency = z
+    g.adjacency = _set_field(g.adjacency, z)
     return g
 
 # === Classes ===

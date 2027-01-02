@@ -6,6 +6,7 @@ from physika.runtime import DEVICE
 from physika.runtime import print
 from physika.runtime import _math_tensor
 from physika.runtime import _matmul
+from physika.runtime import _complex_array
 
 # === Classes ===
 class Conv1d(nn.Module):
@@ -61,7 +62,7 @@ class MLP(nn.Module):
 class SpectralConv(nn.Module):
     def __init__(self, weights1, in_ch, out_ch, modes):
         super().__init__()
-        self.weights1 = nn.Parameter(torch.as_tensor(weights1))
+        self.weights1 = nn.Parameter(_complex_array(weights1))
         self.in_ch = int(in_ch)
         self.out_ch = int(out_ch)
         self.modes = int(modes)
@@ -69,7 +70,7 @@ class SpectralConv(nn.Module):
 
     def forward(self, x):
         this = self
-        x = torch.as_tensor(x, device=DEVICE).to(torch.get_default_dtype())
+        x = _complex_array(x)
         x_ft = torch.fft.rfft(x)
         x_ft = x_ft[:, :int(self.modes)]
         out_ft = compl_mul1d(x_ft, self.weights1)

@@ -33,6 +33,117 @@ def _physika_index(value: Any) -> Any:
     return int(value)
 
 
+def _set_field(target: Any, value: Any) -> Any:
+    """
+    Convert a value assigned to a tensor field to the field's dtype/device.
+
+    Non-tensor fields keep the assigned value unchanged. Tensor fields keep
+    their ``requires_grad`` flag when it is enabled.
+
+    Parameters
+    ----------
+    target : object
+        Current value of the field being assigned.
+    value : object
+        Value being assigned to the field.
+
+    Returns
+    -------
+    object
+        Converted tensor for tensor fields, otherwise ``value``.
+
+    Examples
+    --------
+    >>> import torch
+    >>> target = torch.zeros(2, dtype=torch.float64)
+    >>> _set_field(target, [1, 2]).dtype == torch.float64
+    True
+    >>> _set_field(None, [1, 2])
+    [1, 2]
+    """
+    if not isinstance(target, torch.Tensor):
+        return value
+    converted = torch.as_tensor(value, device=DEVICE).to(target.dtype).clone()
+    if target.requires_grad and not converted.requires_grad:
+        converted = converted.detach().requires_grad_(True)
+    return converted
+
+
+def _complex_array(value: Any) -> torch.Tensor:
+    """
+    Convert a value declared ``ℂ[…]`` to a tensor on ``DEVICE``.
+
+    A real tensor keeps the default floating point dtype, so real inputs
+    such as the samples passed to ``rfft`` are not turned complex. Complex
+    tensors, Python complex values and Python sequences become the complex
+    dtype matching the default precision.
+
+    Parameters
+    ----------
+    value : object
+        Tensor, number or nested sequence of numbers.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor on ``DEVICE`` with the preserved or declared dtype.
+
+    Examples
+    --------
+    >>> _complex_array([1.0 + 2.0j]).dtype == torch.tensor(1j).dtype
+    True
+    >>> _complex_array([1.0, 2.0]).dtype == torch.get_default_dtype()
+    True
+    >>> _complex_array(torch.ones(2)).dtype == torch.get_default_dtype()
+    True
+    """
+    tensor = torch.as_tensor(value, device=DEVICE)
+    if tensor.is_complex():
+        return tensor.to(torch.tensor(1j).dtype)
+    return tensor.to(torch.get_default_dtype())
+
+
+def _list_param(value: Any) -> Any:
+    """
+    Convert a ``list`` constructor argument to its stored representation.
+
+    Module lists become ``nn.ModuleList``. Numeric lists whose elements share
+    one shape become a tensor. Other lists, including lists of differently
+    shaped tensors, stay lists.
+
+    Parameters
+    ----------
+    value : list
+        Constructor argument declared as ``list``.
+
+    Returns
+    -------
+    object
+        ``nn.ModuleList``, tensor or list matching the element structure.
+
+    Examples
+    --------
+    >>> module = torch.nn.Linear(2, 2)
+    >>> isinstance(_list_param([module]), torch.nn.ModuleList)
+    True
+    >>> _list_param([1, 2]).tolist()
+    [1.0, 2.0]
+    >>> len(_list_param([torch.ones(2), torch.ones(1, 2)]))
+    2
+    """
+    if any(isinstance(item, nn.Module) for item in value):
+        return nn.ModuleList(value)
+    if all(isinstance(item, (int, float, torch.Tensor)) for item in value):
+        shapes = {
+            tuple(item.shape) if isinstance(item, torch.Tensor) else ()
+            for item in value
+        }
+        if len(shapes) <= 1:
+            return torch.as_tensor(value,
+                                   device=DEVICE).to(torch.get_default_dtype())
+    return list(value)
+
+
 def _math_tensor(value: Any) -> torch.Tensor:
     """
     Preserve tensor gradients and complex values in unary math calls.
@@ -364,7 +475,7 @@ def compute_grad(
         else:
             # Vector/tensor output (f: ℝ -> ℝ[n,...])
             # return Jacobian df/dx
-            x_tensor = x_leaf.detach().to(torch.get_default_dtype())
+            x_tensor = x_leaf.detach()
             jac = torch.func.jacrev(f)(
                 x_tensor
             )  # jacrev allows one backward pass per output row, vectorised over rows (vmap)  # noqa

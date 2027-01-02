@@ -69,7 +69,7 @@ class MeanFieldIsing(nn.Module):
         h = torch.as_tensor(h, device=DEVICE).to(torch.get_default_dtype())
         β = torch.as_tensor(β, device=DEVICE).to(torch.get_default_dtype())
         spins_0, log_prob_0 = self(n)
-        self.baseline = (H(J, h, spins_0, size) / n)
+        self.baseline = torch.as_tensor((H(J, h, spins_0, size) / n), device=DEVICE).to(torch.get_default_dtype())
         for step in range(int(0), int(n_steps)):
             batch_loss = 0.0
             mean_energy_ps = 0.0
@@ -78,7 +78,7 @@ class MeanFieldIsing(nn.Module):
                 mean_energy_ps = (mean_energy_ps + ((H(J, h, spins, size) / n) / n_batch))
                 batch_loss = (batch_loss + (self.loss(spins, log_prob, J, h, β, size) / n_batch))
             learnable_grads = compute_grad(batch_loss, self.learnable_params)
-            self.baseline = ((0.9 * self.baseline) + (0.1 * mean_energy_ps))
+            self.baseline = torch.as_tensor(((0.9 * self.baseline) + (0.1 * mean_energy_ps)), device=DEVICE).to(torch.get_default_dtype())
             self.update(lr, learnable_grads)
 
     def update(self, lr, learnable_grads):

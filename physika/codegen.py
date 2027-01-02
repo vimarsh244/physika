@@ -384,6 +384,11 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
             code_lines.append(fn_code)
             code_lines.append("")
 
+    # Reset per-program learnable parameter names tracked by class codegen
+    for feature in REGISTRY.features:
+        if hasattr(feature, "learnable_params"):
+            feature.learnable_params.clear()
+
     # Generate classes
     if unified_ast["classes"]:
         # class methods env from CIC elaboration including inferred types
@@ -450,7 +455,8 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
             code_lines.append(stmt_code)
         update_unit_env(stmt, unit_env, func_sigs)
 
-    for helper in ("_math_tensor", "_physika_index", "_loop_range", "_matmul"):
+    for helper in ("_math_tensor", "_physika_index", "_loop_range", "_matmul",
+                   "_set_field", "_list_param", "_complex_array"):
         statement = f"from physika.runtime import {helper}"
         if statement not in imports and any(f"{helper}(" in line
                                             for line in code_lines):
