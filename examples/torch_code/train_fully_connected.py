@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 
 # === Functions ===
 def get_1d_array_length(x):
@@ -26,7 +27,7 @@ def zero_2d_array(rows, cols):
     return results
 
 def get_3d_array_depth(x):
-    depth = get_1d_array_length(X)
+    depth = x.shape[int(0)]
     return depth
 
 def sigma(x):
@@ -35,7 +36,7 @@ def sigma(x):
     results = zero_2d_array(rows, cols)
     for i in range(int(0), int(rows)):
         for j in range(int(0), int(cols)):
-            results[int(i), int(j)] = (1.0 / (1.0 + torch.exp((0.0 - x[int(i), int(j)]) if isinstance((0.0 - x[int(i), int(j)]), torch.Tensor) else torch.tensor(float((0.0 - x[int(i), int(j)]))))))
+            results[int(i), int(j)] = (1.0 / (1.0 + torch.exp(_math_tensor((0.0 - x[int(i), int(j)])))))
     return results
 
 # === Classes ===

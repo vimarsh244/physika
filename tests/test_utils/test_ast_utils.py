@@ -18,6 +18,7 @@ from physika.utils.ast_utils import (
     TypeTag,
     _has_complex,
     ast_to_torch_expr,
+    ast_uses_func,
     condition_to_expr,
     emit_body_stmts,
     emit_for_stmts,
@@ -30,6 +31,8 @@ from physika.utils.ast_utils import (
     dim_var_preamble,
     introduced_dims,
 )
+
+from tests.conftest import run_phyk
 
 VALID_TAGS = set(
     get_args(ExprTag) + get_args(StmtTag) + get_args(BodyStmtTag) +
@@ -55,6 +58,13 @@ def parse_source(source: str, source_path=None):
         program_ast = resolve_imports(program_ast, source_path)
 
     return program_ast, symbol_table
+
+
+def test_function_lookup_in_unified_ast() -> None:
+    program, symbols = parse_source("def f(x: ℝ): ℝ:\n    return sin(x)\n")
+    tree = build_unified_ast(program, symbols)
+    assert ast_uses_func(tree, "sin")
+    assert not ast_uses_func(tree, "cos")
 
 
 def load_expected_ast(stem: str) -> dict:
@@ -917,13 +927,14 @@ class TestAstToTorch:
     def test_torch_functions(self):
         """Verify torch function calls are converted into valid torch code."""
         scalar_stmt = ("call", "sin", [("num", "1.0")])
-        scalar_expected = "torch.sin('1.0' if isinstance('1.0', torch.Tensor) else torch.tensor(float('1.0')))"  # noqa
+        scalar_expected = "torch.sin(_math_tensor('1.0'))"
         scalar_output = ast_to_torch_expr(scalar_stmt)
         assert scalar_output == scalar_expected
 
         tensor_stmt = ("call", "cos", [("array", [("num", 1.0),
                                                   ("num", 2.0)])])
-        tensor_expected = "torch.cos(torch.tensor([1.0, 2.0], device=DEVICE) if isinstance(torch.tensor([1.0, 2.0], device=DEVICE), torch.Tensor) else torch.tensor(float(torch.tensor([1.0, 2.0], device=DEVICE))))"  # noqa
+        tensor_expected = ("torch.cos(_math_tensor(torch.tensor("
+                           "[1.0, 2.0], device=DEVICE)))")
         tensor_output = ast_to_torch_expr(tensor_stmt)
         assert tensor_output == tensor_expected
 
@@ -1019,3 +1030,28 @@ class TestGenerateStatement:
         assert generate_statement(node,
                                   set(),
                                   solve_bindings={"z": ("num", 1)}) is None
+
+
+class TestImplicitReturn:
+    """
+    Tests for `p_statement_function` and `p_statement_function_with_body`
+    parser rules.
+    """
+
+    def test_p_statement_function(self):
+        # Test for `p_statement_function`
+        src = ("def square(x: ℝ): ℝ:\n"
+               "    x**2\n"
+               "square_results: ℝ = square(2.0)")
+        ns = run_phyk(src)
+        assert ns["square_results"] == 4.0
+
+    def test_p_statement_function_with_body(self):
+        # Test for `p_statement_function_with_body`
+        src = ("def kinetic_energy(mass: ℝ, velocity: ℝ): ℝ:\n"
+               "    speed: ℝ = velocity ** 2\n"
+               "    energy: ℝ = 0.5 * mass * speed\n"
+               "    energy\n"
+               "kinetic_energy_results: ℝ = kinetic_energy(1.0, 1.0)")
+        ns = run_phyk(src)
+        assert ns["kinetic_energy_results"] == 0.5

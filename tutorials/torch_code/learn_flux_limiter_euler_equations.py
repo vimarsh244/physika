@@ -4,6 +4,8 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _physika_index
 
 # === Functions ===
 def zero_1d_array(len):
@@ -11,19 +13,19 @@ def zero_1d_array(len):
     return results
 
 def minmod(r):
-    m1 = (0.5 * ((1.0 + r) - torch.abs((1.0 - r) if isinstance((1.0 - r), torch.Tensor) else torch.tensor(float((1.0 - r))))))
-    phi = (0.5 * (m1 + torch.abs(m1 if isinstance(m1, torch.Tensor) else torch.tensor(float(m1)))))
+    m1 = (0.5 * ((1.0 + r) - torch.abs(_math_tensor((1.0 - r)))))
+    phi = (0.5 * (m1 + torch.abs(_math_tensor(m1))))
     return phi
 
 def superbee(r):
-    s1 = (0.5 * (((2.0 * r) + 1.0) - torch.abs(((2.0 * r) - 1.0) if isinstance(((2.0 * r) - 1.0), torch.Tensor) else torch.tensor(float(((2.0 * r) - 1.0))))))
-    s2 = (0.5 * ((r + 2.0) - torch.abs((r - 2.0) if isinstance((r - 2.0), torch.Tensor) else torch.tensor(float((r - 2.0))))))
-    s3 = (0.5 * ((s1 + s2) + torch.abs((s1 - s2) if isinstance((s1 - s2), torch.Tensor) else torch.tensor(float((s1 - s2))))))
-    phi = (0.5 * (s3 + torch.abs(s3 if isinstance(s3, torch.Tensor) else torch.tensor(float(s3)))))
+    s1 = (0.5 * (((2.0 * r) + 1.0) - torch.abs(_math_tensor(((2.0 * r) - 1.0)))))
+    s2 = (0.5 * ((r + 2.0) - torch.abs(_math_tensor((r - 2.0)))))
+    s3 = (0.5 * ((s1 + s2) + torch.abs(_math_tensor((s1 - s2)))))
+    phi = (0.5 * (s3 + torch.abs(_math_tensor(s3))))
     return phi
 
 def tanh_act(x):
-    y = (1.0 - (2.0 / (torch.exp((2.0 * x) if isinstance((2.0 * x), torch.Tensor) else torch.tensor(float((2.0 * x)))) + 1.0)))
+    y = (1.0 - (2.0 / (torch.exp(_math_tensor((2.0 * x))) + 1.0)))
     return y
 
 # === Classes ===
@@ -42,15 +44,15 @@ class NeuralFluxLimiter(nn.Module):
     def forward(self, r):
         this = self
         r = torch.as_tensor(r, device=DEVICE).to(torch.get_default_dtype())
-        rc = (0.5 * ((r + 10.0) - torch.abs((r - 10.0) if isinstance((r - 10.0), torch.Tensor) else torch.tensor(float((r - 10.0))))))
-        rc = (0.5 * ((rc - 2.0) + torch.abs((rc + 2.0) if isinstance((rc + 2.0), torch.Tensor) else torch.tensor(float((rc + 2.0))))))
+        rc = (0.5 * ((r + 10.0) - torch.abs(_math_tensor((r - 10.0)))))
+        rc = (0.5 * ((rc - 2.0) + torch.abs(_math_tensor((rc + 2.0)))))
         w_in = self.θ[int(0)]
         b_h = self.θ[int(1)]
         w_out = self.θ[int(2)]
         z = ((0.0 * rc) + self.b2)
         for k in range(int(0), int(8)):
             z = (z + (w_out[int(k)] * tanh_act(((w_in[int(k)] * rc) + b_h[int(k)]))))
-        s = (1.0 / (1.0 + torch.exp((0.0 - z) if isinstance((0.0 - z), torch.Tensor) else torch.tensor(float((0.0 - z))))))
+        s = (1.0 / (1.0 + torch.exp(_math_tensor((0.0 - z)))))
         phi = (((1.0 - s) * minmod(rc)) + (s * superbee(rc)))
         return phi
 
@@ -73,12 +75,12 @@ class NeuralFluxLimiter(nn.Module):
         for n in range(int(0), int(Nt)):
             u = (mom / ρ)
             p = ((γ - 1.0) * (E - ((0.5 * mom) * u)))
-            c = torch.sqrt(((γ * p) / ρ) if isinstance(((γ * p) / ρ), torch.Tensor) else torch.tensor(float(((γ * p) / ρ))))
-            a = (torch.abs(u if isinstance(u, torch.Tensor) else torch.tensor(float(u))) + c)
-            a_face = (0.5 * ((a + torch.roll(a, (-1))) + torch.abs((a - torch.roll(a, (-1))) if isinstance((a - torch.roll(a, (-1))), torch.Tensor) else torch.tensor(float((a - torch.roll(a, (-1))))))))
+            c = torch.sqrt(_math_tensor(((γ * p) / ρ)))
+            a = (torch.abs(_math_tensor(u)) + c)
+            a_face = (0.5 * ((a + torch.roll(a, (-1))) + torch.abs(_math_tensor((a - torch.roll(a, (-1)))))))
             lw = ((0.5 * a_face) * (1.0 - ((a_face * dt) / dx)))
             u_face = (0.5 * (u + torch.roll(u, (-1))))
-            w_up = (0.5 * (1.0 + (u_face / (torch.abs(u_face if isinstance(u_face, torch.Tensor) else torch.tensor(float(u_face))) + ε))))
+            w_up = (0.5 * (1.0 + (u_face / (torch.abs(_math_tensor(u_face)) + ε))))
             Δρ = (torch.roll(ρ, (-1)) - ρ)
             r_ρ = (((w_up * torch.roll(Δρ, 1)) / (Δρ + ε)) + (((1.0 - w_up) * torch.roll(Δρ, (-1))) / (Δρ + ε)))
             F_ρ = (((0.5 * (mom + torch.roll(mom, (-1)))) - ((0.5 * a_face) * Δρ)) + ((lw * self(r_ρ)) * Δρ))
@@ -101,7 +103,7 @@ class NeuralFluxLimiter(nn.Module):
         target = torch.as_tensor(target, device=DEVICE).to(torch.get_default_dtype())
         pred = self.solve(ic)
         diff = (pred - target)
-        l = torch.mean((diff * diff) if isinstance((diff * diff), torch.Tensor) else torch.tensor(float((diff * diff))))
+        l = torch.mean(_math_tensor((diff * diff)))
         return l
 
     def evaluate(self, X, Y):
@@ -137,13 +139,13 @@ class NeuralFluxLimiter(nn.Module):
         with torch.no_grad():
             self.v_θ.copy_(((β2 * self.v_θ) + (((1.0 - β2) * learnable_grads[int(0)]) * learnable_grads[int(0)])))
         with torch.no_grad():
-            self.θ.copy_((self.θ - ((lr * (self.m_θ / (1.0 - (β1 ** self.t_adam)))) / (torch.sqrt((self.v_θ / (1.0 - (β2 ** self.t_adam))) if isinstance((self.v_θ / (1.0 - (β2 ** self.t_adam))), torch.Tensor) else torch.tensor(float((self.v_θ / (1.0 - (β2 ** self.t_adam)))))) + 1e-08))))
+            self.θ.copy_((self.θ - ((lr * (self.m_θ / (1.0 - (β1 ** self.t_adam)))) / (torch.sqrt(_math_tensor((self.v_θ / (1.0 - (β2 ** self.t_adam))))) + 1e-08))))
         with torch.no_grad():
             self.m_b.copy_(((β1 * self.m_b) + ((1.0 - β1) * learnable_grads[int(1)])))
         with torch.no_grad():
             self.v_b.copy_(((β2 * self.v_b) + (((1.0 - β2) * learnable_grads[int(1)]) * learnable_grads[int(1)])))
         with torch.no_grad():
-            self.b2.copy_((self.b2 - ((lr * (self.m_b / (1.0 - (β1 ** self.t_adam)))) / (torch.sqrt((self.v_b / (1.0 - (β2 ** self.t_adam))) if isinstance((self.v_b / (1.0 - (β2 ** self.t_adam))), torch.Tensor) else torch.tensor(float((self.v_b / (1.0 - (β2 ** self.t_adam)))))) + 1e-08))))
+            self.b2.copy_((self.b2 - ((lr * (self.m_b / (1.0 - (β1 ** self.t_adam)))) / (torch.sqrt(_math_tensor((self.v_b / (1.0 - (β2 ** self.t_adam))))) + 1e-08))))
 
 # === Program ===
 γ = 1.4
@@ -156,7 +158,7 @@ initial_states = torch.tensor([[1, 0, 1, 0.125, 0, 0.1]], device=DEVICE)
 true_rho = torch.tensor([[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.976824, 0.909632, 0.84619, 0.786338, 0.729922, 0.676791, 0.6268, 0.579808, 0.535677, 0.494276, 0.455475, 0.426319, 0.426319, 0.426319, 0.426319, 0.426319, 0.426319, 0.426319, 0.426319, 0.426319, 0.426319, 0.265574, 0.265574, 0.265574, 0.265574, 0.265574, 0.265574, 0.265574, 0.265574, 0.265574, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125]], device=DEVICE)
 mask = zero_1d_array(Nx)
 for i in range(int(1), int(99)):
-    mask[int(i)] = 1.0
+    mask[_physika_index(i)] = 1.0
 θ_zero = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]], device=DEVICE)
 minmod_limiter = NeuralFluxLimiter(θ_zero, (-20.0), θ_zero, θ_zero, 0.0, 0.0, 0.0)
 superbee_limiter = NeuralFluxLimiter(θ_zero, 20.0, θ_zero, θ_zero, 0.0, 0.0, 0.0)

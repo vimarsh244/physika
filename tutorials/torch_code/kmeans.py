@@ -4,10 +4,11 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 
 # === Functions ===
 def absolute(a):
-    return torch.sqrt((a * a) if isinstance((a * a), torch.Tensor) else torch.tensor(float((a * a))))
+    return torch.sqrt(_math_tensor((a * a)))
 
 def get_sum_of_1d_array(x):
     total = 0

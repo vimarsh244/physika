@@ -1034,11 +1034,16 @@ def expr_call(node: Any,
     elementwise_ops = ("exp", "log", "sin", "cos", "sqrt", "abs", "tanh",
                        "real", "imag")
     if func_name in elementwise_ops:
-        # Element-wise ops preserve the shape of their argument
-        if arg_types:
-            return arg_types[0], s
-        else:
+        if not arg_types:
             return T_REAL, s
+        arg = arg_types[0]
+        # Real-valued projections preserve the shape, not the complex dtype.
+        if func_name in ("real", "imag", "abs"):
+            if isinstance(arg, TTensor):
+                return TTensor(arg.dims, dtype="ℝ"), s
+            if arg == T_COMPLEX:
+                return T_REAL, s
+        return arg, s
 
     if func_name in ("sum"):
         return T_REAL, s
@@ -1284,22 +1289,30 @@ def expr_cond(node, ctx):
     -------
     tuple[Type | None, Substitution]
         ``(t, s)`` where *t* is the inferred type of operand
-        (``T_REAL`` as a safe fallback).  Reports an error when the two
-        operand types differ so type checker can continue.
+        (``T_REAL`` as a safe fallback).  Numeric scalars may be
+        compared across types using the usual promotion rules.
     """
-    from physika.utils.type_checker_utils import type_to_str
+    from physika.utils.type_checker_utils import (type_to_str, type_promotion,
+                                                  unify)
 
     op, left, right = node
     t1, s = infer_expr(left, ctx.env, ctx.s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
     t2, s = infer_expr(right, ctx.env, s, ctx.func_env, ctx.class_env,
                        ctx.add_error)
+
     if t1 is not None:
         t1 = s.apply(cast(Type, t1))
     if t2 is not None:
         t2 = s.apply(cast(Type, t2))
 
-    if t1 != t2:
+    # A comparison constrains an unresolved local to the scalar type
+    # of its peer. Leave undeclared names and known mismatches diagnostic.
+    if isinstance(t1, TVar) and isinstance(t2, TScalar):
+        return t2, unify(t1, t2, s)
+    if isinstance(t2, TVar) and isinstance(t1, TScalar):
+        return t1, unify(t2, t1, s)
+    if t1 != t2 and type_promotion(t1, t2) is None:
         ctx.add_error(
             f"{type_to_str(t1)} is not comparable with {type_to_str(t2)} at '{op}' expression"  # noqa: E501
         )

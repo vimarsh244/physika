@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
 
 # === Functions ===
@@ -65,7 +66,7 @@ class Particle2d(nn.Module):
 
     def kinetic_energy(self):
         this = self
-        return ((0.5 * self.mass) * torch.sum((self.vel * self.vel) if isinstance((self.vel * self.vel), torch.Tensor) else torch.tensor(float((self.vel * self.vel)))))
+        return ((0.5 * self.mass) * torch.sum(_math_tensor((self.vel * self.vel))))
 
     def step(self, force, dt):
         this = self

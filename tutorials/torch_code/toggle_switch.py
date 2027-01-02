@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _physika_index
 
 # === Functions ===
 def zero_1d_array(len):
@@ -78,22 +79,22 @@ def adjoint_grad(θ):
     u2_array = states[int(2)]
     v2_array = states[int(3)]
     m = get_1d_array_length(u1_array)
-    s = torch.stack([torch.as_tensor(((u1_array[int((m - 1))] - true_u1[int((m - 1))]) / m)), torch.as_tensor(((v1_array[int((m - 1))] - true_v1[int((m - 1))]) / m)), torch.as_tensor(((u2_array[int((m - 1))] - true_u2[int((m - 1))]) / m)), torch.as_tensor(((v2_array[int((m - 1))] - true_v2[int((m - 1))]) / m))])
+    s = torch.stack([torch.as_tensor(((u1_array[_physika_index((m - 1))] - true_u1[_physika_index((m - 1))]) / m)), torch.as_tensor(((v1_array[_physika_index((m - 1))] - true_v1[_physika_index((m - 1))]) / m)), torch.as_tensor(((u2_array[_physika_index((m - 1))] - true_u2[_physika_index((m - 1))]) / m)), torch.as_tensor(((v2_array[_physika_index((m - 1))] - true_v2[_physika_index((m - 1))]) / m))])
     L = zero_1d_array(2)
     for i in range(int(0), int((m - 1))):
         idx = ((m - 2) - i)
-        u1 = u1_array[int(idx)]
-        v1 = v1_array[int(idx)]
-        u2 = u2_array[int(idx)]
-        v2 = v2_array[int(idx)]
+        u1 = u1_array[_physika_index(idx)]
+        v1 = v1_array[_physika_index(idx)]
+        u2 = u2_array[_physika_index(idx)]
+        v2 = v2_array[_physika_index(idx)]
         state = torch.stack([torch.as_tensor(u1), torch.as_tensor(v1), torch.as_tensor(u2), torch.as_tensor(v2)])
         J_state = compute_grad(lambda _dstate: rk4_step(_dstate, θ), state)
         J_theta = compute_grad(lambda _dθ: rk4_step(state, _dθ), θ)
         L = L + (s @ J_theta)
-        r1 = ((u1_array[int(idx)] - true_u1[int(idx)]) / m)
-        r2 = ((v1_array[int(idx)] - true_v1[int(idx)]) / m)
-        r3 = ((u2_array[int(idx)] - true_u2[int(idx)]) / m)
-        r4 = ((v2_array[int(idx)] - true_v2[int(idx)]) / m)
+        r1 = ((u1_array[_physika_index(idx)] - true_u1[_physika_index(idx)]) / m)
+        r2 = ((v1_array[_physika_index(idx)] - true_v1[_physika_index(idx)]) / m)
+        r3 = ((u2_array[_physika_index(idx)] - true_u2[_physika_index(idx)]) / m)
+        r4 = ((v2_array[_physika_index(idx)] - true_v2[_physika_index(idx)]) / m)
         residual = torch.stack([torch.as_tensor(r1), torch.as_tensor(r2), torch.as_tensor(r3), torch.as_tensor(r4)])
         s = (residual + (s @ J_state))
     return L
