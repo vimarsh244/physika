@@ -4,6 +4,7 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _physika_index
 
 # === Program ===
 empty_string = ''
@@ -23,7 +24,7 @@ print(print(third_character))
 first_part = full_name[:int(7)]
 last_part = full_name[int(8):]
 full_slice = full_name[:]
-neg_slice = full_name[int((-1))]
+neg_slice = full_name[_physika_index((-1))]
 print(print(first_part))
 print(print(last_part))
 print(print(full_slice))

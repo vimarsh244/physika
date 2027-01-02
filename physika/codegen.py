@@ -4,6 +4,7 @@ from physika.core.torch_lowering import (lower, lower_expr,
 from physika.core.environment import Environment
 from physika.core.expr import FVar, FVarId, Proj
 from physika.core.elab.dim_typespec import struct_field_names
+from physika.utils.ast_utils import UNARY_MATH
 from physika.utils.ast_utils import (ast_uses_solve, ast_uses_func,
                                      collect_grad_targets, generate_function,
                                      generate_statement, ast_uses_sympy,
@@ -227,10 +228,11 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
     from physika.runtime import DEVICE
     <BLANKLINE>
     from physika.runtime import print
+    from physika.runtime import _math_tensor
     <BLANKLINE>
     # === Functions ===
     def f(x):
-        return torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))
+        return torch.exp(_math_tensor(x))
     <BLANKLINE>
     # === Program ===
     print(f(1.0))
@@ -298,6 +300,8 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
 
     # Import helpers from runtime.py
     imports = ["from physika.runtime import print"]
+    if any(ast_uses_func(unified_ast, name) for name in UNARY_MATH):
+        imports.append("from physika.runtime import _math_tensor")
     for name in ("tanh", "imag", "atan2"):
         if name not in unified_ast["functions"] and ast_uses_func(
                 unified_ast, name):
@@ -316,6 +320,7 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
         imports.append("from physika.runtime import animate")
     if needs_sympy:
         imports.append("import sympy as sp")
+    import_line = len(code_lines)
     code_lines.append("\n".join(imports))
     code_lines.append("")
 
@@ -444,6 +449,12 @@ def from_ast_to_torch(unified_ast: Dict[str, Any],
         if stmt_code:
             code_lines.append(stmt_code)
         update_unit_env(stmt, unit_env, func_sigs)
+
+    for helper in ("_math_tensor", "_physika_index", "_loop_range", "_matmul"):
+        statement = f"from physika.runtime import {helper}"
+        if statement not in imports and any(f"{helper}(" in line
+                                            for line in code_lines):
+            code_lines[import_line] += "\n" + statement
 
     # Join all code
     generated_code = "\n".join(code_lines)

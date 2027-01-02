@@ -242,27 +242,23 @@ class TestExprImaginary:
         t, _ = expr_imaginary(("imaginary", ), ctx)
         assert t == T_COMPLEX
 
-    def test_loop_var_over_imaginary(self):
+    def test_ignores_variables(self):
         """
-        When ``i`` is a live loop variable it shadows ℂ and resolves to ℝ.
+        The parser already decided that this ``i`` is not a variable. A
+        variable ``i`` left in the environment by an earlier loop must not
+        change the type.
         """
-        ctx = make_ctx(env={"i": T_REAL})
-        t, _ = expr_imaginary(("imaginary", ), ctx)
-        assert t == T_REAL
-
-        # loop variables named ``j``, ``k``, etc,  must not shadow ``i``.
-        ctx = make_ctx(env={"j": T_REAL, "k": T_REAL})
+        ctx = make_ctx(env={"i": T_REAL, "k": T_REAL})
         t, _ = expr_imaginary(("imaginary", ), ctx)
         assert t == T_COMPLEX
 
-    def test_loop_var_substitution_applied(self):
+    def test_loop_variable_i_is_a_variable(self):
         """
-        When ``i`` maps to a TVar that is bound, apply returns the binding.
+        ``i`` as a loop variable is an ordinary variable, whose substitution
+        is applied.
         """
-        alpha = TVar("α0")
-        s = Substitution({"α0": T_REAL})
-        ctx = make_ctx(env={"i": alpha}, s=s)
-        t, _ = expr_imaginary(("imaginary", ), ctx)
+        ctx = make_ctx(env={"i": TVar("α0")}, s=Substitution({"α0": T_REAL}))
+        t, _ = expr_var(("var", "i"), ctx)
         assert t == T_REAL
 
     def test_substitution(self):
@@ -1294,19 +1290,23 @@ class TestExprMatmul:
         t, _ = expr_matmul(("matmul", ("var", "A"), ("var", "B")), ctx)
         assert t == TTensor(((3, "invariant"), (3, "invariant")))
 
-    def test_error_report(self):
-        # ℝ[2,3] @ ℝ[3] should raise error rank mismatch
-        errors = []
-        ctx = make_ctx(env={
-            "A": TTensor(((2, "invariant"), (3, "invariant"))),
-            "v": TTensor(((3, "invariant"), )),
-        },
-                       errors=errors)
+        # ℝ[2,3] @ ℝ[3] → ℝ[2]
+        ctx = make_ctx(
+            env={
+                "A": TTensor(((2, "invariant"), (3, "invariant"))),
+                "v": TTensor(((3, "invariant"), )),
+            })
         t, _ = expr_matmul(("matmul", ("var", "A"), ("var", "v")), ctx)
-        assert len(errors) == 1
-        assert errors[
-            0] == "Matmul rank mismatch: ℝ[2,3] @ ℝ[3]; use ℝ[2,3] @ ℝ[3,1] for an explicit matrix form"  # noqa: E501
-        assert t is None
+        assert t == TTensor(((2, "invariant"), ))
+
+        # ℝ[3] @ ℝ[3,2] → ℝ[2]
+        ctx = make_ctx(
+            env={
+                "v": TTensor(((3, "invariant"), )),
+                "A": TTensor(((3, "invariant"), (2, "invariant"))),
+            })
+        t, _ = expr_matmul(("matmul", ("var", "v"), ("var", "A")), ctx)
+        assert t == TTensor(((2, "invariant"), ))
 
 
 class TestExprPow:
@@ -1639,3 +1639,15 @@ class TestExprCond:
         t, _ = expr_cond(("cond_eq", ("var", "x"), ("var", "y")), ctx)
         assert t == T_REAL
         assert errors == []
+
+    def test_nat_compared_with_real_literal(self):
+        """
+        comparison of type ℕ with ℝ emits no error due
+        to type promotion.
+        """
+        for op in self.conds:
+            errors = []
+            ctx = make_ctx(env={"x": T_NAT}, errors=errors)
+            t, _ = expr_cond((op, ("var", "x"), ("num", 1)), ctx)
+            assert errors == []
+            assert t == T_NAT

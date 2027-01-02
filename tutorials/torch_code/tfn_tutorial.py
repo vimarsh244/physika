@@ -4,18 +4,22 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
+from physika.runtime import _physika_index
+from physika.runtime import _loop_range
+from physika.runtime import _matmul
 
 # === Functions ===
 def zero_1d(n):
-    results = torch.stack([(i * 0) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(i * 0) for _fi_i, i in _loop_range(0, int(n))])
     return results
 
 def zero_2d(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([torch.stack([(j * 0) for _fi_j, j in _loop_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def zero_3d(a, b, c):
-    results = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k in range(int(c)) for k in [torch.tensor(float(_fi_k), device=DEVICE)]]) for _fi_j in range(int(b)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(a)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([torch.stack([torch.stack([(k * 0) for _fi_k, k in _loop_range(0, int(c))]) for _fi_j in range(int(b))]) for _fi_i in range(int(a))])
     return results
 
 def difference_matrix(r):
@@ -35,11 +39,11 @@ def distance_matrix(rij):
             acc = 0
             for k in range(int(0), int(3)):
                 acc = acc + (rij[int(i), int(j), int(k)] * rij[int(i), int(j), int(k)])
-            results[int(i), int(j)] = torch.sqrt((acc + 1e-12) if isinstance((acc + 1e-12), torch.Tensor) else torch.tensor(float((acc + 1e-12))))
+            results[int(i), int(j)] = torch.sqrt(_math_tensor((acc + 1e-12)))
     return results
 
 def ssp(x):
-    return torch.log(((0.5 * torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) + 0.5) if isinstance(((0.5 * torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) + 0.5), torch.Tensor) else torch.tensor(float(((0.5 * torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) + 0.5))))
+    return torch.log(_math_tensor(((0.5 * torch.exp(_math_tensor(x))) + 0.5)))
 
 def Y0(rij):
     num_points = int(rij.shape[0])
@@ -55,7 +59,7 @@ def Y1(rij):
     for i in range(int(0), int(num_points)):
         for j in range(int(0), int(num_points)):
             x, y, z = rij[int(i), int(j), :]
-            r_norm = torch.sqrt(((((x * x) + (y * y)) + (z * z)) + 1e-12) if isinstance(((((x * x) + (y * y)) + (z * z)) + 1e-12), torch.Tensor) else torch.tensor(float(((((x * x) + (y * y)) + (z * z)) + 1e-12))))
+            r_norm = torch.sqrt(_math_tensor(((((x * x) + (y * y)) + (z * z)) + 1e-12)))
             results[int(i), int(j), int(0)] = (x / r_norm)
             results[int(i), int(j), int(1)] = (y / r_norm)
             results[int(i), int(j), int(2)] = (z / r_norm)
@@ -64,7 +68,7 @@ def Y1(rij):
 def Y2(rij):
     num_points = int(rij.shape[0])
     results = zero_3d(num_points, num_points, 5)
-    sqrt3 = torch.sqrt(3.0 if isinstance(3.0, torch.Tensor) else torch.tensor(float(3.0)))
+    sqrt3 = torch.sqrt(_math_tensor(3.0))
     for i in range(int(0), int(num_points)):
         for j in range(int(0), int(num_points)):
             x, y, z = rij[int(i), int(j), :]
@@ -84,7 +88,7 @@ def gaussian_rbf(dij, centers, gamma):
         for j in range(int(0), int(num_points)):
             for c in range(int(0), int(rbf_count)):
                 diff = (dij[int(i), int(j)] - centers[int(c)])
-                results[int(i), int(j), int(c)] = torch.exp((((-gamma) * diff) * diff) if isinstance((((-gamma) * diff) * diff), torch.Tensor) else torch.tensor(float((((-gamma) * diff) * diff))))
+                results[int(i), int(j), int(c)] = torch.exp(_math_tensor((((-gamma) * diff) * diff)))
     return results
 
 def to_column(x):
@@ -95,7 +99,7 @@ def to_column(x):
     return results
 
 def ssp_col(x):
-    return torch.log(((0.5 * torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) + 0.5) if isinstance(((0.5 * torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) + 0.5), torch.Tensor) else torch.tensor(float(((0.5 * torch.exp(x if isinstance(x, torch.Tensor) else torch.tensor(float(x)))) + 0.5))))
+    return torch.log(_math_tensor(((0.5 * torch.exp(_math_tensor(x))) + 0.5)))
 
 def radial_net(rbf_features, w1, b1, w2, b2, rbf_count=None, hidden=None):
     if rbf_count is None:
@@ -158,7 +162,7 @@ def filter_22(masses, phi2, y2):
 def matrix_from_0_2(out0, out2):
     num_points = int(out0.shape[0])
     results = zero_3d(num_points, 3, 3)
-    sqrt3 = torch.sqrt(3.0 if isinstance(3.0, torch.Tensor) else torch.tensor(float(3.0)))
+    sqrt3 = torch.sqrt(_math_tensor(3.0))
     for a in range(int(0), int(num_points)):
         d_xy, d_yz, d_z2, d_zx, d_x2y2 = out2[int(a), :]
         d_z2_scaled = (d_z2 / sqrt3)
@@ -172,26 +176,26 @@ def matrix_from_0_2(out0, out2):
 
 def mse(pred, target):
     diff = (pred - target)
-    result = (torch.sum((diff * diff) if isinstance((diff * diff), torch.Tensor) else torch.tensor(float((diff * diff)))) / 9.0)
+    result = (torch.sum(_math_tensor((diff * diff))) / 9.0)
     return result
 
 def moi_tensor(points, masses, center_idx):
-    cx, cy, cz = points[int(center_idx), :]
+    cx, cy, cz = points[_physika_index(center_idx), :]
     x = (points[:, int(0)] - cx)
     y = (points[:, int(1)] - cy)
     z = (points[:, int(2)] - cz)
     m = masses
-    Ixx = torch.sum((((y * y) + (z * z)) * m) if isinstance((((y * y) + (z * z)) * m), torch.Tensor) else torch.tensor(float((((y * y) + (z * z)) * m))))
-    Iyy = torch.sum((((x * x) + (z * z)) * m) if isinstance((((x * x) + (z * z)) * m), torch.Tensor) else torch.tensor(float((((x * x) + (z * z)) * m))))
-    Izz = torch.sum((((x * x) + (y * y)) * m) if isinstance((((x * x) + (y * y)) * m), torch.Tensor) else torch.tensor(float((((x * x) + (y * y)) * m))))
-    Ixy = torch.sum(((0.0 - (x * y)) * m) if isinstance(((0.0 - (x * y)) * m), torch.Tensor) else torch.tensor(float(((0.0 - (x * y)) * m))))
-    Iyz = torch.sum(((0.0 - (y * z)) * m) if isinstance(((0.0 - (y * z)) * m), torch.Tensor) else torch.tensor(float(((0.0 - (y * z)) * m))))
-    Ixz = torch.sum(((0.0 - (x * z)) * m) if isinstance(((0.0 - (x * z)) * m), torch.Tensor) else torch.tensor(float(((0.0 - (x * z)) * m))))
+    Ixx = torch.sum(_math_tensor((((y * y) + (z * z)) * m)))
+    Iyy = torch.sum(_math_tensor((((x * x) + (z * z)) * m)))
+    Izz = torch.sum(_math_tensor((((x * x) + (y * y)) * m)))
+    Ixy = torch.sum(_math_tensor(((0.0 - (x * y)) * m)))
+    Iyz = torch.sum(_math_tensor(((0.0 - (y * z)) * m)))
+    Ixz = torch.sum(_math_tensor(((0.0 - (x * z)) * m)))
     moi = torch.tensor([[Ixx, Ixy, Ixz], [Ixy, Iyy, Iyz], [Ixz, Iyz, Izz]], device=DEVICE)
     return moi
 
 def random_points(n, max_coord):
-    pts = torch.stack([torch.distributions.Uniform((-max_coord), max_coord).rsample((int(3),)) for _fi_i in range(int(n)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    pts = torch.stack([torch.distributions.Uniform((-max_coord), max_coord).rsample((int(3),)) for _fi_i in range(int(n))])
     return pts
 
 def random_masses(n, min_mass, max_mass):
@@ -206,8 +210,8 @@ def transpose3x3(M):
     return T
 
 def rotation_matrix_z(theta):
-    c = torch.cos(theta if isinstance(theta, torch.Tensor) else torch.tensor(float(theta)))
-    s = torch.sin(theta if isinstance(theta, torch.Tensor) else torch.tensor(float(theta)))
+    c = torch.cos(_math_tensor(theta))
+    s = torch.sin(_math_tensor(theta))
     Rmat = zero_2d(3, 3)
     Rmat[int(0), :] = torch.stack([torch.as_tensor(c), torch.as_tensor((0.0 - s)), torch.as_tensor(0.0)])
     Rmat[int(1), :] = torch.stack([torch.as_tensor(s), torch.as_tensor(c), torch.as_tensor(0.0)])
@@ -223,7 +227,7 @@ def rotate_points(points, Rmat, num_points=None):
 
 def rotate_matrix(Mmat, Rmat):
     RmatT = transpose3x3(Rmat)
-    result = ((Rmat @ Mmat) @ RmatT)
+    result = _matmul(_matmul(Rmat, Mmat), RmatT)
     return result
 
 def max_abs_diff(Amat, Bmat):
@@ -234,7 +238,7 @@ def max_abs_diff(Amat, Bmat):
         for j in range(int(0), int(3)):
             if sq[int(i), int(j)] > worst:
                 worst = sq[int(i), int(j)]
-    result = torch.sqrt(worst if isinstance(worst, torch.Tensor) else torch.tensor(float(worst)))
+    result = torch.sqrt(_math_tensor(worst))
     return result
 
 # === Classes ===
@@ -272,10 +276,10 @@ class MOIModel(nn.Module):
         this = self
         points = random_points(num_points, max_coord)
         masses = random_masses(num_points, min_mass, max_mass)
-        masses[int(center_idx)] = 0.0
+        masses[_physika_index(center_idx)] = 0.0
         target = moi_tensor(points, masses, center_idx)
         pred_full = self(points, masses, centers, gamma)
-        pred = pred_full[int(center_idx)]
+        pred = pred_full[_physika_index(center_idx)]
         result = mse(pred, target)
         return result
 
@@ -328,7 +332,7 @@ num_points = 15
 rbf_low, rbf_high = 0.0, 2.0
 rbf_count = 30
 rbf_spacing = ((rbf_high - rbf_low) / rbf_count)
-centers = torch.stack([(rbf_low + (i * rbf_spacing)) for _fi_i in range(int(rbf_count)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+centers = torch.stack([(rbf_low + (i * rbf_spacing)) for _fi_i, i in _loop_range(0, int(rbf_count))])
 gamma = (1.0 / rbf_spacing)
 hidden = 16
 cg_000 = torch.tensor([[[1.0]]], device=DEVICE)
@@ -356,14 +360,14 @@ avg_mse_loss = moi_object.evaluate()
 print(print(avg_mse_loss))
 test_points = random_points(num_points, max_coord)
 test_masses = random_masses(num_points, min_mass, max_mass)
-test_masses[int(center_idx)] = 0.0
+test_masses[_physika_index(center_idx)] = 0.0
 rotation_angle = 0.9
 Rmat = rotation_matrix_z(rotation_angle)
 rotated_points = rotate_points(test_points, Rmat)
 pred_orig_full = moi_object(test_points, test_masses, centers, gamma)
-pred_orig = pred_orig_full[int(center_idx)]
+pred_orig = pred_orig_full[_physika_index(center_idx)]
 pred_rot_full = moi_object(rotated_points, test_masses, centers, gamma)
-pred_rot = pred_rot_full[int(center_idx)]
+pred_rot = pred_rot_full[_physika_index(center_idx)]
 expected_rot = rotate_matrix(pred_orig, Rmat)
 diff = max_abs_diff(pred_rot, expected_rot)
 print(print(diff))

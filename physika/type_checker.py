@@ -1,5 +1,6 @@
 from typing import Any, Dict, Optional, Set
 
+from physika.utils.type_checker_utils import from_typespec
 from physika.utils.types import (
     check_function,
     check_statement,
@@ -164,11 +165,17 @@ class TypeChecker:
                 TInstance(name),
             )
 
+        # Functions can read globals declared after their definitions.
+        global_types = {
+            stmt[1]: from_typespec(stmt[2])
+            for stmt in self.unified_ast["program"]
+            if stmt and stmt[0] == "decl"
+        }
         for name, fdef in self.unified_ast["functions"].items():
             if name in self.skip_functions:
                 continue
             check_function(name, fdef, self.func_env, self.class_env,
-                           self.errors.append)
+                           self.errors.append, global_types)
 
         for name, cdef in self.unified_ast["classes"].items():
             check_class(name,

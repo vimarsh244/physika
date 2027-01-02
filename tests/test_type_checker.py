@@ -1,3 +1,4 @@
+from tests.conftest import type_errors
 from physika.type_checker import TypeChecker
 from physika.lexer import lexer
 from physika.parser import parser, symbol_table
@@ -407,3 +408,16 @@ class TestTypeCheckerErrors:
         errors = typecheck_phyk(modified)
         assert len(errors) == 7
         assert errors[6] == "Line 46: Function 'Vec' expects 2 args, got 1"
+
+
+def test_function_global_comparison() -> None:
+    source = ("def f(x: ℝ): ℝ:\n"
+              "    y = x\n"
+              "    if x > tol:\n"
+              "        y = 0.0\n"
+              "    return y\n")
+    assert type_errors(source + "tol: ℝ = 0.1\n") == []
+    assert "unknown" in type_errors(source)[0]
+    tensor = "tol: ℝ[2] = [1.0, 2.0]\n"
+    assert "not comparable" in type_errors(source + tensor)[0]
+    assert type_errors(source.replace("x: ℝ", "x: ℝ, tol: ℝ") + tensor) == []
