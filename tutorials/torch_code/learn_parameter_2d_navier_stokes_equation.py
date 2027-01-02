@@ -4,11 +4,14 @@ import torch.optim as optim
 from physika.runtime import DEVICE
 
 from physika.runtime import print
+from physika.runtime import _math_tensor
 from physika.runtime import compute_grad
+from physika.runtime import _physika_index
+from physika.runtime import _loop_range
 
 # === Functions ===
 def zero_1d_array(len):
-    results = torch.stack([(i * 0) for _fi_i in range(int(len)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([(i * 0) for _fi_i, i in _loop_range(0, int(len))])
     return results
 
 def linspace(start, end, n):
@@ -19,7 +22,7 @@ def linspace(start, end, n):
     return x
 
 def zero_2d_array(rows, cols):
-    results = torch.stack([torch.stack([(j * 0) for _fi_j in range(int(cols)) for j in [torch.tensor(float(_fi_j), device=DEVICE)]]) for _fi_i in range(int(rows)) for i in [torch.tensor(float(_fi_i), device=DEVICE)]])
+    results = torch.stack([torch.stack([(j * 0) for _fi_j, j in _loop_range(0, int(cols))]) for _fi_i in range(int(rows))])
     return results
 
 def central_difference_x(f):
@@ -39,23 +42,23 @@ def laplace(f):
 
 def apply_u_bc(u):
     u[int(0), :] = 0.0
-    u[int((-1)), :] = horizontal_velocity_top
+    u[_physika_index((-1)), :] = horizontal_velocity_top
     u[:, int(0)] = 0.0
-    u[:, int((-1))] = 0.0
+    u[:, _physika_index((-1))] = 0.0
     return u
 
 def apply_v_bc(v):
     v[int(0), :] = 0.0
-    v[int((-1)), :] = 0.0
+    v[_physika_index((-1)), :] = 0.0
     v[:, int(0)] = 0.0
-    v[:, int((-1))] = 0.0
+    v[:, _physika_index((-1))] = 0.0
     return v
 
 def apply_p_bc(p):
-    p[:, int((-1))] = p[:, int((-2))]
+    p[:, _physika_index((-1))] = p[:, _physika_index((-2))]
     p[int(0), :] = p[int(1), :]
     p[:, int(0)] = p[:, int(1)]
-    p[int((-1)), :] = 0.0
+    p[_physika_index((-1)), :] = 0.0
     return p
 
 def advect_diffuse(f, u, v):
@@ -88,9 +91,9 @@ def calculate_loss(ρ):
     pred_u = predictions[int(0)]
     pred_v = predictions[int(1)]
     pred_p = predictions[int(2)]
-    loss_u = torch.mean(((pred_u - true_u) ** 2) if isinstance(((pred_u - true_u) ** 2), torch.Tensor) else torch.tensor(float(((pred_u - true_u) ** 2))))
-    loss_v = torch.mean(((pred_v - true_v) ** 2) if isinstance(((pred_v - true_v) ** 2), torch.Tensor) else torch.tensor(float(((pred_v - true_v) ** 2))))
-    loss_p = torch.mean(((pred_p - true_p) ** 2) if isinstance(((pred_p - true_p) ** 2), torch.Tensor) else torch.tensor(float(((pred_p - true_p) ** 2))))
+    loss_u = torch.mean(_math_tensor(((pred_u - true_u) ** 2)))
+    loss_v = torch.mean(_math_tensor(((pred_v - true_v) ** 2)))
+    loss_p = torch.mean(_math_tensor(((pred_p - true_p) ** 2)))
     loss = ((loss_u + loss_v) + loss_p)
     return loss
 
@@ -102,7 +105,7 @@ def adam(ρ, g, m, v, t, lr):
     v_new = ((β2 * v) + ((1.0 - β2) * (g ** 2)))
     m_hat = (m_new / (1.0 - (β1 ** t)))
     v_hat = (v_new / (1.0 - (β2 ** t)))
-    ρ_new = (ρ - ((lr * m_hat) / (torch.sqrt(v_hat if isinstance(v_hat, torch.Tensor) else torch.tensor(float(v_hat))) + ε)))
+    ρ_new = (ρ - ((lr * m_hat) / (torch.sqrt(_math_tensor(v_hat)) + ε)))
     return torch.stack([torch.as_tensor(ρ_new), torch.as_tensor(m_new), torch.as_tensor(v_new), torch.as_tensor((t + 1.0))])
 
 # === Program ===
@@ -123,7 +126,7 @@ for i in range(int(0), int(n_points)):
     for j in range(int(0), int(n_points)):
         t_x = (j * element_length)
         t_y = (i * element_length)
-        f[int(i), int(j)] = ((t_x ** 2) + (t_y ** 2))
+        f[_physika_index(i), _physika_index(j)] = ((t_x ** 2) + (t_y ** 2))
 n_iterations = 5
 true_solution = solver(true_ρ)
 true_u = true_solution[int(0)]
@@ -150,5 +153,5 @@ X = zero_2d_array(n_points, n_points)
 Y = zero_2d_array(n_points, n_points)
 for i in range(int(0), int(n_points)):
     for j in range(int(0), int(n_points)):
-        X[int(i), int(j)] = (j * element_length)
-        Y[int(i), int(j)] = (i * element_length)
+        X[_physika_index(i), _physika_index(j)] = (j * element_length)
+        Y[_physika_index(i), _physika_index(j)] = (i * element_length)

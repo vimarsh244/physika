@@ -1,15 +1,16 @@
 import ply.lex as lex
 from ply.lex import TOKEN
-from physika.utils.lexer_utils import mangle_identifier
+from physika.utils.lexer_utils import ASCII_TYPES, mangle_identifier
+from string import ascii_lowercase, digits
 
 tokens = ("ID", "NUMBER", "COMPLEX", "TYPE", "STRING", "PLUS", "MINUS",
           "TIMES", "DIVIDE", "INTDIV", "MATMUL", "POWER", "EQUALS", "EQEQ",
           "NEQ", "LT", "GT", "LEQ", "GEQ", "PLUSEQ", "COLON", "COMMA", "ARROW",
           "LARROW", "LPAREN", "RPAREN", "LBRACKET", "RBRACKET", "NEWLINE",
           "INDENT", "DEDENT", "DEF", "RETURN", "FOR", "IF", "ELSE", "CLASS",
-          "LAMBDA", "TANGENT", "IMAGINARY", "SYMBOL", "FUNCTION", "EQUATION",
-          "WALRUS", "FROM", "IMPORT", "NABLA", "SOLVE", "WHERE", "SUPERSCRIPT",
-          "MOD", "SUMMATION", "PIPE")
+          "LAMBDA", "SYMBOL", "FUNCTION", "EQUATION", "WALRUS", "FROM",
+          "IMPORT", "NABLA", "SOLVE", "WHERE", "SUPERSCRIPT", "MOD",
+          "SUMMATION", "PIPE")
 
 reserved = {
     "def": "DEF",
@@ -80,7 +81,6 @@ t_LPAREN = r"\("
 t_RPAREN = r"\)"
 t_LBRACKET = r"\["
 t_RBRACKET = r"\]"
-t_TANGENT = r"T"
 
 t_ignore = ""  # handle whitespace manually
 
@@ -97,16 +97,11 @@ def t_STRING(t):
     return t
 
 
-def t_IMAGINARY(t):
-    r"(?<![a-zA-Z0-9_])i(?![a-zA-Z0-9_])"
-    return t
-
-
 def t_TYPE(t):
     r"(ℝ|\\mathbb\{R\}|\\R|ℤ|\\mathbb\{Z\}|\\Z|ℕ|\\mathbb\{N\}|\\N|ℂ|\\mathbb\{C\})"  # noqa: E501
-    if t.value in ("ℤ", "Z", r"\mathbb{Z}", r"\Z"):
+    if t.value in ("ℤ", r"\mathbb{Z}", r"\Z"):
         t.value = "ℤ"
-    elif t.value in ("ℕ", "N", r"\mathbb{N}", r"\N"):
+    elif t.value in ("ℕ", r"\mathbb{N}", r"\N"):
         t.value = "ℕ"
     elif t.value in ("ℂ", r"\mathbb{C}"):
         t.value = "ℂ"
@@ -130,31 +125,27 @@ def t_NUMBER(t):
     return t
 
 
-_SUPERSCRIPT_DIGITS = {
-    "⁰": "0",
-    "¹": "1",
-    "²": "2",
-    "³": "3",
-    "⁴": "4",
-    "⁵": "5",
-    "⁶": "6",
-    "⁷": "7",
-    "⁸": "8",
-    "⁹": "9"
-}
+_SUP_OTHERS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾˙"
+_SUP_LETTERS = "ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖ\U000107A5ʳˢᵗᵘᵛʷˣʸᶻ"
+SUP = _SUP_OTHERS + _SUP_LETTERS
+
+_PLAIN_OTHERS = digits + "+-()."
+_SUPERSCRIPTS = str.maketrans(SUP, _PLAIN_OTHERS + ascii_lowercase)
 
 
+@TOKEN(rf"[{SUP}]+")
 def t_SUPERSCRIPT(t):
-    r"⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+"
     # unicode notation for an exponent: `x²` = `x**2`, `x⁻¹` = `x**-1` —
     return t
 
 
 def t_NEWLINE(t):
-    r"\n[ \t]*"
-    t.lexer.lineno += 1
+    r"\n(?:[ \t]*(?:\#[^\n]*)?\n)*[ \t]*"
+    # A run of blank and comment-only lines is one line break, as in Python:
+    # their indentation must not open or close blocks.
+    t.lexer.lineno += t.value.count("\n")
     # Count leading spaces/tabs on next line (tabs = 4 spaces)
-    indent_str = t.value[1:]  # Skip the newline itself
+    indent_str = t.value[t.value.rfind("\n") + 1:]
     indent = sum(4 if c == '\t' else 1 for c in indent_str)
     t.value = ("NEWLINE", indent)
     return t
@@ -171,10 +162,10 @@ MATH = r"\U0001D40B\U0001D613\U0001D715"
 SPECIAL = r"\u210F\u2202"
 
 ID_START = LETTERS + GREEK + MATH + SPECIAL
-ID_CONT = ID_START + r"0-9\u0307\u0308\u00B2\u2044\u1D62"
+ID_CONT = ID_START + r"0-9\u0307\u0308\u00B2\u2044\u1D62\u0302"
 
 
-@TOKEN(rf"[{ID_START}][{ID_CONT}]*")
+@TOKEN(rf"[{ID_START}](?:(?!²[{SUP}])[{ID_CONT}])*")
 def t_ID(t):
     # Match the complete identifier before deciding whether it is a type.
     pos = t.lexpos
@@ -182,9 +173,8 @@ def t_ID(t):
         pos -= 1
     if pos and t.lexer.lexdata[pos - 1] == ".":
         t.type = "ID"
-    elif t.value in ("R", "Z", "N", "list", "string"):
+    elif t.value in ("list", "string"):
         t.type = "TYPE"
-        t.value = {"R": "ℝ", "Z": "ℤ", "N": "ℕ"}.get(t.value, t.value)
     else:
         t.type = reserved.get(t.value, "ID")
     if t.type == "ID":
@@ -208,7 +198,6 @@ class IndentLexer:
         self.indent_stack = [0]  # Stack of indentation levels
         self.token_queue = []  # Queue for pending tokens
         self.pending_newline = None  # Store NEWLINE to emit before DEDENT
-        self.after_for = False  # Track if we just saw FOR keyword
         self.bracket_depth = 0  # Track nesting of brackets/parens
         self.raw_pushback = []  # Raw tokens peeked ahead, not yet processed
         self.last_type = None  # Type of the last token returned
@@ -223,7 +212,6 @@ class IndentLexer:
         self.indent_stack = [0]
         self.token_queue = []
         self.pending_newline = None
-        self.after_for = False
         self.bracket_depth = 0
         self.raw_pushback = []
         self.last_type = None
@@ -269,31 +257,25 @@ class IndentLexer:
                 extra.lineno, extra.lexpos = tok.lineno, tok.lexpos
                 self.token_queue.append(extra)
 
-        if tok and tok.type == "SUPERSCRIPT":
-            # expand `x²` / `x⁻¹` into  `x**2` / `x**-1`.
-            raw = tok.value
-            neg = raw.startswith("⁻")
-            digits = raw[1:] if neg else raw
-            n = int("".join(_SUPERSCRIPT_DIGITS[c] for c in digits))
-            if neg:
-                minus_tok = lex.LexToken()
-                minus_tok.type, minus_tok.value = "MINUS", "-"
-                minus_tok.lineno, minus_tok.lexpos = tok.lineno, tok.lexpos
-                self.token_queue.append(minus_tok)
-            num_tok = lex.LexToken()
-            num_tok.type, num_tok.value = "NUMBER", n
-            num_tok.lineno, num_tok.lexpos = tok.lineno, tok.lexpos
-            self.token_queue.append(num_tok)
-            tok.type, tok.value = "POWER", "**"
+        if (tok and tok.type == "ID" and self.solve_indent is not None
+                and tok.value in ASCII_TYPES and self.last_type == "COLON"
+                and self.bracket_depth == 0):
+            # `k : R = 2.0` declares a constant of a solve block, while
+            # `F : R * x == 2` is a labeled equation on a variable `R`
+            nxt = self.lexer.token()
+            if nxt is not None:
+                self.raw_pushback.append(nxt)
+                if nxt.type in ("EQUALS", "LBRACKET", "LARROW"):
+                    tok.type, tok.value = "TYPE", ASCII_TYPES[tok.value]
 
-        # After FOR, treat IMAGINARY as ID (allow 'i' as loop variable)
-        if tok and tok.type == "FOR":
-            self.after_for = True
-        elif tok and self.after_for:
-            if tok.type == "IMAGINARY":
-                tok.type = "ID"
-                tok.value = "i"
-            self.after_for = False
+        if tok and tok.type == "SUPERSCRIPT":
+            # wrap the exponent expression in parentheses
+            sub = self.lexer.clone()
+            sub.input("(" + tok.value.translate(_SUPERSCRIPTS) + ")")
+            for extra in iter(sub.token, None):
+                extra.lineno, extra.lexpos = tok.lineno, tok.lexpos
+                self.token_queue.append(extra)
+            tok.type, tok.value = "POWER", "**"
 
         # Track bracket/parenthesis nesting
         if tok and tok.type in ("LPAREN", "LBRACKET"):

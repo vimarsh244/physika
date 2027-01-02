@@ -78,11 +78,11 @@ followed by its type. Here the arithmetic ran over the whole array at once, and
 the result ``E`` is an ``ℝ[3]``, exactly as declared.
 
 Now look at what Physika actually ran. The ``--print-code`` flag prints the
-generated PyTorch instead of executing it:
+generated PyTorch, and ``--no-run`` stops before executing it:
 
 .. code-block:: bash
 
-   physika first.phyk --print-code
+   physika first.phyk --print-code --no-run
 
 Output::
 
@@ -363,7 +363,7 @@ Output::
 The mass settles at ``x ≈ 4.9 m``, which is exactly the equilibrium ``mg/k``
 found by balancing the spring force against gravity.
 
-Run the program with ``--print-code`` to see the PyTorch it compiles to:
+Add ``--print-code --no-run`` to see the PyTorch it compiles to:
 
 .. code-block:: python
 
